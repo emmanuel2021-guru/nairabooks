@@ -30,7 +30,7 @@ export function ThemeToggle({
       {isDark ? (
         <Sun className="h-4 w-4 text-amber-400 transition-transform duration-200 rotate-0 hover:rotate-45" aria-hidden="true" />
       ) : (
-        <Moon className="h-4 w-4 text-slate-700 transition-transform duration-200 rotate-0 hover:-rotate-12" aria-hidden="true" />
+        <Moon className="h-4 w-4 text-inkBody transition-transform duration-200 rotate-0 hover:-rotate-12" aria-hidden="true" />
       )}
     </button>
   );

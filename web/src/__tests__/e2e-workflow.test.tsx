@@ -68,7 +68,7 @@ describe('End-to-End Business Operations Workflow (`e2e-testing-patterns`)', () 
     );
 
     // Check heading
-    expect(screen.getByRole('heading', { name: /^Transactions$/i })).toBeDefined();
+    expect(screen.getByRole('heading', { name: /^Transactions:/i })).toBeDefined();
 
     // Switch between Money In and Money Out pillars
     const moneyOutTab = screen.getByRole('tab', { name: /Money Out/i });

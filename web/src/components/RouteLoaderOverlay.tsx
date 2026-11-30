@@ -147,7 +147,7 @@ export function RouteLoaderOverlay({
           initial={prefersReduced ? false : { opacity: 0.96 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.14, ease: "easeOut" }}
-          className="fixed inset-0 z-50 overflow-y-auto bg-[#F2F2F7]"
+          className="fixed inset-0 z-50 overflow-y-auto bg-canvas"
         >
           <NairaBooksLoader heading={heading} />
         </motion.div>

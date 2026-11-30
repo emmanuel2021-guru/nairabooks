@@ -115,10 +115,10 @@ export function TransactionIconBadge({
 
   const boxSize =
     size === "sm"
-      ? "h-8 w-8 rounded-[10px]"
+      ? "h-8 w-8 rounded-lg"
       : size === "lg"
-        ? "h-12 w-12 rounded-[15px]"
-        : "h-10 w-10 rounded-[12px]";
+        ? "h-12 w-12 rounded-2xl"
+        : "h-10 w-10 rounded-xl";
 
   const iconSize =
     size === "sm" ? "h-4 w-4" : size === "lg" ? "h-5.5 w-5.5" : "h-[18px] w-[18px]";
@@ -126,7 +126,8 @@ export function TransactionIconBadge({
   return (
     <span
       aria-hidden="true"
-      className={`inline-flex shrink-0 items-center justify-center border border-black/[0.04] shadow-[0_2px_6px_rgba(28,28,30,0.05)] ${boxSize} ${tintBg} ${tintText}`}
+      data-tint={`${tintBg} ${tintText}`}
+      className={`inline-flex shrink-0 items-center justify-center bg-surfaceSubtle text-ink ${boxSize}`}
     >
       <TransactionGlyph iconKey={iconKey} className={iconSize} />
     </span>

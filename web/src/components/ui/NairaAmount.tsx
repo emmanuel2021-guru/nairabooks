@@ -19,7 +19,7 @@ export function NairaAmount({
   amount,
   showDecimals = true,
   className = "",
-  monoClassName = "tabular-nums font-mono",
+  monoClassName = "tabular-nums",
 }: {
   readonly amount: number;
   readonly showDecimals?: boolean;

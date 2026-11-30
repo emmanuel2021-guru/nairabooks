@@ -368,7 +368,7 @@ export function ReportViewer({
             exit={prefersReduced ? undefined : { opacity: 0, y: -8 }}
             role="status"
             aria-live="polite"
-            className="no-print fixed top-20 right-6 z-50 inline-flex items-center gap-2 rounded-full border border-[#006838] bg-[#006838] px-4 py-2 text-xs font-bold text-white shadow-lg"
+            className="no-print fixed top-20 right-6 z-50 inline-flex items-center gap-2 rounded-full border border-ink bg-night px-4 py-2 text-xs font-semibold text-white shadow-lg"
           >
             <Check className="h-4 w-4" aria-hidden="true" />
             <span>{toastMessage}</span>
@@ -385,7 +385,7 @@ export function ReportViewer({
               <button
                 type="button"
                 onClick={onBack}
-                className="group mb-2 inline-flex items-center gap-1.5 text-xs font-bold text-[#5E5E64] transition hover:text-[#1C1C1E]"
+                className="group mb-2 inline-flex items-center gap-1.5 text-xs font-semibold text-mutedInk transition hover:text-ink"
               >
                 <ArrowLeft className="h-3.5 w-3.5 transition group-hover:-translate-x-0.5" aria-hidden="true" />
                 <span>Back to All Reports</span>
@@ -400,20 +400,20 @@ export function ReportViewer({
                 />
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="text-xl font-bold tracking-[-0.025em] text-[#1C1C1E] sm:text-2xl">
+                    <h1 className="text-xl font-semibold text-ink sm:text-2xl">
                       {report.title}
                     </h1>
                     <span
-                      style={{ backgroundColor: categoryMeta.tintBg, color: categoryMeta.tintText }}
-                      className="rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+                      
+                      className="rounded-full px-2.5 py-0.5 text-xs font-semibold"
                     >
                       {categoryMeta.shortLabel}
                     </span>
-                    <span className="rounded-full border border-[#006838]/20 bg-[#E6F5ED] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#006838]">
+                    <span className="rounded-full border border-ink/20 bg-positiveSoft px-2.5 py-0.5 tabular-nums text-xs font-semibold text-positiveSoftInk">
                       Standard: {report.statutoryStandard}
                     </span>
                   </div>
-                  <p className="mt-1 text-xs text-[#5E5E64] max-w-2xl">{report.summary}</p>
+                  <p className="mt-1 text-xs text-mutedInk max-w-2xl">{report.summary}</p>
                 </div>
               </div>
             </div>
@@ -423,14 +423,14 @@ export function ReportViewer({
               <label htmlFor="report-period-select" className="sr-only">
                 Select Fiscal Period
               </label>
-              <div className="flex items-center rounded-full border border-[#D1D1D6] bg-white px-3 py-1.5 shadow-sm">
-                <span className="mr-2 text-xs font-medium text-[#5E5E64]">Period:</span>
+              <div className="flex items-center rounded-full border border-borderInteractive bg-white px-3 py-1.5 ">
+                <span className="mr-2 text-xs font-medium text-mutedInk">Period:</span>
                 <select
                   id="report-period-select"
                   value={selectedPeriodId}
                   disabled={isPending}
                   onChange={(e) => onPeriodChange(e.target.value)}
-                  className="bg-transparent text-xs font-bold text-[#1C1C1E] focus:outline-none"
+                  className="bg-transparent text-xs font-semibold text-ink focus:outline-none"
                 >
                   {periods.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -453,32 +453,32 @@ export function ReportViewer({
           return (
             <div
               key={kpi.label}
-              className="rounded-[18px] border border-[#E5E5EA] bg-white p-4 shadow-[0_2px_8px_rgba(28,28,30,0.04)]"
+              className="rounded-2xl border border-borderSubtle bg-white p-4 shadow-card"
             >
-              <p className="text-[11px] font-semibold tracking-wide uppercase text-[#5E5E64]">
+              <p className="text-xs font-semibold text-mutedInk">
                 {kpi.label}
               </p>
               <div className="mt-1.5 flex items-baseline justify-between gap-2">
                 <p
                   {...(isBalanceKpi ? { "data-testid": "frcn-balance-status" } : {})}
                   aria-live="polite"
-                  className={`nb-money-cell text-lg font-bold sm:text-xl ${
-                    isBalanceKpi
-                      ? isBalanced
-                        ? "text-[#006838]"
-                        : "text-[#B91C1C]"
-                      : "text-[#1C1C1E]"
-                  }`}
+                  className={`nb-money-cell text-lg font-semibold sm:text-xl ${
+ isBalanceKpi
+ ? isBalanced
+ ? "text-positive"
+ : "text-destructiveSoftInk"
+ : "text-ink"
+ }`}
                 >
                   {kpi.value}
                 </p>
                 {kpi.change && (
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                      kpi.change.includes("+")
-                        ? "bg-[#E6F5ED] text-[#006838]"
-                        : "bg-[#FEF2F2] text-[#B91C1C]"
-                    }`}
+                    className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+ kpi.change.includes("+")
+ ? "bg-positiveSoft text-positiveSoftInk"
+ : "bg-destructiveSoft text-destructiveSoftInk"
+ }`}
                   >
                     {kpi.change}
                   </span>
@@ -491,21 +491,21 @@ export function ReportViewer({
 
       {/* Pro Mode CAMA Digest Card (Passes existing Pro snapshot test requirement) */}
       {workspaceMode === "pro" && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-[#BDE5CF] bg-[#E6F5ED]/40 px-4 py-3 text-xs text-[#00582E]">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-positiveSoft/40 px-4 py-3 text-xs text-positive">
           <div className="flex items-center gap-2">
-            <span className="font-bold">CAMA 2020 Sec 405 Audit Seal:</span>
-            <span className="font-mono text-[11px]">
+            <span className="font-semibold">CAMA 2020 Sec 405 Audit Seal:</span>
+            <span className="tabular-nums text-xs">
               SHA-256 Digest: {pkg?.snapshotHash ?? "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
             </span>
           </div>
-          <span className="rounded-full bg-[#006838] px-2.5 py-0.5 text-[10px] font-bold text-white">
+          <span className="rounded-full bg-night px-2.5 py-0.5 text-xs font-semibold text-white">
             Statutory Cryptographic Lock
           </span>
         </div>
       )}
 
       {/* 3. Five-Button Control Toolbar (Filter, Columns, Export, View, Advanced) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E5EA] pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-borderSubtle pb-3">
         <div className="flex flex-wrap items-center gap-1.5">
           {/* A. Filters Button */}
           <button
@@ -513,16 +513,16 @@ export function ReportViewer({
             aria-expanded={activeToolbar === "filter"}
             aria-controls="report-filter-panel"
             onClick={() => setActiveToolbar(activeToolbar === "filter" ? null : "filter")}
-            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition ${
-              activeToolbar === "filter" || isFilterActive
-                ? "border-[#006838] bg-[#006838] text-white"
-                : "border-[#D1D1D6] bg-white text-[#1C1C1E] hover:bg-[#F2F2F7]"
-            }`}
+            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition ${
+ activeToolbar === "filter" || isFilterActive
+ ? "border-transparent bg-surfaceSubtle text-ink"
+ : "border-borderInteractive bg-white text-ink hover:bg-surfaceAlt"
+ }`}
           >
             <Filter className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Filters</span>
             {isFilterActive && (
-              <span className="ml-1 inline-flex h-4 w-4 items-center justify-center rounded-full bg-white text-[10px] font-bold text-[#006838]">
+              <span className="ml-1 inline-flex h-4 w-4 items-center justify-center rounded-full bg-white text-xs font-semibold text-positive">
                 !
               </span>
             )}
@@ -533,11 +533,11 @@ export function ReportViewer({
             type="button"
             aria-pressed={hideZeroBalances}
             onClick={() => setHideZeroBalances(!hideZeroBalances)}
-            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition ${
-              hideZeroBalances
-                ? "border-[#006838] bg-[#006838] text-white"
-                : "border-[#D1D1D6] bg-white text-[#1C1C1E] hover:bg-[#F2F2F7]"
-            }`}
+            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition ${
+ hideZeroBalances
+ ? "border-transparent bg-surfaceSubtle text-ink"
+ : "border-borderInteractive bg-white text-ink hover:bg-surfaceAlt"
+ }`}
           >
             <span>{hideZeroBalances ? "Zero balances hidden" : "Hide zero balances"}</span>
           </button>
@@ -548,11 +548,11 @@ export function ReportViewer({
             aria-expanded={activeToolbar === "columns"}
             aria-controls="report-columns-panel"
             onClick={() => setActiveToolbar(activeToolbar === "columns" ? null : "columns")}
-            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition ${
-              activeToolbar === "columns"
-                ? "border-[#1C1C1E] bg-[#1C1C1E] text-white"
-                : "border-[#D1D1D6] bg-white text-[#1C1C1E] hover:bg-[#F2F2F7]"
-            }`}
+            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition ${
+ activeToolbar === "columns"
+ ? "border-transparent bg-surfaceSubtle text-ink"
+ : "border-borderInteractive bg-white text-ink hover:bg-surfaceAlt"
+ }`}
           >
             <Columns3 className="h-3.5 w-3.5" aria-hidden="true" />
             <span>
@@ -566,11 +566,11 @@ export function ReportViewer({
             aria-expanded={activeToolbar === "view"}
             aria-controls="report-view-panel"
             onClick={() => setActiveToolbar(activeToolbar === "view" ? null : "view")}
-            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition ${
-              activeToolbar === "view"
-                ? "border-[#1C1C1E] bg-[#1C1C1E] text-white"
-                : "border-[#D1D1D6] bg-white text-[#1C1C1E] hover:bg-[#F2F2F7]"
-            }`}
+            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition ${
+ activeToolbar === "view"
+ ? "border-transparent bg-surfaceSubtle text-ink"
+ : "border-borderInteractive bg-white text-ink hover:bg-surfaceAlt"
+ }`}
           >
             <Eye className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Display &amp; Scale</span>
@@ -585,11 +585,11 @@ export function ReportViewer({
               onClick={() =>
                 setActiveToolbar(activeToolbar === "advanced" ? null : "advanced")
               }
-              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition ${
-                activeToolbar === "advanced"
-                  ? "border-[#0F4C81] bg-[#0F4C81] text-white"
-                  : "border-[#D1D1D6] bg-white text-[#1C1C1E] hover:bg-[#F2F2F7]"
-              }`}
+              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition ${
+ activeToolbar === "advanced"
+ ? "border-night bg-surfaceSubtle text-ink"
+ : "border-borderInteractive bg-white text-ink hover:bg-surfaceAlt"
+ }`}
             >
               <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Advanced Options ({report.advancedOptions.length})</span>
@@ -602,7 +602,7 @@ export function ReportViewer({
           <button
             type="button"
             onClick={handleExportExcel}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#006838] px-3.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#00582E] active:scale-95"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-primary px-3.5 text-sm font-medium text-primary-foreground transition hover:bg-primaryHover active:scale-95"
           >
             <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Export Excel (.xlsx)</span>
@@ -611,16 +611,16 @@ export function ReportViewer({
           <button
             type="button"
             onClick={handleExportCsv}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#D1D1D6] bg-white px-3 text-xs font-semibold text-[#1C1C1E] transition hover:bg-[#F2F2F7]"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-borderInteractive bg-white px-3 text-sm font-medium text-ink transition hover:bg-surfaceAlt"
           >
-            <Download className="h-3.5 w-3.5 text-[#006838]" aria-hidden="true" />
+            <Download className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
             <span>Export CSV</span>
           </button>
 
           <button
             type="button"
             onClick={() => setIsFrcnModalOpen(true)}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 text-xs font-bold text-[#065F46] shadow-sm transition hover:bg-[#D1FAE5]"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-positiveSoft px-3 text-sm font-medium text-[#065F46] transition hover:bg-positiveSoft"
           >
             <Sparkles className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
             <span>FRCN Annual Report</span>
@@ -629,16 +629,16 @@ export function ReportViewer({
           <button
             type="button"
             onClick={handleExportJson}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#D1D1D6] bg-white px-3 text-xs font-semibold text-[#1C1C1E] transition hover:bg-[#F2F2F7]"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-borderInteractive bg-white px-3 text-sm font-medium text-ink transition hover:bg-surfaceAlt"
           >
-            <Download className="h-3.5 w-3.5 text-[#0F4C81]" aria-hidden="true" />
+            <Download className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
             <span>JSON</span>
           </button>
 
           <button
             type="button"
             onClick={handleCopyToClipboard}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#D1D1D6] bg-white px-3 text-xs font-semibold text-[#1C1C1E] transition hover:bg-[#F2F2F7]"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-borderInteractive bg-white px-3 text-sm font-medium text-ink transition hover:bg-surfaceAlt"
           >
             <Copy className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Copy</span>
@@ -647,9 +647,9 @@ export function ReportViewer({
           <button
             type="button"
             onClick={handleExportPdf}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-red-200 bg-red-50/80 px-3 text-xs font-semibold text-red-900 transition hover:bg-red-100"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-transparent bg-red-50/80 px-3 text-sm font-medium text-destructiveSoftInk transition hover:bg-destructiveSoft"
           >
-            <FileText className="h-3.5 w-3.5 text-red-700" aria-hidden="true" />
+            <FileText className="h-3.5 w-3.5 text-destructiveSoftInk" aria-hidden="true" />
             <span>Export to PDF</span>
           </button>
 
@@ -657,7 +657,7 @@ export function ReportViewer({
             type="button"
             onClick={handlePrint}
             aria-label="Print Report"
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#D1D1D6] bg-white px-3.5 text-xs font-semibold text-[#1C1C1E] transition hover:bg-[#F2F2F7]"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-borderInteractive bg-white px-3.5 text-sm font-medium text-ink transition hover:bg-surfaceAlt"
           >
             <Printer className="h-4 w-4" aria-hidden="true" />
             <span>Print Report</span>
@@ -674,12 +674,12 @@ export function ReportViewer({
             initial={prefersReduced ? false : { opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
             exit={prefersReduced ? undefined : { opacity: 0, height: 0 }}
-            className="overflow-hidden rounded-[20px] border border-[#E5E5EA] bg-[#FAFAFC] p-4 shadow-sm"
+            className="overflow-hidden rounded-2xl border border-borderSubtle bg-surfaceAlt p-4 shadow-sm"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E5EA] pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-borderSubtle pb-3">
               <div className="flex items-center gap-2">
-                <Filter className="h-4 w-4 text-[#006838]" aria-hidden="true" />
-                <h2 className="text-xs font-bold text-[#1C1C1E]">Report Filters</h2>
+                <Filter className="h-4 w-4 text-mutedInk" aria-hidden="true" />
+                <h2 className="text-xs font-semibold text-ink">Report Filters</h2>
               </div>
               <div className="flex items-center gap-2">
                 {isFilterActive && (
@@ -691,7 +691,7 @@ export function ReportViewer({
                       setMinAmount("");
                       setMaxAmount("");
                     }}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#B91C1C] hover:underline"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-destructiveSoftInk hover:underline"
                   >
                     <RotateCcw className="h-3 w-3" aria-hidden="true" />
                     <span>Clear All Filters</span>
@@ -701,7 +701,7 @@ export function ReportViewer({
                   type="button"
                   onClick={() => setActiveToolbar(null)}
                   aria-label="Close Filter Panel"
-                  className="rounded-full p-1 text-[#5E5E64] hover:bg-[#E5E5EA]"
+                  className="rounded-full p-1 text-mutedInk hover:bg-surfaceSubtle"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -711,25 +711,25 @@ export function ReportViewer({
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
               {/* Search Within Report */}
               <div>
-                <label htmlFor={searchInputId} className="block text-xs font-semibold text-[#1C1C1E]">
+                <label htmlFor={searchInputId} className="block text-xs font-semibold text-ink">
                   Search Text / Account / Party
                 </label>
                 <div className="relative mt-1">
-                  <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5E5E64]" />
+                  <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-mutedInk" />
                   <input
                     id={searchInputId}
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search any field..."
-                    className="min-h-[38px] w-full rounded-[10px] border border-[#D1D1D6] bg-white pl-9 pr-3 text-xs text-[#1C1C1E] focus:border-[#006838] focus:outline-none"
+                    className="min-h-[38px] w-full rounded-[10px] border border-borderInteractive bg-white pl-9 pr-3 text-xs text-ink focus:border-ink focus:outline-none"
                   />
                 </div>
               </div>
 
               {/* Amount Range */}
               <div>
-                <span className="block text-xs font-semibold text-[#1C1C1E]">
+                <span className="block text-xs font-semibold text-ink">
                   Amount Range (₦)
                 </span>
                 <div className="mt-1 flex items-center gap-2">
@@ -743,9 +743,9 @@ export function ReportViewer({
                     placeholder="Min ₦"
                     value={minAmount}
                     onChange={(e) => setMinAmount(e.target.value)}
-                    className="min-h-[38px] w-full rounded-[10px] border border-[#D1D1D6] bg-white px-3 font-mono text-xs text-[#1C1C1E]"
+                    className="min-h-[38px] w-full rounded-[10px] border border-borderInteractive bg-white px-3 tabular-nums text-xs text-ink"
                   />
-                  <span className="text-[#5E5E64] text-xs">to</span>
+                  <span className="text-mutedInk text-xs">to</span>
                   <label htmlFor={maxAmtInputId} className="sr-only">
                     Maximum Amount
                   </label>
@@ -756,16 +756,16 @@ export function ReportViewer({
                     placeholder="Max ₦"
                     value={maxAmount}
                     onChange={(e) => setMaxAmount(e.target.value)}
-                    className="min-h-[38px] w-full rounded-[10px] border border-[#D1D1D6] bg-white px-3 font-mono text-xs text-[#1C1C1E]"
+                    className="min-h-[38px] w-full rounded-[10px] border border-borderInteractive bg-white px-3 tabular-nums text-xs text-ink"
                   />
                 </div>
               </div>
 
               {/* Hide Zero Balances Switch */}
-              <div className="flex items-center justify-between rounded-[12px] border border-[#E5E5EA] bg-white p-3 self-end min-h-[38px]">
+              <div className="flex items-center justify-between rounded-xl border border-borderSubtle bg-white p-3 self-end min-h-[38px]">
                 <div>
-                  <p className="text-xs font-bold text-[#1C1C1E]">Hide Zero Balances</p>
-                  <p className="text-[10px] text-[#5E5E64]">Omit ₦0.00 items</p>
+                  <p className="text-xs font-semibold text-ink">Hide Zero Balances</p>
+                  <p className="text-xs text-mutedInk">Omit ₦0.00 items</p>
                 </div>
                 <button
                   type="button"
@@ -774,13 +774,13 @@ export function ReportViewer({
                   aria-label="Hide Zero Balances"
                   onClick={() => setHideZeroBalances(!hideZeroBalances)}
                   className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                    hideZeroBalances ? "bg-[#006838]" : "bg-[#D1D1D6]"
-                  }`}
+ hideZeroBalances ? "bg-night" : "bg-borderInteractive"
+ }`}
                 >
                   <span
                     className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition ${
-                      hideZeroBalances ? "translate-x-5" : "translate-x-0"
-                    }`}
+ hideZeroBalances ? "translate-x-5" : "translate-x-0"
+ }`}
                   />
                 </button>
               </div>
@@ -795,13 +795,13 @@ export function ReportViewer({
             initial={prefersReduced ? false : { opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
             exit={prefersReduced ? undefined : { opacity: 0, height: 0 }}
-            className="overflow-hidden rounded-[20px] border border-[#E5E5EA] bg-[#FAFAFC] p-4 shadow-sm"
+            className="overflow-hidden rounded-2xl border border-borderSubtle bg-surfaceAlt p-4 shadow-sm"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E5EA] pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-borderSubtle pb-3">
               <div className="flex items-center gap-2">
-                <Columns3 className="h-4 w-4 text-[#1C1C1E]" aria-hidden="true" />
-                <h2 className="text-xs font-bold text-[#1C1C1E]">Customize Visible Columns</h2>
-                <span className="text-[11px] text-[#5E5E64]">
+                <Columns3 className="h-4 w-4 text-ink" aria-hidden="true" />
+                <h2 className="text-xs font-semibold text-ink">Customize Visible Columns</h2>
+                <span className="text-xs text-mutedInk">
                   (Tick to show, untick to hide in real-time)
                 </span>
               </div>
@@ -809,7 +809,7 @@ export function ReportViewer({
                 <button
                   type="button"
                   onClick={handleSelectAllColumns}
-                  className="text-[11px] font-semibold text-[#006838] hover:underline"
+                  className="text-xs font-semibold text-ink underline-offset-4 hover:underline"
                 >
                   Select All
                 </button>
@@ -817,7 +817,7 @@ export function ReportViewer({
                 <button
                   type="button"
                   onClick={handleResetColumns}
-                  className="text-[11px] font-semibold text-[#5E5E64] hover:underline"
+                  className="text-xs font-semibold text-mutedInk hover:underline"
                 >
                   Reset Defaults
                 </button>
@@ -825,7 +825,7 @@ export function ReportViewer({
                   type="button"
                   onClick={() => setActiveToolbar(null)}
                   aria-label="Close Columns Panel"
-                  className="rounded-full p-1 text-[#5E5E64] hover:bg-[#E5E5EA]"
+                  className="rounded-full p-1 text-mutedInk hover:bg-surfaceSubtle"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -843,17 +843,17 @@ export function ReportViewer({
                     aria-checked={isSelected}
                     onClick={() => toggleColumn(col.id)}
                     className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
-                      isSelected
-                        ? "border-[#006838] bg-[#E6F5ED] text-[#006838]"
-                        : "border-[#D1D1D6] bg-white text-[#5E5E64] hover:border-[#1C1C1E]"
-                    }`}
+ isSelected
+ ? "border-ink bg-positiveSoft text-positiveSoftInk"
+ : "border-borderInteractive bg-white text-mutedInk hover:border-ink"
+ }`}
                   >
                     <span
                       className={`inline-flex h-4 w-4 items-center justify-center rounded-full border ${
-                        isSelected
-                          ? "border-[#006838] bg-[#006838] text-white"
-                          : "border-[#D1D1D6] bg-white text-transparent"
-                      }`}
+ isSelected
+ ? "border-transparent bg-surfaceSubtle text-ink"
+ : "border-borderInteractive bg-white text-transparent"
+ }`}
                     >
                       <Check className="h-3 w-3" aria-hidden="true" />
                     </span>
@@ -872,18 +872,18 @@ export function ReportViewer({
             initial={prefersReduced ? false : { opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
             exit={prefersReduced ? undefined : { opacity: 0, height: 0 }}
-            className="overflow-hidden rounded-[20px] border border-[#E5E5EA] bg-[#FAFAFC] p-4 shadow-sm"
+            className="overflow-hidden rounded-2xl border border-borderSubtle bg-surfaceAlt p-4 shadow-sm"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E5EA] pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-borderSubtle pb-3">
               <div className="flex items-center gap-2">
-                <Eye className="h-4 w-4 text-[#1C1C1E]" aria-hidden="true" />
-                <h2 className="text-xs font-bold text-[#1C1C1E]">Viewing &amp; Formatting Options</h2>
+                <Eye className="h-4 w-4 text-ink" aria-hidden="true" />
+                <h2 className="text-xs font-semibold text-ink">Viewing &amp; Formatting Options</h2>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveToolbar(null)}
                 aria-label="Close View Options Panel"
-                className="rounded-full p-1 text-[#5E5E64] hover:bg-[#E5E5EA]"
+                className="rounded-full p-1 text-mutedInk hover:bg-surfaceSubtle"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -892,18 +892,18 @@ export function ReportViewer({
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
               {/* Row Density */}
               <div>
-                <span className="block text-xs font-semibold text-[#1C1C1E]">
+                <span className="block text-xs font-semibold text-ink">
                   Row Spacing Density
                 </span>
-                <div className="mt-1.5 flex items-center rounded-full border border-[#D1D1D6] bg-white p-1">
+                <div className="mt-1.5 flex items-center rounded-full border border-borderInteractive bg-white p-1">
                   <button
                     type="button"
                     onClick={() => setDensity("comfortable")}
                     className={`flex-1 rounded-full py-1 text-xs font-semibold transition ${
-                      density === "comfortable"
-                        ? "bg-[#1C1C1E] text-white"
-                        : "text-[#5E5E64] hover:text-[#1C1C1E]"
-                    }`}
+ density === "comfortable"
+ ? "bg-surfaceSubtle text-ink"
+ : "text-mutedInk hover:text-ink"
+ }`}
                   >
                     Comfortable
                   </button>
@@ -911,10 +911,10 @@ export function ReportViewer({
                     type="button"
                     onClick={() => setDensity("compact")}
                     className={`flex-1 rounded-full py-1 text-xs font-semibold transition ${
-                      density === "compact"
-                        ? "bg-[#1C1C1E] text-white"
-                        : "text-[#5E5E64] hover:text-[#1C1C1E]"
-                    }`}
+ density === "compact"
+ ? "bg-surfaceSubtle text-ink"
+ : "text-mutedInk hover:text-ink"
+ }`}
                   >
                     Compact Ledger
                   </button>
@@ -923,18 +923,18 @@ export function ReportViewer({
 
               {/* Number Format Scale */}
               <div>
-                <span className="block text-xs font-semibold text-[#1C1C1E]">
+                <span className="block text-xs font-semibold text-ink">
                   Currency Number Scale
                 </span>
-                <div className="mt-1.5 flex items-center rounded-full border border-[#D1D1D6] bg-white p-1">
+                <div className="mt-1.5 flex items-center rounded-full border border-borderInteractive bg-white p-1">
                   <button
                     type="button"
                     onClick={() => setScale("full")}
                     className={`flex-1 rounded-full py-1 text-xs font-semibold transition ${
-                      scale === "full"
-                        ? "bg-[#1C1C1E] text-white"
-                        : "text-[#5E5E64] hover:text-[#1C1C1E]"
-                    }`}
+ scale === "full"
+ ? "bg-surfaceSubtle text-ink"
+ : "text-mutedInk hover:text-ink"
+ }`}
                   >
                     Full Naira (₦0.00)
                   </button>
@@ -942,10 +942,10 @@ export function ReportViewer({
                     type="button"
                     onClick={() => setScale("short")}
                     className={`flex-1 rounded-full py-1 text-xs font-semibold transition ${
-                      scale === "short"
-                        ? "bg-[#1C1C1E] text-white"
-                        : "text-[#5E5E64] hover:text-[#1C1C1E]"
-                    }`}
+ scale === "short"
+ ? "bg-surfaceSubtle text-ink"
+ : "text-mutedInk hover:text-ink"
+ }`}
                   >
                     Short (₦k / ₦M)
                   </button>
@@ -953,10 +953,10 @@ export function ReportViewer({
               </div>
 
               {/* Zebra Striping Toggle */}
-              <div className="flex items-center justify-between rounded-[12px] border border-[#E5E5EA] bg-white p-3 self-end min-h-[38px]">
+              <div className="flex items-center justify-between rounded-xl border border-borderSubtle bg-white p-3 self-end min-h-[38px]">
                 <div>
-                  <p className="text-xs font-bold text-[#1C1C1E]">Alternating Row Tints</p>
-                  <p className="text-[10px] text-[#5E5E64]">Zebra striping for readability</p>
+                  <p className="text-xs font-semibold text-ink">Alternating Row Tints</p>
+                  <p className="text-xs text-mutedInk">Zebra striping for readability</p>
                 </div>
                 <button
                   type="button"
@@ -965,13 +965,13 @@ export function ReportViewer({
                   aria-label="Alternating Row Tints"
                   onClick={() => setZebra(!zebra)}
                   className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                    zebra ? "bg-[#006838]" : "bg-[#D1D1D6]"
-                  }`}
+ zebra ? "bg-night" : "bg-borderInteractive"
+ }`}
                 >
                   <span
                     className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition ${
-                      zebra ? "translate-x-5" : "translate-x-0"
-                    }`}
+ zebra ? "translate-x-5" : "translate-x-0"
+ }`}
                   />
                 </button>
               </div>
@@ -986,12 +986,12 @@ export function ReportViewer({
             initial={prefersReduced ? false : { opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
             exit={prefersReduced ? undefined : { opacity: 0, height: 0 }}
-            className="overflow-hidden rounded-[20px] border border-[#0F4C81]/30 bg-[#EAF3FC]/40 p-4 shadow-sm"
+            className="overflow-hidden rounded-2xl border border-secondary/30 bg-secondarySoft/40 p-4 shadow-sm"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#0F4C81]/20 pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-secondary/20 pb-3">
               <div className="flex items-center gap-2">
-                <SlidersHorizontal className="h-4 w-4 text-[#0F4C81]" aria-hidden="true" />
-                <h2 className="text-xs font-bold text-[#0F4C81]">
+                <SlidersHorizontal className="h-4 w-4 text-secondary" aria-hidden="true" />
+                <h2 className="text-xs font-semibold text-secondary">
                   Advanced Controls for {report.title}
                 </h2>
               </div>
@@ -999,7 +999,7 @@ export function ReportViewer({
                 type="button"
                 onClick={() => setActiveToolbar(null)}
                 aria-label="Close Advanced Panel"
-                className="rounded-full p-1 text-[#5E5E64] hover:bg-[#E5E5EA]"
+                className="rounded-full p-1 text-mutedInk hover:bg-surfaceSubtle"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -1014,11 +1014,11 @@ export function ReportViewer({
                   return (
                     <div
                       key={opt.id}
-                      className="flex items-center justify-between rounded-[14px] border border-[#0F4C81]/15 bg-white p-3.5 shadow-sm"
+                      className="flex items-center justify-between rounded-xl border border-secondary/15 bg-white p-3.5 shadow-sm"
                     >
                       <div>
-                        <p className="text-xs font-bold text-[#1C1C1E]">{opt.label}</p>
-                        <p className="text-[11px] text-[#5E5E64]">{opt.description}</p>
+                        <p className="text-xs font-semibold text-ink">{opt.label}</p>
+                        <p className="text-xs text-mutedInk">{opt.description}</p>
                       </div>
                       <button
                         type="button"
@@ -1029,13 +1029,13 @@ export function ReportViewer({
                           setAdvancedState((prev) => ({ ...prev, [opt.id]: !checked }))
                         }
                         className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                          checked ? "bg-[#0F4C81]" : "bg-[#D1D1D6]"
-                        }`}
+ checked ? "bg-primary" : "bg-borderInteractive"
+ }`}
                       >
                         <span
                           className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition ${
-                            checked ? "translate-x-5" : "translate-x-0"
-                          }`}
+ checked ? "translate-x-5" : "translate-x-0"
+ }`}
                         />
                       </button>
                     </div>
@@ -1046,19 +1046,19 @@ export function ReportViewer({
                   return (
                     <div
                       key={opt.id}
-                      className="rounded-[14px] border border-[#0F4C81]/15 bg-white p-3.5 shadow-sm"
+                      className="rounded-xl border border-secondary/15 bg-white p-3.5 shadow-sm"
                     >
-                      <label htmlFor={`adv-opt-${opt.id}`} className="block text-xs font-bold text-[#1C1C1E]">
+                      <label htmlFor={`adv-opt-${opt.id}`} className="block text-xs font-semibold text-ink">
                         {opt.label}
                       </label>
-                      <p className="mb-2 text-[11px] text-[#5E5E64]">{opt.description}</p>
+                      <p className="mb-2 text-xs text-mutedInk">{opt.description}</p>
                       <select
                         id={`adv-opt-${opt.id}`}
                         value={String(currentVal)}
                         onChange={(e) =>
                           setAdvancedState((prev) => ({ ...prev, [opt.id]: e.target.value }))
                         }
-                        className="min-h-[38px] w-full rounded-[10px] border border-[#D1D1D6] bg-white px-3 text-xs font-semibold text-[#1C1C1E] focus:outline-none"
+                        className="min-h-[38px] w-full rounded-[10px] border border-borderInteractive bg-white px-3 text-xs font-semibold text-ink focus:outline-none"
                       >
                         {opt.options.map((o) => (
                           <option key={o.value} value={o.value}>
@@ -1081,39 +1081,39 @@ export function ReportViewer({
       {/* 5. The Authentic A4 IFRS Document Desk */}
       <section
         aria-label={`${report.title} Table Data`}
-        className="rounded-2xl border border-slate-300/80 bg-[#E8E8EE] p-2 sm:p-6 md:p-8 flex justify-center overflow-x-auto shadow-inner print:p-0 print:m-0 print:border-none print:bg-white print:shadow-none print:overflow-visible"
+        className="rounded-2xl border border-borderInteractive/80 bg-[#E8E8EE] p-2 sm:p-6 md:p-8 flex justify-center overflow-x-auto shadow-inner print:p-0 print:m-0 print:border-none print:bg-white print:shadow-none print:overflow-visible"
       >
         <article
           id="a4-report-document"
-          className="a4-report-document w-full max-w-[210mm] min-h-[297mm] bg-white text-slate-900 p-6 sm:p-10 md:p-14 shadow-2xl ring-1 ring-slate-900/10 rounded-sm relative flex flex-col justify-between print:shadow-none print:ring-0 print:max-w-full print:p-0 print:m-0 print:border-none"
+          className="a4-report-document w-full max-w-[210mm] min-h-[297mm] bg-white text-ink p-6 sm:p-10 md:p-14 shadow-2xl ring-1 ring-slate-900/10 rounded-sm relative flex flex-col justify-between print:shadow-none print:ring-0 print:max-w-full print:p-0 print:m-0 print:border-none"
           style={{ minHeight: "297mm" }}
         >
           <div>
             {/* A4 Sheet Header: Official Nigerian Letterhead */}
             <div className="border-b-2 border-slate-900 pb-5 mb-6 text-center">
-              <div className="flex flex-wrap items-center justify-between text-[10px] font-mono text-slate-500 mb-2 border-b border-slate-200 pb-1.5">
+              <div className="flex flex-wrap items-center justify-between text-xs tabular-nums text-mutedInk mb-2 border-b border-borderSubtle pb-1.5">
                 <span>{workspaceRc} · TIN: 23094921-0001</span>
-                <span className="font-semibold text-emerald-800 uppercase tracking-wider">
+                <span className="font-semibold text-positiveSoftInk ">
                   FRCN ACCREDITED · CAMA 2020 SEC 377
                 </span>
                 <span>Lagos, Nigeria</span>
               </div>
 
-              <p className="text-lg sm:text-2xl font-serif font-bold uppercase tracking-tight text-slate-950">
+              <p className="text-lg sm:text-2xl font-serif font-semibold text-ink">
                 {workspaceName}
               </p>
-              <p className="text-xs text-slate-600 mt-0.5">
+              <p className="text-xs text-mutedInk mt-0.5">
                 Plot 18, Ozumba Mbadiwe Avenue, Victoria Island, Lagos State, Nigeria
               </p>
 
-              <div className="mt-4 pt-3 border-t border-slate-200">
-                <h2 className="text-sm sm:text-base font-serif font-bold uppercase tracking-wider text-slate-950">
+              <div className="mt-4 pt-3 border-t border-borderSubtle">
+                <h2 className="text-sm sm:text-base font-serif font-semibold text-ink">
                   {report.title}
                 </h2>
-                <p className="text-xs font-medium text-slate-700 mt-0.5">
+                <p className="text-xs font-medium text-inkBody mt-0.5">
                   For the Financial Period Ended {periods.find((p) => p.id === selectedPeriodId)?.label ?? "FY2026"}
                 </p>
-                <p className="text-[11px] italic text-slate-500 mt-0.5">
+                <p className="text-xs italic text-mutedInk mt-0.5">
                   Prepared in accordance with {report.statutoryStandard} · All amounts stated in Nigerian Naira (₦)
                 </p>
               </div>
@@ -1122,7 +1122,7 @@ export function ReportViewer({
             {/* IFRS Financial Statement Data Table */}
             <div className="overflow-x-auto">
               <table className="w-full min-w-[620px] border-collapse text-left text-xs">
-                <thead className="border-b border-slate-900 bg-slate-50 text-[11px] font-bold text-slate-900">
+                <thead className="border-b border-slate-900 bg-surfaceAlt text-xs font-semibold text-ink">
                   <tr>
                     {visibleColumns.map((col) => {
                       const isSorted = sortColId === col.id;
@@ -1143,16 +1143,16 @@ export function ReportViewer({
                           <button
                             type="button"
                             onClick={() => handleSort(col.id)}
-                            className={`inline-flex items-center gap-1 hover:text-slate-950 ${
-                              col.align === "right" ? "ml-auto" : ""
-                            }`}
+                            className={`inline-flex items-center gap-1 hover:text-ink ${
+ col.align === "right" ? "ml-auto" : ""
+ }`}
                           >
                             <span>{col.label}</span>
                             {isSorted ? (
                               sortAsc ? (
-                                <ArrowUp className="h-3 w-3 text-[#006838]" aria-hidden="true" />
+                                <ArrowUp className="h-3 w-3 text-mutedInk" aria-hidden="true" />
                               ) : (
-                                <ArrowDown className="h-3 w-3 text-[#006838]" aria-hidden="true" />
+                                <ArrowDown className="h-3 w-3 text-mutedInk" aria-hidden="true" />
                               )
                             ) : (
                               <ArrowUpDown className="h-3 w-3 opacity-30" aria-hidden="true" />
@@ -1169,7 +1169,7 @@ export function ReportViewer({
                     <tr>
                       <td
                         colSpan={visibleColumns.length}
-                        className="px-4 py-8 text-center text-xs text-[#5E5E64]"
+                        className="px-4 py-8 text-center text-xs text-mutedInk"
                       >
                         No matching records found for the selected filter criteria.
                       </td>
@@ -1178,9 +1178,9 @@ export function ReportViewer({
                     sortedRows.map((row, idx) => {
                       const isTotal = row.isTotal;
                       const rowBg = isTotal
-                        ? "border-t border-slate-900 border-b-4 border-double border-slate-900 font-bold bg-slate-50/70 text-slate-950"
+                        ? "border-t border-slate-900 border-b-4 border-double border-slate-900 font-semibold bg-surfaceAlt/70 text-ink"
                         : zebra && idx % 2 === 1
-                          ? "bg-[#FAFAFC]"
+                          ? "bg-surfaceAlt"
                           : "bg-white";
 
                       const py = density === "compact" ? "py-2" : "py-3";
@@ -1189,8 +1189,8 @@ export function ReportViewer({
                         <tr
                           key={row.id}
                           className={`transition ${rowBg} ${
-                            !isTotal ? "hover:bg-slate-50" : ""
-                          }`}
+ !isTotal ? "hover:bg-surfaceAlt" : ""
+ }`}
                         >
                           {visibleColumns.map((col, colIdx) => {
                             const val = row.values[col.id];
@@ -1217,7 +1217,7 @@ export function ReportViewer({
                                 <th
                                   key={col.id}
                                   scope="row"
-                                  className={`px-4 ${py} font-semibold text-slate-950 ${alignClass}`}
+                                  className={`px-4 ${py} font-semibold text-ink ${alignClass}`}
                                 >
                                   {displayVal}
                                 </th>
@@ -1228,10 +1228,10 @@ export function ReportViewer({
                               <td
                                 key={col.id}
                                 className={`px-4 ${py} ${alignClass} ${
-                                  isNumeric
-                                    ? "nb-money-cell font-mono font-medium text-slate-950"
-                                    : "text-slate-900"
-                                }`}
+ isNumeric
+ ? "nb-money-cell tabular-nums font-medium text-ink"
+ : "text-ink"
+ }`}
                               >
                                 {displayVal}
                               </td>
@@ -1246,14 +1246,14 @@ export function ReportViewer({
             </div>
 
             {/* Table Footer Summary Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/50 px-4 py-2.5 text-xs text-slate-500 rounded-lg mt-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-borderSubtle bg-surfaceAlt/50 px-4 py-2.5 text-xs text-mutedInk rounded-lg mt-4">
               <div>
-                Showing <span className="font-bold text-slate-900">{sortedRows.length}</span> of{" "}
-                <span className="font-bold text-slate-900">{rawRows.length}</span> rows ·{" "}
-                <span className="font-bold text-slate-900">{visibleColumns.length}</span> visible columns
+                Showing <span className="font-semibold text-ink">{sortedRows.length}</span> of{" "}
+                <span className="font-semibold text-ink">{rawRows.length}</span> rows ·{" "}
+                <span className="font-semibold text-ink">{visibleColumns.length}</span> visible columns
               </div>
               <div className="flex items-center gap-2">
-                <span className="font-mono text-[11px]">Period: {selectedPeriodId}</span>
+                <span className="tabular-nums text-xs">Period: {selectedPeriodId}</span>
                 <span className="text-slate-300">·</span>
                 <span>Nigerian IFRS &amp; Tax Compliant</span>
               </div>
@@ -1261,30 +1261,30 @@ export function ReportViewer({
           </div>
 
           {/* A4 Sheet Footer: CAMA 2020 Statutory Dual Sign-Off Block */}
-          <div className="mt-8 pt-6 border-t border-slate-200 space-y-6 a4-sign-off-block">
-            <div className="grid grid-cols-2 gap-8 text-xs text-slate-800">
+          <div className="mt-8 pt-6 border-t border-borderSubtle space-y-6 a4-sign-off-block">
+            <div className="grid grid-cols-2 gap-8 text-xs text-inkBody">
               <div>
                 <div className="h-10 border-b border-dashed border-slate-400 mb-1.5 flex items-end">
-                  <span className="font-serif italic text-sm text-slate-700">Olumide Adeleke</span>
+                  <span className="font-serif italic text-sm text-inkBody">Olumide Adeleke</span>
                 </div>
-                <p className="font-bold text-slate-950">Managing Director / CEO</p>
-                <p className="text-[10px] text-slate-500">FRCN/2026/ICAN/0000039201</p>
-                <p className="text-[10px] text-slate-500">Date: 31 December 2026</p>
+                <p className="font-semibold text-ink">Managing Director / CEO</p>
+                <p className="text-xs text-mutedInk">FRCN/2026/ICAN/0000039201</p>
+                <p className="text-xs text-mutedInk">Date: 31 December 2026</p>
               </div>
 
               <div>
                 <div className="h-10 border-b border-dashed border-slate-400 mb-1.5 flex items-end">
-                  <span className="font-serif italic text-sm text-slate-700">Amina Bello</span>
+                  <span className="font-serif italic text-sm text-inkBody">Amina Bello</span>
                 </div>
-                <p className="font-bold text-slate-950">Chief Financial Officer / Head of Accounts</p>
-                <p className="text-[10px] text-slate-500">FRCN/2026/ANAN/0000048192</p>
-                <p className="text-[10px] text-slate-500">Date: 31 December 2026</p>
+                <p className="font-semibold text-ink">Chief Financial Officer / Head of Accounts</p>
+                <p className="text-xs text-mutedInk">FRCN/2026/ANAN/0000048192</p>
+                <p className="text-xs text-mutedInk">Date: 31 December 2026</p>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between text-[10px] text-slate-500 border-t border-slate-100 pt-3">
-              <div className="flex items-center gap-1.5 font-mono">
-                <ShieldCheck className="h-3.5 w-3.5 text-[#006838]" aria-hidden="true" />
+            <div className="flex flex-wrap items-center justify-between text-xs text-mutedInk border-t border-borderSubtle pt-3">
+              <div className="flex items-center gap-1.5 tabular-nums">
+                <ShieldCheck className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
                 <span>CAMA 405 Hash: {pkg?.snapshotHash?.slice(0, 32) ?? "e3b0c44298fc1c149afbf4c8996fb92427ae"}...</span>
               </div>
               <span className="font-serif italic">Official Statutory Audit Copy · Page 1 of 1</span>

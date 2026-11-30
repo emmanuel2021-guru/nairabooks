@@ -389,7 +389,7 @@ describe("Slice 2 BFF routes and FRCN Reports + Reconcile A11Y", () => {
     // 1. Initial State: Step 4 must be strictly locked and disabled
     const step4StepperBtn = screen.getByRole("button", { name: /4\. Audit & Sign-Off/i });
     expect(step4StepperBtn).toBeDisabled();
-    expect(screen.getAllByText(/🔒 Step 4 · Locked/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Step 4 · Locked/i).length).toBeGreaterThanOrEqual(1);
 
     // Clicking Step 4 does not open Step 4 (still in Step 2)
     await user.click(step4StepperBtn);

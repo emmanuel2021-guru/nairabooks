@@ -1,5 +1,6 @@
 "use client";
 
+import { DashboardPageHeader } from "@/components/workspace/DashboardKit";
 import { useState, useTransition } from "react";
 import { useWorkspaceMode } from "@/state/workspace-mode";
 import type { MutationError } from "@/types/ledger";
@@ -199,39 +200,41 @@ export function TaxEngineWorkspace({
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 pb-sticky-clearance">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">
-            Nigerian Tax Rules, CIT Radar &amp; NRS Breakdown
-          </h1>
-          <p className="mt-1 text-sm text-mutedInk">
-            {mode === "simple"
-              ? "Simple Mode: Automatic Nigeria Tax Act 2025 small-business check, 7.5% VAT, state levies, and WHT without spreadsheets."
-              : "Pro Mode: Effective-dated statutory tax rules, SEC-REQ-04 server-locked rates, 2024 WHT TIN penalties, and NRS e-invoice subtotals."}
-          </p>
-        </div>
-
-        <div
-          data-testid="tax-cit-status"
-          aria-live="polite"
-          role="status"
-          className={
-            evaluation.eligibleForZeroCit
-              ? "rounded-full border border-emerald-700/30 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-900"
-              : "rounded-full border border-amber-700/30 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-900"
-          }
-        >
-          {evaluation.eligibleForZeroCit
-            ? `0% Small-Company / Exempt CIT (${evaluation.turnoverUtilizationPct}% of ₦100M cap)`
-            : `Standard CIT / Excluded (${evaluation.ruleVersionCode})`}
-        </div>
-      </div>
+    <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 pb-sticky-clearance sm:px-6 sm:py-10 lg:px-10">
+      <DashboardPageHeader
+        pageTitle="Nigerian Tax Rules, CIT Radar & NRS Breakdown"
+        summary={
+          evaluation.eligibleForZeroCit
+            ? `You qualify for 0% small-company CIT, with turnover at ${evaluation.turnoverUtilizationPct}% of the ₦100M cap.`
+            : `Standard company income tax applies under rule ${evaluation.ruleVersionCode}.`
+        }
+        actions={
+          <div
+            data-testid="tax-cit-status"
+            aria-live="polite"
+            role="status"
+            className={
+              evaluation.eligibleForZeroCit
+                ? "inline-flex items-center rounded-full bg-positiveSoft px-3 py-1 text-sm font-medium text-positiveSoftInk"
+                : "inline-flex items-center rounded-full bg-warningSoft px-3 py-1 text-sm font-medium text-warningSoftInk"
+            }
+          >
+            {evaluation.eligibleForZeroCit
+              ? `0% Small-Company / Exempt CIT (${evaluation.turnoverUtilizationPct}% of ₦100M cap)`
+              : `Standard CIT / Excluded (${evaluation.ruleVersionCode})`}
+          </div>
+        }
+      />
+      <p className="sr-only">
+        {mode === "simple"
+          ? "Simple Mode: Automatic Nigeria Tax Act 2025 small-business check, 7.5% VAT, state levies, and WHT without spreadsheets."
+          : "Pro Mode: Effective-dated statutory tax rules, SEC-REQ-04 server-locked rates, 2024 WHT TIN penalties, and NRS e-invoice subtotals."}
+      </p>
 
       {errorMsg ? (
         <div
           role="alert"
-          className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-medium text-red-900"
+          className="rounded-xl border border-transparent bg-destructiveSoft px-4 py-3 text-sm font-medium text-destructiveSoftInk"
         >
           {errorMsg}
         </div>
@@ -245,7 +248,7 @@ export function TaxEngineWorkspace({
           <h2 id="tax-radar-heading" className="text-lg font-semibold text-ink">
             Nigeria Tax Act 2025 Small-Company Threshold Radar
           </h2>
-          <span className="font-mono text-xs font-semibold text-ink">
+          <span className="tabular-nums text-xs font-semibold text-ink">
             Alert: {evaluation.thresholdAlertLevel}
           </span>
         </div>
@@ -254,18 +257,18 @@ export function TaxEngineWorkspace({
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="rounded-xl bg-surfaceAlt p-4">
-            <p className="text-xs font-semibold uppercase tracking-wide text-mutedInk">
+            <p className="text-xs font-semibold text-mutedInk">
               Annual Turnover vs ₦100,000,000 Cap
             </p>
-            <p className="mt-1 font-mono text-lg font-bold text-ink">
+            <p className="mt-1 tabular-nums text-lg font-semibold text-ink">
               ₦{profile.annualTurnoverNgn} ({evaluation.turnoverUtilizationPct}%)
             </p>
           </div>
           <div className="rounded-xl bg-surfaceAlt p-4">
-            <p className="text-xs font-semibold uppercase tracking-wide text-mutedInk">
+            <p className="text-xs font-semibold text-mutedInk">
               Fixed Assets vs ₦250,000,000 Cap
             </p>
-            <p className="mt-1 font-mono text-lg font-bold text-ink">
+            <p className="mt-1 tabular-nums text-lg font-semibold text-ink">
               ₦{profile.fixedAssetsNgn} ({evaluation.assetUtilizationPct}%)
             </p>
           </div>
@@ -330,7 +333,7 @@ export function TaxEngineWorkspace({
                   inputMode="decimal"
                   value={annualTurnover}
                   onChange={(e) => setAnnualTurnover(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-lg border border-borderSubtle bg-surface px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-borderSubtle bg-surface px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
 
@@ -344,7 +347,7 @@ export function TaxEngineWorkspace({
                   inputMode="decimal"
                   value={fixedAssets}
                   onChange={(e) => setFixedAssets(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-lg border border-borderSubtle bg-surface px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-borderSubtle bg-surface px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
             </div>
@@ -358,7 +361,7 @@ export function TaxEngineWorkspace({
                 type="text"
                 value={tinNumber}
                 onChange={(e) => setTinNumber(e.target.value)}
-                className="mt-1 min-h-[44px] w-full rounded-lg border border-borderSubtle bg-surface px-3 py-2 font-mono text-sm text-ink"
+                className="mt-1 min-h-[44px] w-full rounded-lg border border-borderSubtle bg-surface px-3 py-2 tabular-nums text-sm text-ink"
               />
             </div>
 
@@ -387,7 +390,7 @@ export function TaxEngineWorkspace({
             <button
               type="submit"
               disabled={isPending}
-              className="min-h-[44px] rounded-full bg-primary px-5 py-2 text-sm font-semibold text-white hover:opacity-95 disabled:opacity-60"
+              className="min-h-[44px] rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primaryHover disabled:opacity-60"
             >
               Update Tax Profile
             </button>
@@ -414,7 +417,7 @@ export function TaxEngineWorkspace({
                   inputMode="decimal"
                   value={baseAmount}
                   onChange={(e) => setBaseAmount(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-lg border border-borderSubtle bg-surface px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-borderSubtle bg-surface px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
 
@@ -515,7 +518,7 @@ export function TaxEngineWorkspace({
             <button
               type="submit"
               disabled={isPending}
-              className="min-h-[44px] rounded-full bg-secondary px-5 py-2 text-sm font-semibold text-white hover:opacity-95 disabled:opacity-60"
+              className="min-h-[44px] rounded-full bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground hover:bg-primaryHover disabled:opacity-60"
             >
               Compute Nigerian Taxes
             </button>
@@ -534,7 +537,7 @@ export function TaxEngineWorkspace({
         <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
           <div className="rounded-xl bg-surfaceAlt p-3">
             <p className="text-xs font-semibold text-mutedInk">Base Amount</p>
-            <p className="mt-1 font-mono text-base font-bold text-ink">
+            <p className="mt-1 tabular-nums text-base font-semibold text-ink">
               ₦{breakdown.baseAmountNgn}
             </p>
           </div>
@@ -542,38 +545,38 @@ export function TaxEngineWorkspace({
             <p className="text-xs font-semibold text-mutedInk">
               VAT ({breakdown.vatNrsCategoryCode})
             </p>
-            <p className="mt-1 font-mono text-base font-bold text-ink">
+            <p className="mt-1 tabular-nums text-base font-semibold text-ink">
               ₦{breakdown.vatAmountNgn}
             </p>
           </div>
           <div className="rounded-xl bg-surfaceAlt p-3">
             <p className="text-xs font-semibold text-mutedInk">State Levy</p>
-            <p className="mt-1 font-mono text-base font-bold text-ink">
+            <p className="mt-1 tabular-nums text-base font-semibold text-ink">
               ₦{breakdown.stateConsumptionTaxNgn}
             </p>
           </div>
           <div className="rounded-xl bg-surfaceAlt p-3">
             <p className="text-xs font-semibold text-mutedInk">Service Charge</p>
-            <p className="mt-1 font-mono text-base font-bold text-ink">
+            <p className="mt-1 tabular-nums text-base font-semibold text-ink">
               ₦{breakdown.serviceChargeNgn}
             </p>
           </div>
           <div className="rounded-xl bg-surfaceAlt p-3">
             <p className="text-xs font-semibold text-mutedInk">WHT Deducted</p>
-            <p className="mt-1 font-mono text-base font-bold text-ink">
+            <p className="mt-1 tabular-nums text-base font-semibold text-ink">
               ₦{breakdown.whtDeductionNgn}
             </p>
           </div>
-          <div className="rounded-xl border border-primary/30 bg-emerald-50 p-3">
-            <p className="text-xs font-semibold text-emerald-900">Net Cash Settlement</p>
-            <p className="mt-1 font-mono text-base font-bold text-emerald-900">
+          <div className="rounded-xl border border-primary/30 bg-positiveSoft p-3">
+            <p className="text-xs font-semibold text-positiveSoftInk">Net Cash Settlement</p>
+            <p className="mt-1 tabular-nums text-base font-semibold text-positiveSoftInk">
               ₦{breakdown.netCashPayableNgn}
             </p>
           </div>
         </div>
 
         {breakdown.whtHigherNoTinApplied ? (
-          <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">
+          <p className="rounded-lg border border-transparent bg-warningSoft px-3 py-2 text-sm font-medium text-warningSoftInk">
             Punitive No-TIN WHT Rule Applied: Missing supplier TIN doubled the WHT rate per 2024
             WHT Regulations.
           </p>
@@ -584,7 +587,7 @@ export function TaxEngineWorkspace({
             <h3 className="text-sm font-semibold text-ink">
               NRS E-Invoice TaxSubtotal Payload ({breakdown.nrsSubtotals.length} layers)
             </h3>
-            <pre className="overflow-x-auto font-mono text-xs text-ink">
+            <pre className="overflow-x-auto tabular-nums text-xs text-ink">
               {JSON.stringify(
                 {
                   accountPostings: breakdown.accountPostings,

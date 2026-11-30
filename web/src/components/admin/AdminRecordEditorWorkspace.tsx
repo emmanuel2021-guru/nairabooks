@@ -15,6 +15,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { DepthOrbs } from "@/components/ui/DepthOrbs";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -134,7 +135,32 @@ function createInitialFormState(
   };
 }
 
-export function AdminRecordEditorWorkspace({
+type AdminRecordEditorProps = {
+  readonly mode: "create" | "edit";
+  readonly moduleId: RecordModuleId;
+  readonly recordId?: string;
+  readonly onNavigateBack?: (href: string) => void;
+};
+
+/**
+ * The record store is browser-scoped (active workspace in localStorage, records in sessionStorage),
+ * so the server cannot know the next code or the record being edited. Render the editor only after
+ * mount so the first client render matches the server HTML (no hydration mismatch).
+ */
+export function AdminRecordEditorWorkspace(props: AdminRecordEditorProps) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  if (!mounted) {
+    return (
+      <div className="flex min-h-[50vh] items-center justify-center">
+        <DepthOrbs variant="trio" size="md" label="Opening record editor" />
+      </div>
+    );
+  }
+  return <AdminRecordEditorForm {...props} />;
+}
+
+function AdminRecordEditorForm({
   mode,
   moduleId,
   recordId,
@@ -333,7 +359,7 @@ export function AdminRecordEditorWorkspace({
         key={field.key}
         className={field.width === "full" || field.type === "textarea" ? "sm:col-span-2" : ""}
       >
-        <label htmlFor={inputId} className="block text-xs font-semibold text-[#1C1C1E]">
+        <label htmlFor={inputId} className="block text-xs font-semibold text-ink">
           {field.label}
         </label>
         {field.key === "preferredVendor" || field.key === "vendor" ? (
@@ -342,7 +368,7 @@ export function AdminRecordEditorWorkspace({
               id={inputId}
               value={value}
               onChange={(e) => updateDetail(field.key, e.target.value)}
-              className="min-h-[44px] w-full rounded-[14px] border border-[#D1D1D6] bg-[#FAFAFC] px-3 text-sm text-[#1C1C1E] focus:border-[#006838] focus:outline-none focus:ring-2 focus:ring-[#006838]/20"
+              className="min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3 text-sm text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
             >
               <option value="">-- Pick Vendor ({liveVendors.length} registered) --</option>
               {liveVendors.map((v) => (
@@ -356,7 +382,7 @@ export function AdminRecordEditorWorkspace({
               value={value}
               onChange={(e) => updateDetail(field.key, e.target.value)}
               placeholder="Or type custom vendor name..."
-              className="min-h-[36px] w-full rounded-[10px] border border-[#E5E5EA] bg-white px-3 text-xs text-[#1C1C1E]"
+              className="min-h-[36px] w-full rounded-[10px] border border-borderSubtle bg-surface px-3 text-xs text-ink"
             />
           </div>
         ) : field.key === "customer" ? (
@@ -365,7 +391,7 @@ export function AdminRecordEditorWorkspace({
               id={inputId}
               value={value}
               onChange={(e) => updateDetail(field.key, e.target.value)}
-              className="min-h-[44px] w-full rounded-[14px] border border-[#D1D1D6] bg-[#FAFAFC] px-3 text-sm text-[#1C1C1E] focus:border-[#006838] focus:outline-none focus:ring-2 focus:ring-[#006838]/20"
+              className="min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3 text-sm text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
             >
               <option value="">-- Pick Customer ({liveCustomers.length} registered) --</option>
               {liveCustomers.map((c) => (
@@ -379,7 +405,7 @@ export function AdminRecordEditorWorkspace({
               value={value}
               onChange={(e) => updateDetail(field.key, e.target.value)}
               placeholder="Or type custom customer name..."
-              className="min-h-[36px] w-full rounded-[10px] border border-[#E5E5EA] bg-white px-3 text-xs text-[#1C1C1E]"
+              className="min-h-[36px] w-full rounded-[10px] border border-borderSubtle bg-surface px-3 text-xs text-ink"
             />
           </div>
         ) : (field.key.toLowerCase().includes("account") || field.key === "salesGlAccount" || field.key === "expenseGlAccount") && liveAccounts.length > 0 ? (
@@ -387,7 +413,7 @@ export function AdminRecordEditorWorkspace({
             id={inputId}
             value={value}
             onChange={(e) => updateDetail(field.key, e.target.value)}
-            className="mt-1.5 min-h-[44px] w-full rounded-[14px] border border-[#D1D1D6] bg-[#FAFAFC] px-3 text-sm text-[#1C1C1E] focus:border-[#006838] focus:outline-none focus:ring-2 focus:ring-[#006838]/20"
+            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3 text-sm text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
           >
             <option value="">-- Pick Chart of Account ({liveAccounts.length} accounts) --</option>
             {liveAccounts.map((acc) => (
@@ -401,7 +427,7 @@ export function AdminRecordEditorWorkspace({
             id={inputId}
             value={value}
             onChange={(e) => updateDetail(field.key, e.target.value)}
-            className="mt-1.5 min-h-[44px] w-full rounded-[14px] border border-[#D1D1D6] bg-[#FAFAFC] px-3 text-sm text-[#1C1C1E] focus:border-[#006838] focus:outline-none focus:ring-2 focus:ring-[#006838]/20"
+            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3 text-sm text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
           >
             <option value="">-- Pick Sales Rep / Employee ({liveEmployees.length}) --</option>
             {liveEmployees.map((emp) => (
@@ -415,7 +441,7 @@ export function AdminRecordEditorWorkspace({
             id={inputId}
             value={value}
             onChange={(e) => updateDetail(field.key, e.target.value)}
-            className="mt-1.5 min-h-[44px] w-full rounded-[14px] border border-[#D1D1D6] bg-[#FAFAFC] px-3 text-sm text-[#1C1C1E] focus:border-[#006838] focus:outline-none focus:ring-2 focus:ring-[#006838]/20"
+            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3 text-sm text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
           >
             <option value="">-- Pick Inventory Item ({liveInventory.length}) --</option>
             {liveInventory.map((item) => (
@@ -429,7 +455,7 @@ export function AdminRecordEditorWorkspace({
             id={inputId}
             value={value}
             onChange={(e) => updateDetail(field.key, e.target.value)}
-            className="mt-1.5 min-h-[44px] w-full rounded-[14px] border border-[#D1D1D6] bg-[#FAFAFC] px-3 text-sm text-[#1C1C1E] focus:border-[#006838] focus:outline-none focus:ring-2 focus:ring-[#006838]/20"
+            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3 text-sm text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
           >
             {(field.options ?? []).map((opt) => (
               <option key={opt} value={opt}>
@@ -444,7 +470,7 @@ export function AdminRecordEditorWorkspace({
             value={value}
             placeholder={field.placeholder}
             onChange={(e) => updateDetail(field.key, e.target.value)}
-            className="mt-1.5 w-full rounded-[14px] border border-[#D1D1D6] bg-[#FAFAFC] px-3.5 py-2.5 text-sm text-[#1C1C1E] placeholder:text-[#636369] focus:border-[#006838] focus:outline-none focus:ring-2 focus:ring-[#006838]/20"
+            className="mt-1.5 w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 py-2.5 text-sm text-ink placeholder:text-mutedInk focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
           />
         ) : (
           <input
@@ -453,13 +479,13 @@ export function AdminRecordEditorWorkspace({
             value={value}
             placeholder={field.placeholder}
             onChange={(e) => updateDetail(field.key, e.target.value)}
-            className={`mt-1.5 min-h-[44px] w-full rounded-[14px] border border-[#D1D1D6] bg-[#FAFAFC] px-3.5 text-sm text-[#1C1C1E] placeholder:text-[#636369] focus:border-[#006838] focus:outline-none focus:ring-2 focus:ring-[#006838]/20 ${
-              field.type === "number" ? "font-mono tabular-nums" : ""
-            }`}
+            className={`mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 text-sm text-ink placeholder:text-mutedInk focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20 ${
+ field.type === "number" ? "tabular-nums tabular-nums" : ""
+ }`}
           />
         )}
         {field.helperText && (
-          <p className="mt-1 text-[11px] text-[#5E5E64]">{field.helperText}</p>
+          <p className="mt-1 text-xs text-mutedInk">{field.helperText}</p>
         )}
       </div>
     );
@@ -467,15 +493,15 @@ export function AdminRecordEditorWorkspace({
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-[#F2F2F7] pb-20">
+      <div className="min-h-screen bg-surfaceAlt pb-20">
         <main className="mx-auto max-w-5xl space-y-5 px-4 pt-5 sm:px-8">
           {/* Top Minimal Action Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Link
               href={backHref}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[#E5E5EA] bg-white px-4 py-2 text-xs font-semibold text-[#1C1C1E] shadow-sm transition hover:bg-[#FAFAFC]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-borderSubtle bg-surface px-4 py-2 text-sm font-medium text-ink transition hover:bg-surfaceAlt"
             >
-              <ArrowLeft className="h-4 w-4 text-[#006838]" aria-hidden="true" />
+              <ArrowLeft className="h-4 w-4 text-mutedInk" aria-hidden="true" />
               <span>Back to {moduleMeta.label}</span>
             </Link>
 
@@ -485,7 +511,7 @@ export function AdminRecordEditorWorkspace({
                   role="group"
                   aria-label="Creation Mode Toggle"
                   data-testid="creation-mode-toggle"
-                  className="inline-flex rounded-full border border-[#E5E5EA] bg-white p-1 shadow-sm"
+                  className="inline-flex rounded-full border border-borderSubtle bg-surface p-1 "
                 >
                   {(
                     [
@@ -500,15 +526,15 @@ export function AdminRecordEditorWorkspace({
                         type="button"
                         aria-pressed={selected}
                         onClick={() => setCreationMode(option.id)}
-                        className={`relative min-h-[38px] rounded-full px-3.5 text-xs font-semibold transition ${
-                          selected ? "text-white" : "text-[#5E5E64] hover:text-[#1C1C1E]"
-                        }`}
+                        className={`relative min-h-[38px] rounded-full px-3.5 text-sm font-medium transition ${
+ selected ? "text-ink" : "text-mutedInk hover:text-ink"
+ }`}
                       >
                         {selected && (
                           <motion.span
                             layoutId="editor-creation-mode-pill"
                             transition={{ type: "spring", stiffness: 360, damping: 28 }}
-                            className="absolute inset-0 rounded-full bg-[#006838]"
+                            className="absolute inset-0 rounded-full bg-surfaceSubtle"
                           />
                         )}
                         <span className="relative z-10">{option.label}</span>
@@ -520,9 +546,9 @@ export function AdminRecordEditorWorkspace({
                 <Badge
                   variant="outline"
                   data-testid="edit-full-mode-badge"
-                  className="min-h-[38px] gap-1.5 rounded-full border-[#E5E5EA] bg-white px-3.5 text-xs font-semibold text-[#1C1C1E]"
+                  className="min-h-[38px] gap-1.5 rounded-full border-borderSubtle bg-surface px-3.5 text-sm font-medium text-ink"
                 >
-                  <Lock className="h-3.5 w-3.5 text-[#006838]" aria-hidden="true" />
+                  <Lock className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
                   <span>Full Ledger Mode</span>
                 </Badge>
               )}
@@ -539,7 +565,7 @@ export function AdminRecordEditorWorkspace({
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ type: "spring", stiffness: 340, damping: 26 }}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-[#006838]/30 bg-[#E6F5ED] px-4 py-3 text-xs font-semibold text-[#00582E]"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ink/30 bg-positiveSoft px-4 py-3 text-xs font-semibold text-positiveSoftInk"
               >
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -547,7 +573,7 @@ export function AdminRecordEditorWorkspace({
                 </div>
                 <Link
                   href={backHref}
-                  className="rounded-full bg-[#006838] px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#00582E]"
+                  className="rounded-full bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primaryHover"
                 >
                   Return to {moduleMeta.label} List
                 </Link>
@@ -561,12 +587,12 @@ export function AdminRecordEditorWorkspace({
             animate={{ opacity: 1, y: 0 }}
             transition={{ type: "spring", stiffness: 280, damping: 25 }}
             aria-labelledby="editor-page-heading"
-            className="rounded-[24px] border border-[#E5E5EA] bg-white p-5 shadow-[0_6px_24px_rgba(28,28,30,0.05)] sm:p-6"
+            className="rounded-2xl border border-borderSubtle bg-surface p-5 shadow-card sm:p-6"
           >
-            <div className="flex flex-col gap-4 border-b border-[#E5E5EA] pb-5 sm:flex-row sm:items-start sm:justify-between">
+            <div className="flex flex-col gap-4 border-b border-borderSubtle pb-5 sm:flex-row sm:items-start sm:justify-between">
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="emerald" className="text-[11px]">
+                  <Badge variant="emerald">
                     <Sparkles className="mr-1 h-3 w-3" aria-hidden="true" />
                     {mode === "create"
                       ? creationMode === "simple"
@@ -574,19 +600,19 @@ export function AdminRecordEditorWorkspace({
                         : "Full Setup"
                       : "Full Record Editor"}
                   </Badge>
-                  <span className="font-mono text-xs font-bold text-[#5E5E64]">
+                  <span className="tabular-nums text-xs font-semibold text-mutedInk">
                     {form.code || `${blueprint.idPrefix}NEW`}
                   </span>
                 </div>
                 <h1
                   id="editor-page-heading"
-                  className="text-2xl font-bold tracking-[-0.03em] text-[#1C1C1E]"
+                  className="text-2xl font-semibold text-ink"
                 >
                   {mode === "create"
                     ? `New ${moduleMeta.singularLabel}`
                     : `Edit ${moduleMeta.singularLabel}${form.name ? ` · ${form.name}` : ""}`}
                 </h1>
-                <p className="max-w-2xl text-xs text-[#5E5E64]">
+                <p className="max-w-2xl text-xs text-mutedInk">
                   {isFullMode ? blueprint.fullIntro : blueprint.simpleIntro}
                 </p>
               </div>
@@ -594,16 +620,16 @@ export function AdminRecordEditorWorkspace({
               {/* Right Quick Status & Live Balance Pill */}
               <div className="flex shrink-0 flex-col items-start gap-2 sm:items-end">
                 {blueprint.supportsDebitCreditBalance && (
-                  <div className="rounded-[16px] border border-[#E5E5EA] bg-[#FAFAFC] px-3.5 py-2 text-left sm:text-right">
-                    <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#5E5E64]">
+                  <div className="rounded-2xl border border-borderSubtle bg-surfaceAlt px-3.5 py-2 text-left sm:text-right">
+                    <span className="block text-xs font-semibold text-mutedInk">
                       Ledger Balance
                     </span>
-                    <span className="font-mono text-sm font-bold tabular-nums text-[#1C1C1E]">
+                    <span className="tabular-nums text-sm font-semibold tabular-nums text-ink">
                       {formatBalanceWithSide(form.balanceAmount || "₦0.00", form.balanceSide)}
                     </span>
                   </div>
                 )}
-                <span className="text-[11px] font-medium text-[#5E5E64]">
+                <span className="text-xs font-medium text-mutedInk">
                   {completedDetailsCount} detail fields configured
                 </span>
               </div>
@@ -619,14 +645,14 @@ export function AdminRecordEditorWorkspace({
               className="mt-5 space-y-6"
             >
               <div>
-                <h2 className="text-xs font-bold uppercase tracking-wider text-[#5E5E64]">
+                <h2 className="text-xs font-semibold text-mutedInk">
                   Core Ledger Identity
                 </h2>
                 <div className="mt-3 grid gap-4 sm:grid-cols-12">
                   <div className="sm:col-span-3">
                     <label
                       htmlFor="editor-code"
-                      className="block text-xs font-semibold text-[#1C1C1E]"
+                      className="block text-xs font-semibold text-ink"
                     >
                       {moduleMeta.codeLabel}
                     </label>
@@ -635,14 +661,14 @@ export function AdminRecordEditorWorkspace({
                       required
                       value={form.code}
                       onChange={(e) => setForm((f) => ({ ...f, code: e.target.value }))}
-                      className="mt-1.5 min-h-[44px] w-full rounded-[14px] border border-[#D1D1D6] bg-[#FAFAFC] px-3.5 font-mono text-sm font-semibold text-[#1C1C1E] focus:border-[#006838] focus:outline-none focus:ring-2 focus:ring-[#006838]/20"
+                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 tabular-nums text-sm font-semibold text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
                     />
                   </div>
 
                   <div className="sm:col-span-5">
                     <label
                       htmlFor="editor-name"
-                      className="block text-xs font-semibold text-[#1C1C1E]"
+                      className="block text-xs font-semibold text-ink"
                     >
                       {moduleMeta.singularLabel} Name
                     </label>
@@ -652,7 +678,7 @@ export function AdminRecordEditorWorkspace({
                       placeholder={`Enter ${moduleMeta.singularLabel.toLowerCase()} name`}
                       value={form.name}
                       onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                      className="mt-1.5 min-h-[44px] w-full rounded-[14px] border border-[#D1D1D6] bg-[#FAFAFC] px-3.5 text-sm font-medium text-[#1C1C1E] placeholder:text-[#636369] focus:border-[#006838] focus:outline-none focus:ring-2 focus:ring-[#006838]/20"
+                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 text-sm font-medium text-ink placeholder:text-mutedInk focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
                     />
                   </div>
 
@@ -660,7 +686,7 @@ export function AdminRecordEditorWorkspace({
                     <div className="sm:col-span-4">
                       <label
                         htmlFor="editor-account-level"
-                        className="block text-xs font-semibold text-[#1C1C1E]"
+                        className="block text-xs font-semibold text-ink"
                       >
                         IFRS Account Level
                       </label>
@@ -673,7 +699,7 @@ export function AdminRecordEditorWorkspace({
                             accountLevel: e.target.value as AccountHierarchyLevel,
                           }))
                         }
-                        className="mt-1.5 min-h-[44px] w-full rounded-[14px] border border-[#D1D1D6] bg-[#FAFAFC] px-3 text-sm text-[#1C1C1E] focus:border-[#006838] focus:outline-none focus:ring-2 focus:ring-[#006838]/20"
+                        className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3 text-sm text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
                       >
                         <option value="INDIVIDUAL">Individual Account (Postable)</option>
                         <option value="GROUP">Group Account (Roll-up Header)</option>
@@ -683,7 +709,7 @@ export function AdminRecordEditorWorkspace({
                     <div className="sm:col-span-4">
                       <label
                         htmlFor="editor-category"
-                        className="block text-xs font-semibold text-[#1C1C1E]"
+                        className="block text-xs font-semibold text-ink"
                       >
                         {moduleMeta.categoryLabel}
                       </label>
@@ -693,7 +719,7 @@ export function AdminRecordEditorWorkspace({
                         onChange={(e) =>
                           setForm((f) => ({ ...f, category: e.target.value }))
                         }
-                        className="mt-1.5 min-h-[44px] w-full rounded-[14px] border border-[#D1D1D6] bg-[#FAFAFC] px-3.5 text-sm text-[#1C1C1E] focus:border-[#006838] focus:outline-none focus:ring-2 focus:ring-[#006838]/20"
+                        className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 text-sm text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
                       />
                     </div>
                   )}
@@ -706,7 +732,7 @@ export function AdminRecordEditorWorkspace({
                           <>
                             <label
                               htmlFor="editor-parent-group"
-                              className="block text-xs font-semibold text-[#1C1C1E]"
+                              className="block text-xs font-semibold text-ink"
                             >
                               Parent Group Account
                             </label>
@@ -724,7 +750,7 @@ export function AdminRecordEditorWorkspace({
                                   ifrsStandard: parent?.ifrsStandard ?? f.ifrsStandard,
                                 }));
                               }}
-                              className="mt-1.5 min-h-[44px] w-full rounded-[14px] border border-[#D1D1D6] bg-[#FAFAFC] px-3 text-sm text-[#1C1C1E]"
+                              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3 text-sm text-ink"
                             >
                               {groupAccounts.map((grp) => (
                                 <option key={grp.code} value={grp.code}>
@@ -737,7 +763,7 @@ export function AdminRecordEditorWorkspace({
                           <>
                             <label
                               htmlFor="editor-ifrs-element"
-                              className="block text-xs font-semibold text-[#1C1C1E]"
+                              className="block text-xs font-semibold text-ink"
                             >
                               IFRS Element Classification
                             </label>
@@ -750,7 +776,7 @@ export function AdminRecordEditorWorkspace({
                                   ifrsElement: e.target.value as IfrsElement,
                                 }))
                               }
-                              className="mt-1.5 min-h-[44px] w-full rounded-[14px] border border-[#D1D1D6] bg-[#FAFAFC] px-3 text-sm text-[#1C1C1E]"
+                              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3 text-sm text-ink"
                             >
                               {IFRS_ELEMENTS.map((el) => (
                                 <option key={el} value={el}>
@@ -765,7 +791,7 @@ export function AdminRecordEditorWorkspace({
                       <div className="sm:col-span-6">
                         <label
                           htmlFor="editor-ifrs-standard"
-                          className="block text-xs font-semibold text-[#1C1C1E]"
+                          className="block text-xs font-semibold text-ink"
                         >
                           IFRS Standard Reference
                         </label>
@@ -775,7 +801,7 @@ export function AdminRecordEditorWorkspace({
                           onChange={(e) =>
                             setForm((f) => ({ ...f, ifrsStandard: e.target.value }))
                           }
-                          className="mt-1.5 min-h-[44px] w-full rounded-[14px] border border-[#D1D1D6] bg-[#FAFAFC] px-3.5 font-mono text-sm text-[#1C1C1E]"
+                          className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 tabular-nums text-sm text-ink"
                         />
                       </div>
                     </>
@@ -785,7 +811,7 @@ export function AdminRecordEditorWorkspace({
                   <div className="sm:col-span-6">
                     <label
                       htmlFor="editor-balance-amount"
-                      className="block text-xs font-semibold text-[#1C1C1E] dark:text-[#F2F2F7]"
+                      className="block text-xs font-semibold text-ink "
                     >
                       {blueprint.supportsDebitCreditBalance
                         ? "Current / Opening Balance (₦)"
@@ -801,13 +827,13 @@ export function AdminRecordEditorWorkspace({
                         onChange={(e) =>
                           setForm((f) => ({ ...f, balanceAmount: e.target.value }))
                         }
-                        className="min-h-[44px] flex-1 rounded-[14px] border border-[#D1D1D6] dark:border-[#38383A] bg-[#FAFAFC] dark:bg-[#1C1C1E] px-3.5 font-mono text-sm text-[#1C1C1E] dark:text-[#F2F2F7]"
+                        className="min-h-[44px] flex-1 rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 tabular-nums text-sm text-ink "
                       />
                       {blueprint.supportsDebitCreditBalance && (
                         <div
                           role="group"
                           aria-label="Debit or Credit Balance Side"
-                          className="inline-flex rounded-full border border-[#E5E5EA] bg-[#FAFAFC] p-1"
+                          className="inline-flex rounded-full border border-borderSubtle bg-surfaceAlt p-1"
                         >
                           {(["DR", "CR"] as const).map((side) => {
                             const active = form.balanceSide === side;
@@ -819,13 +845,13 @@ export function AdminRecordEditorWorkspace({
                                 onClick={() =>
                                   setForm((f) => ({ ...f, balanceSide: side }))
                                 }
-                                className={`min-h-[36px] rounded-full px-3 text-xs font-bold transition ${
-                                  active
-                                    ? side === "DR"
-                                      ? "bg-[#006838] text-white"
-                                      : "bg-[#92400E] text-white"
-                                    : "text-[#5E5E64] hover:text-[#1C1C1E]"
-                                }`}
+                                className={`min-h-[36px] rounded-full px-3 text-sm font-medium transition ${
+ active
+ ? side === "DR"
+ ? "bg-surfaceSubtle text-ink"
+ : "bg-[#92400E] text-white"
+ : "text-mutedInk hover:text-ink"
+ }`}
                               >
                                 {side === "DR" ? "DR (Debit)" : "CR (Credit)"}
                               </button>
@@ -838,7 +864,7 @@ export function AdminRecordEditorWorkspace({
 
                   {/* Quick Flags Strip (Clean Switches) */}
                   <div className="flex flex-wrap items-center gap-4 sm:col-span-6 sm:pt-5">
-                    <div className="flex items-center gap-2.5 rounded-full border border-[#E5E5EA] bg-[#FAFAFC] px-3.5 py-2">
+                    <div className="flex items-center gap-2.5 rounded-full border border-borderSubtle bg-surfaceAlt px-3.5 py-2">
                       <Switch
                         checked={form.isActive}
                         onCheckedChange={(checked) =>
@@ -846,13 +872,13 @@ export function AdminRecordEditorWorkspace({
                         }
                         aria-label="Active record status"
                       />
-                      <span className="text-xs font-semibold text-[#1C1C1E]">
+                      <span className="text-xs font-semibold text-ink">
                         {form.isActive ? "Active" : "Inactive"}
                       </span>
                     </div>
 
                     {blueprint.supportsProspectToggle && (
-                      <div className="flex items-center gap-2.5 rounded-full border border-[#E5E5EA] bg-[#FAFAFC] px-3.5 py-2">
+                      <div className="flex items-center gap-2.5 rounded-full border border-borderSubtle bg-surfaceAlt px-3.5 py-2">
                         <Switch
                           checked={form.isProspect}
                           onCheckedChange={(checked) =>
@@ -860,14 +886,14 @@ export function AdminRecordEditorWorkspace({
                           }
                           aria-label="Mark customer as prospect"
                         />
-                        <span className="text-xs font-semibold text-[#1C1C1E]">
+                        <span className="text-xs font-semibold text-ink">
                           Prospect
                         </span>
                       </div>
                     )}
 
                     {blueprint.supportsSalesRepToggle && (
-                      <div className="flex items-center gap-2.5 rounded-full border border-[#E5E5EA] bg-[#FAFAFC] px-3.5 py-2">
+                      <div className="flex items-center gap-2.5 rounded-full border border-borderSubtle bg-surfaceAlt px-3.5 py-2">
                         <Switch
                           checked={form.isSalesRep}
                           onCheckedChange={(checked) =>
@@ -875,14 +901,14 @@ export function AdminRecordEditorWorkspace({
                           }
                           aria-label="Employee is a sales representative"
                         />
-                        <span className="text-xs font-semibold text-[#1C1C1E]">
+                        <span className="text-xs font-semibold text-ink">
                           Sales Rep
                         </span>
                       </div>
                     )}
 
                     {blueprint.supportsCommissionToggle && (
-                      <div className="flex items-center gap-2.5 rounded-full border border-[#E5E5EA] bg-[#FAFAFC] px-3.5 py-2">
+                      <div className="flex items-center gap-2.5 rounded-full border border-borderSubtle bg-surfaceAlt px-3.5 py-2">
                         <Switch
                           checked={form.isCommissionable}
                           onCheckedChange={(checked) =>
@@ -890,14 +916,14 @@ export function AdminRecordEditorWorkspace({
                           }
                           aria-label="Item subject to sales commission"
                         />
-                        <span className="text-xs font-semibold text-[#1C1C1E]">
+                        <span className="text-xs font-semibold text-ink">
                           Commissionable
                         </span>
                       </div>
                     )}
 
                     {blueprint.supportsPhasesToggle && (
-                      <div className="flex items-center gap-2.5 rounded-full border border-[#E5E5EA] bg-[#FAFAFC] px-3.5 py-2">
+                      <div className="flex items-center gap-2.5 rounded-full border border-borderSubtle bg-surfaceAlt px-3.5 py-2">
                         <Switch
                           checked={form.trackPhases}
                           onCheckedChange={(checked) =>
@@ -905,7 +931,7 @@ export function AdminRecordEditorWorkspace({
                           }
                           aria-label="Use phases to track job"
                         />
-                        <span className="text-xs font-semibold text-[#1C1C1E]">
+                        <span className="text-xs font-semibold text-ink">
                           Track Phases
                         </span>
                       </div>
@@ -922,21 +948,21 @@ export function AdminRecordEditorWorkspace({
                   animate={{ y: 0 }}
                   transition={{ type: "spring", stiffness: 300, damping: 26 }}
                   data-testid="simple-creation-pane"
-                  className="rounded-[20px] border border-[#E5E5EA] bg-[#FAFAFC] p-5"
+                  className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-5"
                 >
                   <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h2 className="text-sm font-bold text-[#1C1C1E]">
+                      <h2 className="text-sm font-semibold text-ink">
                         Simple Creation Essentials
                       </h2>
-                      <p className="text-xs text-[#5E5E64]">
+                      <p className="text-xs text-mutedInk">
                         Fill these essentials now—or toggle Full Creation for every advanced enterprise tab.
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => setCreationMode("full")}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#006838]/30 bg-white px-3.5 text-xs font-semibold text-[#00582E] transition hover:bg-[#E6F5ED]"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-ink/30 bg-surface px-3.5 text-sm font-medium text-positive transition hover:bg-positiveSoft"
                     >
                       <Layers className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Switch to Full Creation</span>
@@ -960,7 +986,7 @@ export function AdminRecordEditorWorkspace({
                   <div
                     role="tablist"
                     aria-label={`${moduleMeta.singularLabel} Ledger Sections`}
-                    className="flex flex-wrap items-center gap-1.5 rounded-[18px] border border-[#E5E5EA] bg-[#FAFAFC] p-1.5"
+                    className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-borderSubtle bg-surfaceAlt p-1.5"
                   >
                     {blueprint.tabs.map((tab) => {
                       const isSelected = currentTabSpec?.id === tab.id;
@@ -971,17 +997,17 @@ export function AdminRecordEditorWorkspace({
                           role="tab"
                           aria-selected={isSelected}
                           onClick={() => setActiveTab(tab.id)}
-                          className={`relative min-h-[40px] rounded-full px-4 py-1.5 text-xs font-semibold transition ${
-                            isSelected
-                              ? "text-white"
-                              : "text-[#5E5E64] hover:text-[#1C1C1E]"
-                          }`}
+                          className={`relative min-h-[40px] rounded-full px-4 py-1.5 text-sm font-medium transition ${
+ isSelected
+ ? "text-ink"
+ : "text-mutedInk hover:text-ink"
+ }`}
                         >
                           {isSelected && (
                             <motion.span
                               layoutId="editor-tab-indicator"
                               transition={{ type: "spring", stiffness: 360, damping: 28 }}
-                              className="absolute inset-0 rounded-full bg-[#1C1C1E]"
+                              className="absolute inset-0 rounded-full bg-surfaceSubtle"
                             />
                           )}
                           <span className="relative z-10">{tab.label}</span>
@@ -999,18 +1025,18 @@ export function AdminRecordEditorWorkspace({
                       initial={prefersReduced ? false : { y: 6 }}
                       animate={{ y: 0 }}
                       transition={{ type: "spring", stiffness: 320, damping: 26 }}
-                      className="rounded-[20px] border border-[#E5E5EA] bg-white p-5"
+                      className="rounded-2xl border border-borderSubtle bg-surface p-5"
                     >
-                      <div className="mb-4 flex items-center justify-between gap-2 border-b border-[#E5E5EA] pb-3">
+                      <div className="mb-4 flex items-center justify-between gap-2 border-b border-borderSubtle pb-3">
                         <div>
-                          <h2 className="text-sm font-bold text-[#1C1C1E]">
+                          <h2 className="text-sm font-semibold text-ink">
                             {currentTabSpec.label}
                           </h2>
-                          <p className="text-xs text-[#5E5E64]">{currentTabSpec.hint}</p>
+                          <p className="text-xs text-mutedInk">{currentTabSpec.hint}</p>
                         </div>
                         {moduleId === "accounts" && (
-                          <Badge variant="outline" className="text-[11px]">
-                            <FolderTree className="mr-1 h-3 w-3 text-[#006838]" aria-hidden="true" />
+                          <Badge variant="outline">
+                            <FolderTree className="mr-1 h-3 w-3 text-mutedInk" aria-hidden="true" />
                             IFRS Tree Ready
                           </Badge>
                         )}
@@ -1039,14 +1065,14 @@ export function AdminRecordEditorWorkspace({
               )}
 
               {/* Sticky Cupertino Bottom Action Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E5EA] pt-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-borderSubtle pt-5">
                 <div>
                   {mode === "edit" && (
                     <Button
                       type="button"
                       variant="outline"
                       onClick={handleArchiveOrDelete}
-                      className="rounded-full text-[#B91C1C] hover:bg-[#FEF2F2]"
+                      className="rounded-full text-destructiveSoftInk hover:bg-destructiveSoft"
                     >
                       <Trash2 className="h-4 w-4" aria-hidden="true" />
                       <span>Remove Record</span>
@@ -1057,7 +1083,7 @@ export function AdminRecordEditorWorkspace({
                 <div className="flex flex-wrap items-center gap-2.5">
                   <Link
                     href={backHref}
-                    className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-[#D1D1D6] bg-white px-5 text-xs font-semibold text-[#1C1C1E] transition hover:bg-[#FAFAFC]"
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-borderInteractive bg-surface px-5 text-sm font-medium text-ink transition hover:bg-surfaceAlt"
                   >
                     Cancel
                   </Link>
@@ -1069,7 +1095,7 @@ export function AdminRecordEditorWorkspace({
                       onClick={() => handleSave(true)}
                       className="rounded-full"
                     >
-                      <Plus className="h-4 w-4 text-[#006838]" aria-hidden="true" />
+                      <Plus className="h-4 w-4 text-mutedInk" aria-hidden="true" />
                       <span>Save &amp; New</span>
                     </Button>
                   )}

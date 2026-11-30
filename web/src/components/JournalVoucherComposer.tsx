@@ -1,5 +1,6 @@
 "use client";
 
+import { DashboardPageHeader } from "@/components/workspace/DashboardKit";
 import { useId, useState, useTransition } from "react";
 import { formatKobo, summarizeJournalBalance } from "@/lib/decimal";
 import { useWorkspaceMode } from "@/state/workspace-mode";
@@ -189,34 +190,32 @@ export function JournalVoucherComposer({
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 pb-sticky-clearance">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">
-            Journal Vouchers & Double-Entry Ledger
-          </h1>
-          <p className="mt-1 text-sm text-mutedInk">
-            {mode === "simple"
-              ? "Simple Mode: Enter equal Money In (Debit) and Money Out (Credit) lines. Every Naira is checked to balance before saving."
-              : "Pro Mode: Full IFRS/FRCN voucher posting with multi-currency FX rates, fund dimensions, and immutable reversal controls."}
-          </p>
-        </div>
-
-        <div id="periods" className="flex flex-wrap items-center gap-2">
-          {periods.map((period) => (
-            <span
-              key={period.id}
-              className={
-                period.status === "OPEN"
-                  ? "inline-flex items-center rounded-full border border-emerald-700/30 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-900"
-                  : "inline-flex items-center rounded-full border border-slate-300 bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-800"
-              }
-            >
-              {period.label}: {period.status === "OPEN" ? "Open" : "CAMA Locked"}
-            </span>
-          ))}
-        </div>
-      </div>
+    <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 pb-sticky-clearance sm:px-6 sm:py-10 lg:px-10">
+      <DashboardPageHeader
+        pageTitle="Journal Vouchers & Double-Entry Ledger"
+        summary={`${periods.filter((p) => p.status === "OPEN").length} of ${periods.length} fiscal periods open. Every voucher must balance before it saves.`}
+        actions={
+          <div id="periods" className="flex flex-wrap items-center gap-2">
+            {periods.map((period) => (
+              <span
+                key={period.id}
+                className={
+                  period.status === "OPEN"
+                    ? "inline-flex items-center rounded-full bg-positiveSoft px-3 py-1 text-xs font-medium text-positiveSoftInk"
+                    : "inline-flex items-center rounded-full bg-surfaceSubtle px-3 py-1 text-xs font-medium text-mutedInk"
+                }
+              >
+                {period.label}: {period.status === "OPEN" ? "Open" : "CAMA Locked"}
+              </span>
+            ))}
+          </div>
+        }
+      />
+      <p className="sr-only">
+        {mode === "simple"
+          ? "Simple Mode: Enter equal Money In (Debit) and Money Out (Credit) lines. Every Naira is checked to balance before saving."
+          : "Pro Mode: Full IFRS/FRCN voucher posting with multi-currency FX rates, fund dimensions, and immutable reversal controls."}
+      </p>
 
       <section
         id="voucher-composer"
@@ -234,8 +233,8 @@ export function JournalVoucherComposer({
             role="status"
             className={
               balance.isBalanced
-                ? "rounded-full border border-emerald-700/30 bg-emerald-50 px-4 py-1.5 text-sm font-semibold text-emerald-900"
-                : "rounded-full border border-amber-700/30 bg-amber-50 px-4 py-1.5 text-sm font-semibold text-amber-900"
+                ? "rounded-full bg-positiveSoft px-4 py-1.5 text-sm font-semibold text-positiveSoftInk"
+                : "rounded-full border border-amber-700/30 bg-warningSoft px-4 py-1.5 text-sm font-semibold text-warningSoftInk"
             }
           >
             {balance.hasParseError
@@ -280,7 +279,7 @@ export function JournalVoucherComposer({
 
           <div className="overflow-x-auto rounded-xl border border-borderSubtle">
             <table className="min-w-full divide-y divide-borderSubtle text-left text-sm">
-              <thead className="bg-surfaceAlt text-xs font-semibold uppercase tracking-wide text-mutedInk">
+              <thead className="bg-surfaceAlt text-xs font-semibold text-mutedInk">
                 <tr>
                   <th scope="col" className="px-3 py-3">
                     Account
@@ -411,7 +410,7 @@ export function JournalVoucherComposer({
             <div
               id={errorBannerId}
               role="alert"
-              className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-medium text-red-900"
+              className="rounded-xl border border-transparent bg-destructiveSoft px-4 py-3 text-sm font-medium text-destructiveSoftInk"
             >
               {serverError}
             </div>
@@ -421,7 +420,7 @@ export function JournalVoucherComposer({
             <div
               role="status"
               aria-live="polite"
-              className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900"
+              className="rounded-xl bg-positiveSoft px-4 py-3 text-sm font-medium text-positiveSoftInk"
             >
               {statusMessage}
             </div>
@@ -440,7 +439,7 @@ export function JournalVoucherComposer({
               type="submit"
               disabled={isPending}
               aria-describedby={serverError ? errorBannerId : undefined}
-              className="min-h-[44px] rounded-full bg-primary px-6 py-2 text-sm font-semibold text-white hover:opacity-95 disabled:opacity-60"
+              className="min-h-[44px] rounded-full bg-primary px-6 text-sm font-medium text-primary-foreground transition-colors hover:bg-primaryHover disabled:opacity-60"
             >
               {isPending ? "Posting Entry..." : "Post Balanced Entry"}
             </button>
@@ -458,7 +457,7 @@ export function JournalVoucherComposer({
         </h2>
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-borderSubtle text-left text-sm">
-            <thead className="bg-surfaceAlt text-xs font-semibold uppercase tracking-wide text-mutedInk">
+            <thead className="bg-surfaceAlt text-xs font-semibold text-mutedInk">
               <tr>
                 <th scope="col" className="px-3 py-3">
                   Voucher No.
@@ -485,7 +484,7 @@ export function JournalVoucherComposer({
             <tbody className="divide-y divide-borderSubtle bg-surface">
               {vouchers.map((voucher) => (
                 <tr key={voucher.id}>
-                  <th scope="row" className="px-3 py-3 font-mono text-xs font-semibold text-ink">
+                  <th scope="row" className="px-3 py-3 tabular-nums text-xs font-semibold text-ink">
                     {voucher.voucherNumber}
                   </th>
                   <td className="px-3 py-3 text-ink">{voucher.postingDate}</td>
@@ -494,8 +493,8 @@ export function JournalVoucherComposer({
                     <span
                       className={
                         voucher.status === "POSTED"
-                          ? "inline-flex rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-900"
-                          : "inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-800"
+                          ? "inline-flex rounded-full bg-positiveSoft px-2.5 py-0.5 text-xs font-semibold text-positiveSoftInk"
+                          : "inline-flex rounded-full bg-surfaceAlt px-2.5 py-0.5 text-xs font-semibold text-inkBody"
                       }
                     >
                       {voucher.status}
@@ -524,7 +523,7 @@ export function JournalVoucherComposer({
                           <button
                             type="button"
                             onClick={() => handleReverse(voucher.id)}
-                            className="min-h-[44px] rounded-full border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-900 hover:bg-red-100"
+                            className="min-h-[44px] rounded-full border border-transparent bg-destructiveSoft px-3 py-1.5 text-sm font-medium text-destructiveSoftInk hover:bg-destructiveSoft"
                           >
                             Reverse
                           </button>

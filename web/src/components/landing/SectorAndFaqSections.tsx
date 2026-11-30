@@ -199,19 +199,19 @@ export function SectorAndFaqSections() {
       {/* 6 Business Types Section (iOS Segmented Tabs + Grouped Inset Cards) */}
       <AnimatedSection
         id="sectors"
-        className="scroll-mt-20 border-y border-[#E5E5EA] bg-white py-16"
+        className="scroll-mt-20 border-y border-borderSubtle bg-white py-16"
       >
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <RevealBlock className="max-w-2xl space-y-2">
             <Badge variant="emerald" className="shadow-sm">Built for Real Nigerian Work</Badge>
-            <h2 className="text-2xl font-black tracking-[-0.03em] text-[#1C1C1E] sm:text-3xl lg:text-4xl">
+            <h2 className="text-2xl font-semibold tracking-normal text-ink sm:text-3xl lg:text-4xl">
               Pick the setup that fits{" "}
-              <span className="bg-gradient-to-r from-[#006838] to-[#047857] bg-clip-text text-transparent">
+              <span className="bg-gradient-to-r from-night to-night bg-clip-text text-transparent">
                 your exact business
               </span>
               .
             </h2>
-            <p className="text-sm leading-relaxed text-[#5E5E64] sm:text-base">
+            <p className="text-sm leading-relaxed text-mutedInk sm:text-base">
               Start with clean essentials, then switch on extra tools whenever
               your business grows.
             </p>
@@ -234,16 +234,16 @@ export function SectorAndFaqSections() {
                     animate={{ y: 0, scale: 1 }}
                     transition={{ type: "spring", stiffness: 300, damping: 25 }}
                   >
-                    <Card className="bg-[#F2F2F7]/65">
+                    <Card className="bg-surfaceAlt/65">
                       <CardContent className="grid gap-8 p-6 sm:p-8 lg:grid-cols-[1.35fr_0.85fr] lg:items-center">
                         <div className="space-y-4">
-                          <p className="font-mono text-xs font-semibold uppercase tracking-wider text-[#006838]">
+                          <p className="font-mono text-xs font-semibold uppercase tracking-wider text-positive">
                             {sector.cityExample}
                           </p>
-                          <h3 className="text-xl font-bold tracking-[-0.02em] text-[#1C1C1E] sm:text-2xl">
+                          <h3 className="text-xl font-bold tracking-[-0.02em] text-ink sm:text-2xl">
                             {sector.headline}
                           </h3>
-                          <p className="text-sm leading-relaxed text-[#5E5E64] sm:text-base">
+                          <p className="text-sm leading-relaxed text-mutedInk sm:text-base">
                             {sector.description}
                           </p>
                           <ul className="space-y-2.5 pt-1">
@@ -258,9 +258,9 @@ export function SectorAndFaqSections() {
                                   damping: 24,
                                   delay: idx * 0.06,
                                 }}
-                                className="flex items-start gap-2.5 text-sm text-[#1C1C1E]"
+                                className="flex items-start gap-2.5 text-sm text-ink"
                               >
-                                <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#E6F5ED] text-[#006838]">
+                                <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-positiveSoft text-positive">
                                   <Check className="h-3.5 w-3.5" strokeWidth={2.4} aria-hidden="true" />
                                 </span>
                                 <span>{item}</span>
@@ -269,14 +269,14 @@ export function SectorAndFaqSections() {
                           </ul>
                         </div>
 
-                        <div className="rounded-[18px] border border-[#E5E5EA] bg-white p-6 shadow-sm">
-                          <p className="text-xs font-medium text-[#5E5E64]">
+                        <div className="rounded-2xl border border-borderSubtle bg-white p-6 shadow-sm">
+                          <p className="text-xs font-medium text-mutedInk">
                             {sector.sampleMetricLabel}
                           </p>
-                          <p className="mt-2 font-mono text-2xl font-bold tracking-tight text-[#1C1C1E]">
+                          <p className="mt-2 font-mono text-2xl font-bold tracking-tight text-ink">
                             {sector.sampleMetricValue}
                           </p>
-                          <p className="mt-3 text-sm text-[#5E5E64]">
+                          <p className="mt-3 text-sm text-mutedInk">
                             Works right alongside Zenith, GTBank, Moniepoint, and
                             Paystack records in one clean place.
                           </p>
@@ -292,19 +292,19 @@ export function SectorAndFaqSections() {
       </AnimatedSection>
 
       {/* Clean Comparison Table Inside iOS Grouped Card */}
-      <AnimatedSection className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:px-8">
+      <AnimatedSection className="mx-auto max-w-7xl px-4 py-16 sm:px-6">
         <RevealBlock className="max-w-2xl space-y-2">
-          <Badge variant="outline" className="border-[#006838]/30 font-semibold text-[#006838]">
+          <Badge variant="outline" className="border-ink/30 font-semibold text-positive">
             Direct Nigerian Advantage
           </Badge>
-          <h2 className="text-2xl font-black tracking-[-0.03em] text-[#1C1C1E] sm:text-3xl lg:text-4xl">
+          <h2 className="text-2xl font-semibold tracking-normal text-ink sm:text-3xl lg:text-4xl">
             Why Nigerian founders replace{" "}
-            <span className="text-[#B91C1C] line-through decoration-2 decoration-red-400">
+            <span className="text-destructiveSoftInk line-through decoration-2 decoration-red-400">
               Excel
             </span>{" "}
             and foreign apps.
           </h2>
-          <p className="text-sm leading-relaxed text-[#5E5E64] sm:text-base">
+          <p className="text-sm leading-relaxed text-mutedInk sm:text-base">
             Spreadsheets break when you have 50 daily POS transfers, and foreign
             apps charge in dollars without knowing Nigerian tax rules.
           </p>
@@ -315,12 +315,12 @@ export function SectorAndFaqSections() {
             <Card className="mt-8 overflow-hidden">
               <div className="overflow-x-auto -mx-1 sm:mx-0 scrollbar-thin">
                 <Table className="min-w-[540px]">
-                  <TableHeader className="bg-[#F2F2F7]/80">
-                  <TableRow className="border-[#E5E5EA]">
-                    <TableHead className="text-[#1C1C1E]">What matters daily</TableHead>
-                    <TableHead className="text-center text-[#5E5E64]">Excel / Notes</TableHead>
-                    <TableHead className="text-center text-[#5E5E64]">Foreign Apps</TableHead>
-                    <TableHead className="bg-[#E6F5ED]/75 text-center font-semibold text-[#00582E]">
+                  <TableHeader className="bg-surfaceAlt/80">
+                  <TableRow className="border-borderSubtle">
+                    <TableHead className="text-ink">What matters daily</TableHead>
+                    <TableHead className="text-center text-mutedInk">Excel / Notes</TableHead>
+                    <TableHead className="text-center text-mutedInk">Foreign Apps</TableHead>
+                    <TableHead className="bg-positiveSoft/75 text-center font-semibold text-positive">
                       NairaBooks
                     </TableHead>
                   </TableRow>
@@ -343,15 +343,15 @@ export function SectorAndFaqSections() {
                         damping: 24,
                         delay: canAnimate && tableInView ? rowIndex * 0.07 : 0,
                       }}
-                      className="border-b border-[#E5E5EA] transition-colors hover:bg-muted/50"
+                      className="border-b border-borderSubtle transition-colors hover:bg-muted/50"
                     >
-                      <TableCell className="font-medium text-[#1C1C1E]">
+                      <TableCell className="font-medium text-ink">
                         {row.feature}
                       </TableCell>
                       <TableCell className="text-center">
                         {row.paper ? (
                           <Check
-                            className="mx-auto h-4 w-4 text-[#5E5E64]"
+                            className="mx-auto h-4 w-4 text-mutedInk"
                             strokeWidth={2.4}
                             aria-label="Included"
                           />
@@ -368,7 +368,7 @@ export function SectorAndFaqSections() {
                           aria-label="Not included"
                         />
                       </TableCell>
-                      <TableCell className="bg-[#E6F5ED]/35 text-center">
+                      <TableCell className="bg-positiveSoft/35 text-center">
                         <motion.span
                           initial={false}
                           animate={
@@ -387,7 +387,7 @@ export function SectorAndFaqSections() {
                           className="inline-flex"
                         >
                           <Check
-                            className="mx-auto h-4 w-4 text-[#006838]"
+                            className="mx-auto h-4 w-4 text-positive"
                             strokeWidth={2.5}
                             aria-label="Included in NairaBooks"
                           />
@@ -409,7 +409,7 @@ export function SectorAndFaqSections() {
           <div ref={faqRef}>
             <Card>
               <CardHeader>
-                <CardTitle className="text-xl font-bold tracking-[-0.02em] text-[#1C1C1E]">
+                <CardTitle className="text-xl font-bold tracking-[-0.02em] text-ink">
                   Common questions
                 </CardTitle>
               </CardHeader>
@@ -435,7 +435,7 @@ export function SectorAndFaqSections() {
                     >
                       <AccordionItem value={item.id}>
                         <AccordionTrigger>{item.question}</AccordionTrigger>
-                        <AccordionContent className="leading-relaxed text-[#5E5E64]">
+                        <AccordionContent className="leading-relaxed text-mutedInk">
                           {item.answer}
                         </AccordionContent>
                       </AccordionItem>

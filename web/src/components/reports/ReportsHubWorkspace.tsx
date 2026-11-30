@@ -2,6 +2,8 @@
 
 import React, { useId, useState, useTransition } from "react";
 import Link from "next/link";
+import { DashboardPageHeader } from "@/components/workspace/DashboardKit";
+import { Badge } from "@/components/ui/badge";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   ArrowRight,
@@ -46,6 +48,21 @@ interface ReportsHubWorkspaceProps {
   readonly defaultReportId?: string | null;
   readonly workspaceName?: string;
   readonly workspaceRc?: string;
+}
+
+/** "935000.00" -> "₦935,000.00" for the page summary line. */
+function formatNairaSummary(amount: string): string {
+  const n = Number(amount);
+  if (!Number.isFinite(n)) return `₦${amount}`;
+  const sign = n < 0 ? "-" : "";
+  return `${sign}₦${Math.abs(n).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function formatLedgerTotal(value: number | string): string {
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n)
+    ? n.toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : String(value);
 }
 
 export function ReportsHubWorkspace({
@@ -133,12 +150,12 @@ export function ReportsHubWorkspace({
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 pb-sticky-clearance">
+    <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 pb-sticky-clearance sm:px-6 sm:py-10 lg:px-10">
       {/* Global Error Banner */}
       {errorMsg && (
         <div
           role="alert"
-          className="rounded-[16px] border border-[#FCA5A5] bg-[#FEF2F2] p-4 text-xs font-semibold text-[#B91C1C]"
+          className="rounded-2xl border border-destructive/30 bg-destructiveSoft p-4 text-xs font-semibold text-destructiveSoftInk"
         >
           {errorMsg}
         </div>
@@ -161,67 +178,69 @@ export function ReportsHubWorkspace({
       ) : (
         /* CATALOG MODE: Browse 15 FRCN & IFRS Reports across 10 Pillars */
         <div className="space-y-6">
-          {/* 1. Header with Title & Tax Engine Link */}
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="inline-flex h-6 items-center rounded-full bg-[#E6F5ED] px-2.5 text-[11px] font-bold text-[#006838]">
-                  FRCN &amp; IFRS Compliant Suite
-                </span>
-                <span className="text-xs text-[#5E5E64]">
-                  {REPORTS_CATALOG.length} Reports · 10 Pillars
-                </span>
-              </div>
-              <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#1C1C1E] sm:text-3xl">
-                Financial &amp; Operational Reports
-              </h1>
-              <p className="mt-1 text-xs text-[#5E5E64] max-w-2xl">
-                {mode === "simple"
-                  ? "Simple Mode: View clear summaries of what your business earned, owes, owns, and statutory wealth shared."
-                  : "Pro Mode: Audit-ready IFRS financial statements, aging schedules, general ledger registers, and CAMA Section 405 hash-chain verification."}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
+          {/* 1. Dashboard header: date, summary from the books, category tabs */}
+          <DashboardPageHeader
+            pageTitle="Financial & Operational Reports"
+            summary={`${pkg.isBalanced ? "Your books balance" : "Your books are out of balance"} for ${pkg.fiscalPeriodLabel}: net profit ${formatNairaSummary(pkg.profitAndLoss.netProfitNgn)} and total assets ${formatNairaSummary(pkg.financialPosition.totalAssetsNgn)}.`}
+            tabs={[
+              { id: "all", label: `All Reports (${REPORTS_CATALOG.length})` },
+              ...REPORT_CATEGORIES.map((cat) => ({
+                id: cat.key,
+                label: `${cat.shortLabel} (${getReportsByCategory(cat.key).length})`,
+              })),
+            ]}
+            activeTab={selectedCategory}
+            onTabChange={(id) => setSelectedCategory(id as ReportCategoryKey | "all")}
+            tabsLabel="Report Categories"
+            tabPanelId="reports-catalog-panel"
+            actions={
+              <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="emerald">FRCN &amp; IFRS Compliant Suite</Badge>
               <Link
                 href="/tax"
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#006838] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#00582E] shadow-sm"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-borderSubtle px-4 text-sm font-medium text-ink transition-colors duration-nb-fast ease-nb-standard hover:bg-surfaceSubtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
               >
                 <span>Nigerian Tax Rules &amp; NRS</span>
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
-            </div>
-          </div>
+              </div>
+            }
+          />
+          <p className="sr-only">
+            {mode === "simple"
+              ? "Simple Mode: clear summaries of what your business earned, owes and owns."
+              : "Pro Mode: audit-ready IFRS statements, aging schedules, registers and CAMA Section 405 verification."}
+          </p>
 
           {/* 2. FRCN Statutory Equilibrium & 1-Click Annual Report Generator Banner */}
-          <div className="rounded-[24px] border border-[#A7F3D0] bg-gradient-to-r from-[#ECFDF5] via-white to-[#F0FDF4] p-5 shadow-sm">
+          <div className="rounded-2xl border border-borderSubtle bg-surface p-5 shadow-card sm:p-6">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
               <div className="flex items-start gap-3.5">
-                <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-[#006838] text-white shadow-sm">
-                  <Scale className="h-6 w-6" aria-hidden="true" />
+                <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-surfaceSubtle text-ink">
+                  <Scale className="h-5 w-5" aria-hidden="true" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold uppercase tracking-wider text-[#006838]">
+                    <span className="text-[15px] font-semibold text-ink">
                       Statutory Equilibrium &amp; CAMA 405
                     </span>
                     <span
                       data-testid="frcn-balance-status"
                       aria-live="polite"
-                      className="inline-flex items-center gap-1 rounded-full bg-[#E6F5ED] px-2.5 py-0.5 text-xs font-bold text-[#006838]"
+                      className="inline-flex items-center gap-1 rounded-full bg-positiveSoft px-2.5 py-0.5 text-xs font-medium text-positiveSoftInk"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                       {pkg.isBalanced ? "Balanced (0.00 variance)" : "Unbalanced"}
                     </span>
                   </div>
-                  <p className="mt-1 text-xs text-[#5E5E64]">
+                  <p className="mt-1 text-sm text-mutedInk">
                     Double-entry verified: Total Debits{" "}
-                    <strong className="text-[#1C1C1E] font-mono">₦{pkg.totalDebitsNgn}</strong> · Total Credits{" "}
-                    <strong className="text-[#1C1C1E] font-mono">₦{pkg.totalCreditsNgn}</strong>
+                    <strong className="font-semibold text-ink tabular-nums">₦{formatLedgerTotal(pkg.totalDebitsNgn)}</strong> · Total Credits{" "}
+                    <strong className="font-semibold text-ink tabular-nums">₦{formatLedgerTotal(pkg.totalCreditsNgn)}</strong>
                   </p>
                   {mode === "pro" && (
-                    <p className="mt-1 font-mono text-[11px] text-[#5E5E64] truncate max-w-xl">
-                      SHA-256 CAMA Sec 405 Digest: <span className="text-[#006838] font-bold">{pkg.snapshotHash}</span>
+                    <p className="mt-1 tabular-nums text-xs text-mutedInk truncate max-w-xl">
+                      SHA-256 CAMA Sec 405 Digest: <span className="font-semibold text-ink">{pkg.snapshotHash}</span>
                     </p>
                   )}
                 </div>
@@ -232,18 +251,18 @@ export function ReportsHubWorkspace({
                 <button
                   type="button"
                   onClick={() => setIsFrcnModalOpen(true)}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#006838] px-5 py-2.5 text-xs font-bold text-white shadow-md transition hover:bg-[#00582E] hover:shadow-lg active:scale-95"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primaryHover"
                 >
-                  <Sparkles className="h-4 w-4 text-amber-300" aria-hidden="true" />
+                  <Sparkles className="h-4 w-4" aria-hidden="true" />
                   <span>Generate FRCN Compliant Annual Report</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={handleExportFullExcel}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#D1D1D6] bg-white px-4 py-2 text-xs font-semibold text-[#1C1C1E] transition hover:bg-[#FAFAFC] hover:border-[#006838]"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-borderSubtle px-4 text-sm font-medium text-ink transition-colors hover:bg-surfaceSubtle"
                 >
-                  <FileSpreadsheet className="h-4 w-4 text-[#006838]" aria-hidden="true" />
+                  <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
                   <span>Export Excel (.xlsx)</span>
                 </button>
               </div>
@@ -251,15 +270,15 @@ export function ReportsHubWorkspace({
           </div>
 
           {/* 3. Spotlight: Five Core Nigerian Statutory Reports */}
-          <div className="rounded-[24px] border border-[#E5E5EA] bg-white p-5 shadow-[0_4px_16px_rgba(28,28,30,0.03)]">
+          <div className="rounded-2xl border border-borderSubtle bg-surface p-5 shadow-card">
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-[#006838]" aria-hidden="true" />
-                <h2 className="text-sm font-bold text-[#1C1C1E]">
+                <Sparkles className="h-4 w-4 text-mutedInk" aria-hidden="true" />
+                <h2 className="text-lg font-semibold text-ink">
                   Featured Statutory &amp; Executive Statements
                 </h2>
               </div>
-              <span className="text-[11px] font-semibold text-[#5E5E64]">
+              <span className="text-sm text-mutedInk">
                 Instant drilldown into verified ledger figures
               </span>
             </div>
@@ -277,7 +296,7 @@ export function ReportsHubWorkspace({
                 {
                   id: "income-statement",
                   title: "Profit & Loss (Income Stmnt)",
-                  subtitle: `Net: ₦${pkg.profitAndLoss.netProfitNgn}`,
+                  subtitle: `Net: ₦${formatLedgerTotal(pkg.profitAndLoss.netProfitNgn)}`,
                   iconKey: "file-spreadsheet",
                   tintBg: "#EAF3FC",
                   tintText: "#0F4C81",
@@ -285,7 +304,7 @@ export function ReportsHubWorkspace({
                 {
                   id: "balance-sheet",
                   title: "Balance Sheet (Financial Pos.)",
-                  subtitle: `Assets: ₦${pkg.financialPosition.totalAssetsNgn}`,
+                  subtitle: `Assets: ₦${formatLedgerTotal(pkg.financialPosition.totalAssetsNgn)}`,
                   iconKey: "banknote",
                   tintBg: "#FDF2E9",
                   tintText: "#C25E00",
@@ -311,7 +330,7 @@ export function ReportsHubWorkspace({
                   key={item.id}
                   type="button"
                   onClick={() => setActiveReportId(item.id)}
-                  className="nb-crisp-card-lift group flex flex-col justify-between rounded-[18px] border border-[#E5E5EA] bg-[#FAFAFC] p-3.5 text-left hover:border-[#006838] hover:bg-white hover:shadow-[0_8px_20px_rgba(0,104,56,0.08)]"
+                  className="group flex flex-col justify-between rounded-xl bg-surfaceAlt p-4 text-left transition-colors hover:bg-surfaceSubtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                 >
                   <div className="flex items-start justify-between">
                     <ReportIconBadge
@@ -320,13 +339,13 @@ export function ReportsHubWorkspace({
                       tintText={item.tintText}
                       size="sm"
                     />
-                    <ChevronRight className="h-4 w-4 text-[#5E5E64] transition group-hover:translate-x-0.5 group-hover:text-[#006838]" />
+                    <ChevronRight className="h-4 w-4 text-mutedInk transition group-hover:translate-x-0.5 " />
                   </div>
                   <div className="mt-3">
-                    <p className="text-xs font-bold text-[#1C1C1E] group-hover:text-[#006838]">
+                    <p className="text-sm font-semibold text-ink">
                       {item.title}
                     </p>
-                    <p className="mt-0.5 font-mono text-[11px] font-semibold text-[#5E5E64]">
+                    <p className="mt-0.5 tabular-nums text-sm text-mutedInk">
                       {item.subtitle}
                     </p>
                   </div>
@@ -341,7 +360,7 @@ export function ReportsHubWorkspace({
               {/* Search Bar */}
               <div className="relative flex-1 max-w-md">
                 <Search
-                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5E5E64]"
+                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-mutedInk"
                   aria-hidden="true"
                 />
                 <input
@@ -350,72 +369,24 @@ export function ReportsHubWorkspace({
                   value={catalogSearch}
                   onChange={(e) => setCatalogSearch(e.target.value)}
                   placeholder="Search 15 reports by title, keyword, standard..."
-                  className="w-full rounded-full border border-[#D1D1D6] bg-white py-2 pl-10 pr-4 text-xs font-medium text-[#1C1C1E] placeholder:text-[#5E5E64] focus:border-[#006838] focus:outline-none focus:ring-1 focus:ring-[#006838]"
+                  className="min-h-[44px] w-full rounded-full border border-borderSubtle bg-surface pl-10 pr-4 text-sm text-ink placeholder:text-mutedInk focus:border-ink focus:outline-none"
                 />
               </div>
 
               {/* Counter */}
-              <p className="text-xs font-semibold text-[#5E5E64]">
+              <p className="text-xs font-semibold text-mutedInk">
                 Showing{" "}
-                <span className="font-bold text-[#1C1C1E]">
+                <span className="font-semibold text-ink">
                   {displayedCatalogReports.length}
                 </span>{" "}
                 of {REPORTS_CATALOG.length} reports
               </p>
             </div>
 
-            {/* Pillar Filter Tabs */}
-            <div
-              role="tablist"
-              aria-label="Report Categories"
-              className="flex items-center gap-1.5 overflow-x-auto pb-1"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={selectedCategory === "all"}
-                onClick={() => setSelectedCategory("all")}
-                className={`flex-shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                  selectedCategory === "all"
-                    ? "bg-[#1C1C1E] text-white shadow-sm"
-                    : "bg-[#FAFAFC] text-[#5E5E64] hover:bg-white hover:text-[#1C1C1E] border border-[#E5E5EA]"
-                }`}
-              >
-                All Reports ({REPORTS_CATALOG.length})
-              </button>
-
-              {REPORT_CATEGORIES.map((cat) => {
-                const count = getReportsByCategory(cat.key).length;
-                const isSelected = selectedCategory === cat.key;
-                return (
-                  <button
-                    key={cat.key}
-                    type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    onClick={() => setSelectedCategory(cat.key)}
-                    className={`flex-shrink-0 flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                      isSelected
-                        ? "bg-[#006838] text-white shadow-sm"
-                        : "bg-[#FAFAFC] text-[#5E5E64] hover:bg-white hover:text-[#1C1C1E] border border-[#E5E5EA]"
-                    }`}
-                  >
-                    <span>{cat.shortLabel}</span>
-                    <span
-                      className={`rounded-full px-1.5 text-[10px] font-bold ${
-                        isSelected ? "bg-white/20 text-white" : "bg-[#E5E5EA] text-[#5E5E64]"
-                      }`}
-                    >
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
           </div>
 
           {/* 5. Catalog Reports Grid */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div id="reports-catalog-panel" role="tabpanel" aria-label="Reports in this category" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {displayedCatalogReports.map((rep) => {
               const cat =
                 REPORT_CATEGORIES.find((c) => c.key === rep.category) ??
@@ -424,7 +395,7 @@ export function ReportsHubWorkspace({
               return (
                 <div
                   key={rep.id}
-                  className="nb-crisp-card-lift flex flex-col justify-between rounded-[22px] border border-[#E5E5EA] bg-white p-5 shadow-[0_2px_12px_rgba(28,28,30,0.03)] hover:border-[#0F4C81]/50 hover:shadow-[0_12px_26px_rgba(15,76,129,0.08)]"
+                  className="flex flex-col justify-between rounded-2xl border border-borderSubtle bg-surface p-5 shadow-card"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-3">
@@ -435,30 +406,30 @@ export function ReportsHubWorkspace({
                         size="md"
                       />
                       <span
-                        style={{ backgroundColor: cat.tintBg, color: cat.tintText }}
-                        className="rounded-full px-2.5 py-0.5 text-[10px] font-bold"
+                       
+                        className="rounded-full bg-surfaceSubtle px-2.5 py-0.5 text-xs font-medium text-mutedInk"
                       >
                         {cat.shortLabel}
                       </span>
                     </div>
 
-                    <h3 className="mt-3 text-sm font-bold text-[#1C1C1E]">
+                    <h3 className="mt-4 text-[15px] font-semibold text-ink">
                       {rep.title}
                     </h3>
-                    <p className="mt-0.5 text-[11px] font-mono text-[#006838] font-semibold">
+                    <p className="mt-0.5 text-sm text-mutedInk">
                       Standard: {rep.statutoryStandard}
                     </p>
-                    <p className="mt-2 line-clamp-2 text-xs text-[#5E5E64]">
+                    <p className="mt-2 line-clamp-2 text-sm text-mutedInk">
                       {rep.summary}
                     </p>
                   </div>
 
-                  <div className="mt-4 border-t border-[#E5E5EA] pt-3">
+                  <div className="mt-4 border-t border-borderSubtle pt-3">
                     <div className="mb-3 flex flex-wrap gap-1">
                       {rep.tags.slice(0, 3).map((tag) => (
                         <span
                           key={tag}
-                          className="rounded-full bg-[#FAFAFC] px-2 py-0.5 text-[10px] font-medium text-[#5E5E64]"
+                          className="rounded-full bg-surfaceAlt px-2 py-0.5 text-xs font-medium text-mutedInk"
                         >
                           {tag}
                         </span>
@@ -468,9 +439,10 @@ export function ReportsHubWorkspace({
                     <button
                       type="button"
                       onClick={() => setActiveReportId(rep.id)}
-                      className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full border border-[#D1D1D6] bg-white text-xs font-semibold text-[#1C1C1E] transition hover:border-[#006838] hover:bg-[#E6F5ED] hover:text-[#006838]"
+                      aria-label={`View & Customize Report: ${rep.title}`}
+                      className="-ml-3 inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-3 text-sm font-medium text-ink transition-colors hover:bg-surfaceSubtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                     >
-                      <span>View &amp; Customize Report</span>
+                      <span>Open report</span>
                       <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                   </div>

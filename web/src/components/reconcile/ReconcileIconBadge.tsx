@@ -22,20 +22,20 @@ interface BadgeConfig {
 const BADGE_CONFIGS: Record<TransactionCategory, BadgeConfig> = {
   TRANSFER_IN: {
     icon: ArrowDownLeft,
-    bg: "bg-emerald-50 border-emerald-200",
-    text: "text-[#006838]",
+    bg: "bg-positiveSoft border-positive/30",
+    text: "text-positive",
     label: "Transfer In / Deposit",
   },
   TRANSFER_OUT: {
     icon: ArrowUpRight,
-    bg: "bg-blue-50 border-blue-200",
-    text: "text-blue-700",
+    bg: "bg-secondarySoft border-blue-200",
+    text: "text-secondarySoftInk",
     label: "Transfer Out / Payment",
   },
   BANK_FEE: {
     icon: Smartphone,
-    bg: "bg-amber-50 border-amber-200",
-    text: "text-amber-800",
+    bg: "bg-warningSoft border-transparent",
+    text: "text-warningSoftInk",
     label: "SMS & Bank Fee",
   },
   INTEREST: {
@@ -88,7 +88,7 @@ export function ReconcileIconBadge({
       role="img"
       title={cfg.label}
       aria-label={cfg.label}
-      className={`inline-flex items-center justify-center border ${cfg.bg} ${cfg.text} ${sizeClasses} shadow-sm shrink-0`}
+      className={`inline-flex items-center justify-center bg-surfaceSubtle text-ink ${sizeClasses} shrink-0`}
     >
       <IconComponent className={iconSizes} aria-hidden="true" />
     </div>

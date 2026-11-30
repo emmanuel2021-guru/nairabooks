@@ -18,7 +18,7 @@ export default async function NigerianTaxEnginePage() {
 
   return (
     <>
-      <TopNavCapsule activeTab="reports" />
+      <TopNavCapsule activeTab="tax" />
       <main id="main-content">
         <TaxEngineWorkspace initialData={result.body} />
       </main>

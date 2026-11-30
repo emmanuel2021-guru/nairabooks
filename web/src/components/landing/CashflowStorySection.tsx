@@ -130,21 +130,21 @@ const WALLET_CARDS = [
     title: "Zenith Bank Operating",
     subtitle: "Cleared payouts",
     amount: "₦4,820,400",
-    colorClass: "bg-[#1C1C1E] text-white",
+    colorClass: "bg-night text-white",
   },
   {
     id: "moniepoint",
     title: "Moniepoint POS Pot",
     subtitle: "Today's walk-in batch",
     amount: "₦413,700",
-    colorClass: "bg-[#006838] text-white",
+    colorClass: "bg-night text-white",
   },
   {
     id: "vat",
     title: "7.5% VAT Safe Pot",
     subtitle: "Protected from spending",
     amount: "₦318,950",
-    colorClass: "bg-[#EAF3FC] text-[#0F4C81] border border-[#BFDBFE]",
+    colorClass: "bg-secondarySoft text-secondary border border-secondary/30",
   },
 ] as const;
 
@@ -170,14 +170,14 @@ export function CashflowStorySection() {
   const showQuarterBars = !canAnimate || chartInView;
 
   return (
-    <AnimatedSection className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:px-8">
+    <AnimatedSection className="mx-auto max-w-7xl px-4 py-16 sm:px-6">
       <div className="flex flex-col justify-between gap-8 lg:flex-row lg:items-end">
         <RevealBlock className="max-w-xl space-y-2">
           <Badge variant="emerald">Day-to-Day Workflow</Badge>
-          <h2 className="text-2xl font-bold tracking-[-0.025em] text-[#1C1C1E] sm:text-3xl">
+          <h2 className="text-2xl font-semibold tracking-normal text-ink sm:text-3xl">
             Every naira gets sorted the moment it arrives.
           </h2>
-          <p className="text-sm leading-relaxed text-[#5E5E64] sm:text-base">
+          <p className="text-sm leading-relaxed text-mutedInk sm:text-base">
             No copying alerts into Excel at 11pm. Tap any Apple Wallet-style
             money pot or sale mode below to watch your numbers adjust live.
           </p>
@@ -226,7 +226,7 @@ export function CashflowStorySection() {
                   delay: canAnimate && walletInView ? idx * 0.08 : 0,
                 }}
                 aria-pressed={isFront}
-                className={`min-w-[162px] rounded-[18px] p-4 text-left shadow-md ${card.colorClass}`}
+                className={`min-w-[162px] rounded-2xl p-4 text-left shadow-md ${card.colorClass}`}
               >
                 <p className="text-[11px] font-medium opacity-80">{card.subtitle}</p>
                 <p className="mt-0.5 text-xs font-semibold">{card.title}</p>
@@ -250,11 +250,11 @@ export function CashflowStorySection() {
           <Card>
             <CardHeader className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex h-10 w-10 items-center justify-center rounded-[12px] bg-[#E6F5ED] text-[#006838]">
+                <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-positiveSoft text-positive">
                   <Split className="h-5 w-5" strokeWidth={2.2} aria-hidden="true" />
                 </div>
                 <div
-                  className="inline-flex rounded-[12px] bg-[#E5E5EA]/90 p-1"
+                  className="inline-flex rounded-xl bg-surfaceSubtle/90 p-1"
                   role="group"
                   aria-label="Payment channel examples"
                 >
@@ -268,8 +268,8 @@ export function CashflowStorySection() {
                         aria-pressed={selected}
                         className={`relative min-h-[34px] rounded-[9px] px-3 text-xs font-semibold transition-colors ${
                           selected
-                            ? "text-[#1C1C1E]"
-                            : "text-[#5E5E64] hover:text-[#1C1C1E]"
+                            ? "text-ink"
+                            : "text-mutedInk hover:text-ink"
                         }`}
                       >
                         {selected && (
@@ -285,10 +285,10 @@ export function CashflowStorySection() {
                   })}
                 </div>
               </div>
-              <CardTitle className="text-lg tracking-[-0.02em] text-[#1C1C1E]">
+              <CardTitle className="text-lg tracking-[-0.02em] text-ink">
                 Watch one {activePreset.sampleAmount} sale split automatically
               </CardTitle>
-              <CardDescription className="text-[#5E5E64]">
+              <CardDescription className="text-mutedInk">
                 {activePreset.note}
               </CardDescription>
             </CardHeader>
@@ -296,7 +296,7 @@ export function CashflowStorySection() {
             <CardContent className="space-y-5">
               <div className="space-y-3">
                 <div
-                  className="flex h-4 w-full overflow-hidden rounded-full bg-[#E5E5EA] p-0.5"
+                  className="flex h-4 w-full overflow-hidden rounded-full bg-surfaceSubtle p-0.5"
                   role="img"
                   aria-label={`Money split: ${activePreset.keepPct}% kept, ${activePreset.taxPct}% VAT, ${activePreset.feePct}% fee`}
                 >
@@ -307,7 +307,7 @@ export function CashflowStorySection() {
                         ? { duration: 0 }
                         : { type: "spring", stiffness: 220, damping: 22 }
                     }
-                    className="h-full rounded-full bg-[#006838]"
+                    className="h-full rounded-full bg-night"
                   />
                   <motion.div
                     animate={{ width: showSplitBars ? `${activePreset.taxPct}%` : "0%" }}
@@ -332,45 +332,45 @@ export function CashflowStorySection() {
                 </div>
 
                 <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
-                  <div className="rounded-[14px] border border-[#E5E5EA] bg-[#F2F2F7]/75 p-2 sm:p-3">
-                    <div className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs text-[#5E5E64]">
-                      <span className="h-2 w-2 shrink-0 rounded-full bg-[#006838]" />
+                  <div className="rounded-xl border border-borderSubtle bg-surfaceAlt/75 p-2 sm:p-3">
+                    <div className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs text-mutedInk">
+                      <span className="h-2 w-2 shrink-0 rounded-full bg-night" />
                       <span className="truncate">You keep</span>
                     </div>
-                    <p className="mt-1 nb-money-cell text-left text-xs sm:text-sm font-bold text-[#1C1C1E] whitespace-nowrap">
+                    <p className="mt-1 nb-money-cell text-left text-xs sm:text-sm font-bold text-ink whitespace-nowrap">
                       {activePreset.keepAmount}
                     </p>
                   </div>
 
-                  <div className="rounded-[14px] border border-[#E5E5EA] bg-[#F2F2F7]/75 p-2 sm:p-3">
-                    <div className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs text-[#5E5E64]">
+                  <div className="rounded-xl border border-borderSubtle bg-surfaceAlt/75 p-2 sm:p-3">
+                    <div className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs text-mutedInk">
                       <span className="h-2 w-2 shrink-0 rounded-full bg-[#D97706]" />
                       <span className="truncate">7.5% VAT pot</span>
                     </div>
-                    <p className="mt-1 nb-money-cell text-left text-xs sm:text-sm font-bold text-[#1C1C1E] whitespace-nowrap">
+                    <p className="mt-1 nb-money-cell text-left text-xs sm:text-sm font-bold text-ink whitespace-nowrap">
                       {activePreset.taxAmount}
                     </p>
                   </div>
 
-                  <div className="rounded-[14px] border border-[#E5E5EA] bg-[#F2F2F7]/75 p-2 sm:p-3">
-                    <div className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs text-[#5E5E64]">
+                  <div className="rounded-xl border border-borderSubtle bg-surfaceAlt/75 p-2 sm:p-3">
+                    <div className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs text-mutedInk">
                       <span className="h-2 w-2 shrink-0 rounded-full bg-[#71717A]" />
                       <span className="truncate">Fee paid</span>
                     </div>
-                    <p className="mt-1 nb-money-cell text-left text-xs sm:text-sm font-bold text-[#1C1C1E] whitespace-nowrap">
+                    <p className="mt-1 nb-money-cell text-left text-xs sm:text-sm font-bold text-ink whitespace-nowrap">
                       {activePreset.feeAmount}
                     </p>
                   </div>
                 </div>
               </div>
 
-              <ul className="space-y-2 text-sm text-[#5E5E64]">
+              <ul className="space-y-2 text-sm text-mutedInk">
                 <li className="flex items-center gap-2">
-                  <Check className="h-4 w-4 shrink-0 text-[#006838]" strokeWidth={2.4} aria-hidden="true" />
+                  <Check className="h-4 w-4 shrink-0 text-positive" strokeWidth={2.4} aria-hidden="true" />
                   Upload PDF statements from Zenith, GTBank, Access, or UBA
                 </li>
                 <li className="flex items-center gap-2">
-                  <Check className="h-4 w-4 shrink-0 text-[#006838]" strokeWidth={2.4} aria-hidden="true" />
+                  <Check className="h-4 w-4 shrink-0 text-positive" strokeWidth={2.4} aria-hidden="true" />
                   Never accidentally spend your VAT or customer tax money
                 </li>
               </ul>
@@ -389,22 +389,22 @@ export function CashflowStorySection() {
           <Card>
             <CardHeader className="space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <div className="inline-flex h-10 w-10 items-center justify-center rounded-[12px] bg-[#EAF3FC] text-[#0F4C81]">
+                <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-secondarySoft text-secondary">
                   <Landmark className="h-5 w-5" strokeWidth={2.2} aria-hidden="true" />
                 </div>
                 <Badge variant="iosBlue">Interactive Chart</Badge>
               </div>
-              <CardTitle className="text-lg tracking-[-0.02em] text-[#1C1C1E]">
+              <CardTitle className="text-lg tracking-[-0.02em] text-ink">
                 Know if your business made profit each quarter
               </CardTitle>
-              <CardDescription className="text-[#5E5E64]">
+              <CardDescription className="text-mutedInk">
                 Tap Q1, Q2, Q3, or Q4 below to compare sales against bills paid
                 and profit left over.
               </CardDescription>
             </CardHeader>
 
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-4 gap-2 rounded-[16px] border border-[#E5E5EA] bg-[#F2F2F7]/75 p-3">
+              <div className="grid grid-cols-4 gap-2 rounded-2xl border border-borderSubtle bg-surfaceAlt/75 p-3">
                 {QUARTERS.map((q, qIndex) => {
                   const isSelected = q.id === activeQuarter.id;
                   return (
@@ -415,10 +415,10 @@ export function CashflowStorySection() {
                       aria-pressed={isSelected}
                       whileHover={prefersReduced ? undefined : { y: -3 }}
                       whileTap={prefersReduced ? undefined : { scale: 0.95 }}
-                      className={`flex min-h-[138px] flex-col justify-end rounded-[12px] border p-2.5 text-left transition-all ${
+                      className={`flex min-h-[138px] flex-col justify-end rounded-xl border p-2.5 text-left transition-all ${
                         isSelected
-                          ? "border-[#1C1C1E] bg-white shadow-[0_4px_14px_rgba(0,0,0,0.09)]"
-                          : "border-transparent hover:border-[#D1D1D6] hover:bg-white/70"
+                          ? "border-ink bg-white shadow-[0_4px_14px_rgba(0,0,0,0.09)]"
+                          : "border-transparent hover:border-borderInteractive hover:bg-white/70"
                       }`}
                     >
                       <div className="flex h-20 w-full items-end gap-1.5">
@@ -437,7 +437,7 @@ export function CashflowStorySection() {
                             height: `${q.salesHeightPct}%`,
                             transformOrigin: "bottom",
                           }}
-                          className="w-1/2 rounded-t-[6px] bg-[#1C1C1E]"
+                          className="w-1/2 rounded-t-[6px] bg-night"
                         />
                         <motion.div
                           initial={false}
@@ -454,12 +454,12 @@ export function CashflowStorySection() {
                             height: `${q.profitHeightPct}%`,
                             transformOrigin: "bottom",
                           }}
-                          className="w-1/2 rounded-t-[6px] bg-[#006838]"
+                          className="w-1/2 rounded-t-[6px] bg-night"
                         />
                       </div>
                       <div className="mt-2">
-                        <p className="text-xs font-bold text-[#1C1C1E]">{q.id}</p>
-                        <p className="text-[11px] text-[#5E5E64]">{q.months}</p>
+                        <p className="text-xs font-bold text-ink">{q.id}</p>
+                        <p className="text-[11px] text-mutedInk">{q.months}</p>
                       </div>
                     </motion.button>
                   );
@@ -472,30 +472,30 @@ export function CashflowStorySection() {
                 initial={prefersReduced ? false : { y: 8, scale: 0.98 }}
                 animate={{ y: 0, scale: 1 }}
                 transition={{ type: "spring", stiffness: 360, damping: 26 }}
-                className="rounded-[16px] border border-[#E5E5EA] bg-white p-4"
+                className="rounded-2xl border border-borderSubtle bg-white p-4"
               >
                 <div className="grid grid-cols-3 gap-2">
                   <div>
-                    <p className="text-xs text-[#5E5E64]">Sales In</p>
-                    <p className="nb-money-cell text-left text-sm font-bold text-[#1C1C1E]">
+                    <p className="text-xs text-mutedInk">Sales In</p>
+                    <p className="nb-money-cell text-left text-sm font-bold text-ink">
                       {activeQuarter.salesIn}
                     </p>
                   </div>
                   <div>
-                    <p className="text-xs text-[#5E5E64]">Bills Paid</p>
-                    <p className="nb-money-cell text-left text-sm font-bold text-[#5E5E64]">
+                    <p className="text-xs text-mutedInk">Bills Paid</p>
+                    <p className="nb-money-cell text-left text-sm font-bold text-mutedInk">
                       {activeQuarter.billsPaid}
                     </p>
                   </div>
                   <div>
-                    <p className="text-xs font-semibold text-[#006838]">Profit Left</p>
-                    <p className="nb-money-cell text-left text-sm font-bold text-[#006838]">
+                    <p className="text-xs font-semibold text-positive">Profit Left</p>
+                    <p className="nb-money-cell text-left text-sm font-bold text-positive">
                       {activeQuarter.profitLeft}
                     </p>
                   </div>
                 </div>
-                <p className="mt-2.5 flex items-center gap-1.5 text-xs text-[#5E5E64]">
-                  <Coins className="h-3.5 w-3.5 shrink-0 text-[#006838]" strokeWidth={2.2} aria-hidden="true" />
+                <p className="mt-2.5 flex items-center gap-1.5 text-xs text-mutedInk">
+                  <Coins className="h-3.5 w-3.5 shrink-0 text-positive" strokeWidth={2.2} aria-hidden="true" />
                   <span>{activeQuarter.summary}</span>
                 </p>
               </motion.div>

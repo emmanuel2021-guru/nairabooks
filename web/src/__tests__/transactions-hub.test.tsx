@@ -38,7 +38,7 @@ describe("Transactions Hub & Dedicated Create/Edit Pages (Phase 5 Enterprise)", 
 
     expect(container.querySelectorAll("aside")).toHaveLength(0);
     expect(container.querySelectorAll("h1")).toHaveLength(1);
-    expect(screen.getByRole("heading", { name: /^Transactions$/i })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /^Transactions:/i })).toBeTruthy();
 
     // TopNavCapsule has Transactions link with whitespace-nowrap
     const txNavLink = screen.getByRole("link", { name: /^Transactions$/i });
@@ -289,26 +289,26 @@ describe("Transactions Hub & Dedicated Create/Edit Pages (Phase 5 Enterprise)", 
     expect(listChoiceBtn).toBeTruthy();
     expect(editChoiceBtn).toBeTruthy();
 
-    expect(screen.getByRole("button", { name: /Create New/i })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Transaction List/i })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Edit a Transaction/i })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Create New/i })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Transaction List/i })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Edit a Transaction/i })).toBeTruthy();
 
     // 2. Click Create New Transaction -> Switches to Creation Studio
     fireEvent.click(createChoiceBtn);
-    expect(createChoiceBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(createChoiceBtn.getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("heading", { name: /Record a New Transaction/i })).toBeTruthy();
     expect(screen.getByPlaceholderText(/Search among 27 types/i)).toBeTruthy();
 
     // 3. Click Edit a Transaction -> Switches to Edit & Audit Studio
     fireEvent.click(editChoiceBtn);
-    expect(editChoiceBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(editChoiceBtn.getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("heading", { name: /Edit & Manage Transactions/i })).toBeTruthy();
     expect(screen.getAllByText(/CAMA 2020 Section 374/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText(/Edit Full Sheet/i).length).toBeGreaterThanOrEqual(1);
 
     // 4. Click Transaction List -> Switches back to Transaction Register
     fireEvent.click(listChoiceBtn);
-    expect(listChoiceBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(listChoiceBtn.getAttribute("aria-selected")).toBe("true");
     expect(container.querySelector('[data-testid="transactions-outline-list"]')).toBeTruthy();
 
     // 5. Verify WCAG Accessibility across the revamped workspace

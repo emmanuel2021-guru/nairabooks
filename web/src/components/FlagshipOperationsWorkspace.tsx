@@ -1,5 +1,6 @@
 "use client";
 
+import { DashboardPageHeader } from "@/components/workspace/DashboardKit";
 import { useState, useTransition } from "react";
 import { useWorkspaceMode } from "@/state/workspace-mode";
 import type { MutationError } from "@/types/ledger";
@@ -286,36 +287,27 @@ export function FlagshipOperationsWorkspace({
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
-      <header className="flex flex-col gap-3 rounded-2xl border border-borderSubtle bg-surface p-6 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-primary">
-            People, Stock &amp; Flagship Pack Operations
-          </p>
-          <h1 className="mt-1 text-2xl font-bold text-ink">
-            Six Flagship Packs &amp; Operational Workbooks
-          </h1>
-          <p className="mt-1 text-sm text-mutedInk">
-            Run daily POS, landed wholesale, manufacturing BOM, construction job costing, advisory
-            retainers, donor grants, Hotel USALI folios, and Diner shifts directly into balanced
-            Nigerian IFRS journals.
-          </p>
-        </div>
-        <div
-          data-testid="flagship-op-status"
-          aria-live="polite"
-          className={`rounded-xl border px-4 py-3 text-sm font-medium ${
-            errorMessage
-              ? "border-red-300 bg-red-50 text-red-900"
-              : "border-emerald-300 bg-emerald-50 text-emerald-900"
-          }`}
-        >
-          <span className="block text-xs font-semibold uppercase tracking-wide">
-            {isPending ? "Posting to IFRS Ledger..." : "Operations Ready"}
-          </span>
-          <span>{errorMessage ?? statusMessage}</span>
-        </div>
-      </header>
+    <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 pb-sticky-clearance sm:px-6 sm:py-10 lg:px-10">
+      <DashboardPageHeader
+        pageTitle="Six Flagship Packs & Operational Workbooks"
+        summary="Run your daily operations and post them straight into balanced Nigerian IFRS journals."
+        actions={
+          <div
+            data-testid="flagship-op-status"
+            aria-live="polite"
+            className="flex flex-wrap items-center gap-2 text-sm text-mutedInk"
+          >
+            <span
+              className={`inline-flex items-center rounded-full px-3 py-1 text-sm font-medium ${
+                errorMessage ? "bg-destructiveSoft text-destructiveSoftInk" : "bg-positiveSoft text-positiveSoftInk"
+              }`}
+            >
+              {isPending ? "Posting to IFRS Ledger..." : errorMessage ? "Needs attention" : "Operations Ready"}
+            </span>
+            <span className="max-w-xl">{errorMessage ?? statusMessage}</span>
+          </div>
+        }
+      />
 
       <section aria-labelledby="flagship-presets-heading" className="space-y-3">
         <h2 id="flagship-presets-heading" className="text-lg font-semibold text-ink">
@@ -328,15 +320,15 @@ export function FlagshipOperationsWorkspace({
               <div
                 key={preset.packCode}
                 className={`flex flex-col justify-between rounded-2xl border p-4 shadow-sm ${
-                  isSelected
-                    ? "border-primary bg-emerald-50 text-emerald-900"
-                    : "border-borderSubtle bg-surface text-ink"
-                }`}
+ isSelected
+ ? "border-ink/30 bg-surfaceSubtle text-ink"
+ : "border-borderSubtle bg-surface text-ink"
+ }`}
               >
                 <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-bold">{preset.title}</h3>
-                    <span className="rounded-full bg-surfaceAlt px-2.5 py-0.5 text-[11px] font-semibold text-ink">
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="text-[15px] font-semibold">{preset.title}</h3>
+                    <span className="shrink-0 whitespace-nowrap rounded-full bg-surfaceSubtle px-2.5 py-0.5 text-xs font-medium text-mutedInk">
                       {preset.phaseStatus.startsWith("ACTIVE") ? "Live Operations" : "Preset Ready"}
                     </span>
                   </div>
@@ -346,11 +338,11 @@ export function FlagshipOperationsWorkspace({
                   type="button"
                   disabled={isPending}
                   onClick={() => handleActivateFlagship(preset.packCode)}
-                  className={`mt-4 min-h-[44px] w-full rounded-full px-4 py-2 text-xs font-semibold transition ${
-                    isSelected
-                      ? "bg-primary text-white"
-                      : "border border-borderSubtle bg-surface text-ink hover:bg-surfaceAlt"
-                  }`}
+                  className={`mt-4 min-h-[44px] w-full rounded-full px-4 py-2 text-sm font-medium transition ${
+ isSelected
+ ? "bg-surfaceSubtle text-ink"
+ : "border border-borderSubtle bg-surface text-ink hover:bg-surfaceAlt"
+ }`}
                 >
                   {isSelected ? "Active Workspace Pack" : `Activate ${preset.title}`}
                 </button>
@@ -370,7 +362,7 @@ export function FlagshipOperationsWorkspace({
               2. Flagship &amp; Template Operational Workbooks
             </h2>
             {selectedPreset && (
-              <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-900">
+              <span className="rounded-full bg-warningSoft px-3 py-1 text-xs font-semibold text-warningSoftInk">
                 {selectedPreset.title}
               </span>
             )}
@@ -386,11 +378,11 @@ export function FlagshipOperationsWorkspace({
                 key={tab.op}
                 type="button"
                 onClick={() => setActiveOperation(tab.op)}
-                className={`min-h-[44px] rounded-full px-4 py-2 text-xs font-semibold ${
-                  activeOperation === tab.op
-                    ? "bg-primary text-white"
-                    : "border border-borderSubtle bg-surface text-ink hover:bg-surfaceAlt"
-                }`}
+                className={`min-h-[44px] rounded-full px-4 py-2 text-sm font-medium ${
+ activeOperation === tab.op
+ ? "bg-surfaceSubtle text-ink"
+ : "border border-borderSubtle bg-surface text-ink hover:bg-surfaceAlt"
+ }`}
               >
                 {tab.label}
               </button>
@@ -401,7 +393,7 @@ export function FlagshipOperationsWorkspace({
             activeOperation === "PROFESSIONAL_TIME_BILLING") && (
             <div
               data-testid="prof-cit-notice"
-              className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-medium text-amber-900"
+              className="rounded-xl border border-transparent bg-warningSoft p-3 text-xs font-medium text-warningSoftInk"
             >
               <strong>Nigeria Tax Act 2025 Notice:</strong> Professional &amp; Consulting Services
               are excluded from the 0% small-company CIT exemption under Section 56 (30% standard
@@ -430,7 +422,7 @@ export function FlagshipOperationsWorkspace({
                   id="retail-gross"
                   value={grossSales}
                   onChange={(e) => setGrossSales(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -441,7 +433,7 @@ export function FlagshipOperationsWorkspace({
                   id="retail-cash"
                   value={cashTender}
                   onChange={(e) => setCashTender(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -452,7 +444,7 @@ export function FlagshipOperationsWorkspace({
                   id="retail-card"
                   value={cardTender}
                   onChange={(e) => setCardTender(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -463,7 +455,7 @@ export function FlagshipOperationsWorkspace({
                   id="retail-mdr"
                   value={mdrFee}
                   onChange={(e) => setMdrFee(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -474,7 +466,7 @@ export function FlagshipOperationsWorkspace({
                   id="retail-cogs"
                   value={retailCogs}
                   onChange={(e) => setRetailCogs(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <label
@@ -516,7 +508,7 @@ export function FlagshipOperationsWorkspace({
                   min={1}
                   value={unitsReceived}
                   onChange={(e) => setUnitsReceived(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -527,7 +519,7 @@ export function FlagshipOperationsWorkspace({
                   id="wh-sup"
                   value={supplierInvoice}
                   onChange={(e) => setSupplierInvoice(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -538,7 +530,7 @@ export function FlagshipOperationsWorkspace({
                   id="wh-freight"
                   value={freightClearing}
                   onChange={(e) => setFreightClearing(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div className="sm:col-span-2">
@@ -549,7 +541,7 @@ export function FlagshipOperationsWorkspace({
                   id="wh-sell"
                   value={sellingPriceUnit}
                   onChange={(e) => setSellingPriceUnit(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
             </div>
@@ -578,7 +570,7 @@ export function FlagshipOperationsWorkspace({
                   min={1}
                   value={unitsProduced}
                   onChange={(e) => setUnitsProduced(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -589,7 +581,7 @@ export function FlagshipOperationsWorkspace({
                   id="bom-raw"
                   value={rawIssued}
                   onChange={(e) => setRawIssued(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -600,7 +592,7 @@ export function FlagshipOperationsWorkspace({
                   id="bom-conv"
                   value={conversionCost}
                   onChange={(e) => setConversionCost(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div className="sm:col-span-2">
@@ -611,7 +603,7 @@ export function FlagshipOperationsWorkspace({
                   id="bom-scrap"
                   value={scrapSpoilage}
                   onChange={(e) => setScrapSpoilage(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
             </div>
@@ -649,7 +641,7 @@ export function FlagshipOperationsWorkspace({
                   id="const-val"
                   value={certifiedValuation}
                   onChange={(e) => setCertifiedValuation(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -660,7 +652,7 @@ export function FlagshipOperationsWorkspace({
                   id="const-cret"
                   value={clientRetentionPct}
                   onChange={(e) => setClientRetentionPct(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -671,7 +663,7 @@ export function FlagshipOperationsWorkspace({
                   id="const-mat"
                   value={materialsIssued}
                   onChange={(e) => setMaterialsIssued(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -682,7 +674,7 @@ export function FlagshipOperationsWorkspace({
                   id="const-sub"
                   value={subcontractorClaim}
                   onChange={(e) => setSubcontractorClaim(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -693,7 +685,7 @@ export function FlagshipOperationsWorkspace({
                   id="const-sret"
                   value={subcontractorRetentionPct}
                   onChange={(e) => setSubcontractorRetentionPct(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -758,7 +750,7 @@ export function FlagshipOperationsWorkspace({
                   id="prof-hrs"
                   value={billableHours}
                   onChange={(e) => setBillableHours(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -769,7 +761,7 @@ export function FlagshipOperationsWorkspace({
                   id="prof-rate"
                   value={hourlyRate}
                   onChange={(e) => setHourlyRate(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -780,7 +772,7 @@ export function FlagshipOperationsWorkspace({
                   id="prof-fee"
                   value={billedFee}
                   onChange={(e) => setBilledFee(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -791,7 +783,7 @@ export function FlagshipOperationsWorkspace({
                   id="prof-ret"
                   value={retainerApplied}
                   onChange={(e) => setRetainerApplied(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -802,7 +794,7 @@ export function FlagshipOperationsWorkspace({
                   id="prof-reimb"
                   value={reimbursableExpense}
                   onChange={(e) => setReimbursableExpense(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -884,7 +876,7 @@ export function FlagshipOperationsWorkspace({
                   id="ngo-budget"
                   value={approvedBudget}
                   onChange={(e) => setApprovedBudget(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -895,7 +887,7 @@ export function FlagshipOperationsWorkspace({
                   id="ngo-tranche"
                   value={trancheReceived}
                   onChange={(e) => setTrancheReceived(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -906,7 +898,7 @@ export function FlagshipOperationsWorkspace({
                   id="ngo-spend"
                   value={programSpend}
                   onChange={(e) => setProgramSpend(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div className="sm:col-span-2">
@@ -917,7 +909,7 @@ export function FlagshipOperationsWorkspace({
                   id="ngo-prior"
                   value={priorSpend}
                   onChange={(e) => setPriorSpend(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
             </div>
@@ -957,7 +949,7 @@ export function FlagshipOperationsWorkspace({
                   min={0}
                   value={roomsSold}
                   onChange={(e) => setRoomsSold(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -970,7 +962,7 @@ export function FlagshipOperationsWorkspace({
                   min={1}
                   value={availableRooms}
                   onChange={(e) => setAvailableRooms(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -981,7 +973,7 @@ export function FlagshipOperationsWorkspace({
                   id="htl-base"
                   value={roomRateBase}
                   onChange={(e) => setRoomRateBase(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -992,7 +984,7 @@ export function FlagshipOperationsWorkspace({
                   id="htl-sc"
                   value={serviceChargeRate}
                   onChange={(e) => setServiceChargeRate(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <label
@@ -1045,7 +1037,7 @@ export function FlagshipOperationsWorkspace({
                   min={1}
                   value={coversServed}
                   onChange={(e) => setCoversServed(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -1056,7 +1048,7 @@ export function FlagshipOperationsWorkspace({
                   id="din-sales"
                   value={fbSales}
                   onChange={(e) => setFbSales(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -1067,7 +1059,7 @@ export function FlagshipOperationsWorkspace({
                   id="din-cogs"
                   value={ingredientCogs}
                   onChange={(e) => setIngredientCogs(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <div>
@@ -1078,7 +1070,7 @@ export function FlagshipOperationsWorkspace({
                   id="din-spoil"
                   value={kitchenSpoilage}
                   onChange={(e) => setKitchenSpoilage(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 font-mono text-sm text-ink"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-borderSubtle px-3 py-2 tabular-nums text-sm text-ink"
                 />
               </div>
               <label
@@ -1100,7 +1092,7 @@ export function FlagshipOperationsWorkspace({
           <button
             type="submit"
             disabled={isPending}
-            className="min-h-[44px] rounded-full bg-primary px-6 py-2 text-sm font-semibold text-white hover:opacity-95 disabled:opacity-50"
+            className="min-h-[44px] rounded-full bg-primary px-6 text-sm font-medium text-primary-foreground transition-colors hover:bg-primaryHover disabled:opacity-50"
           >
             {isPending ? "Posting Entry..." : "Post Balanced IFRS Operation"}
           </button>
@@ -1116,14 +1108,14 @@ export function FlagshipOperationsWorkspace({
 
           {lastResult ? (
             <div className="space-y-3">
-              <p className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm font-medium text-emerald-900">
+              <p className="rounded-xl bg-positiveSoft p-3 text-sm font-medium text-positiveSoftInk">
                 {lastResult.summary}
               </p>
               <dl className="grid grid-cols-2 gap-2 text-xs">
                 {Object.entries(lastResult.metrics).map(([k, v]) => (
                   <div key={k} className="rounded-lg border border-borderSubtle bg-surfaceAlt p-2.5">
                     <dt className="text-mutedInk">{k}</dt>
-                    <dd className="mt-0.5 font-mono text-sm font-bold text-ink">{v}</dd>
+                    <dd className="mt-0.5 tabular-nums text-sm font-semibold text-ink">{v}</dd>
                   </div>
                 ))}
               </dl>
@@ -1137,7 +1129,7 @@ export function FlagshipOperationsWorkspace({
 
           {mode === "pro" && (
             <div className="rounded-xl border border-borderSubtle bg-surfaceAlt p-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-ink">
+              <h3 className="text-xs font-semibold text-ink">
                 IFRS Double-Entry Posting Lines
               </h3>
               {lastResult ? (
@@ -1148,9 +1140,9 @@ export function FlagshipOperationsWorkspace({
                       className="flex items-center justify-between rounded border border-borderSubtle bg-surface px-2.5 py-1.5"
                     >
                       <span>
-                        <strong className="font-mono">{line.accountCode}</strong> {line.accountName}
+                        <strong className="tabular-nums">{line.accountCode}</strong> {line.accountName}
                       </span>
-                      <span className="font-mono font-semibold text-ink">
+                      <span className="tabular-nums font-semibold text-ink">
                         {line.debitNgn !== "0.00" ? `DR ₦${line.debitNgn}` : `CR ₦${line.creditNgn}`}
                       </span>
                     </li>

@@ -19,14 +19,14 @@ export function MobileQuickActionFab() {
   return (
     <>
       {/* Flutter-style Floating Action Button (FAB) - Mobile only, docked above bottom navigation */}
-      <div aria-label="Mobile quick actions" className="md:hidden">
+      <div aria-label="Mobile quick actions" className="lg:hidden">
         <button
           type="button"
           onClick={() => setIsOpen(!isOpen)}
           aria-expanded={isOpen}
           aria-haspopup="dialog"
           aria-label={isOpen ? "Close quick actions" : "Open quick action menu"}
-          className="fixed right-4 bottom-20 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-white shadow-xl shadow-emerald-950/25 active:scale-90 transition-transform focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
+          className="fixed right-4 bottom-20 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-window active:scale-90 transition-transform focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
         >
           <motion.div
             animate={{ rotate: isOpen ? 45 : 0 }}
@@ -40,7 +40,7 @@ export function MobileQuickActionFab() {
       {/* Flutter-style Modal Bottom Sheet Backdrop */}
       <AnimatePresence>
         {isOpen && (
-          <div className="fixed inset-0 z-50 md:hidden">
+          <div className="fixed inset-0 z-50 lg:hidden">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -67,7 +67,7 @@ export function MobileQuickActionFab() {
 
               <div className="mb-4 flex items-center justify-between">
                 <div>
-                  <h2 className="text-base font-bold text-ink tracking-tight">
+                  <h2 className="text-base font-semibold text-ink ">
                     Quick Action
                   </h2>
                   <p className="text-xs text-mutedInk">
@@ -91,14 +91,14 @@ export function MobileQuickActionFab() {
                   onClick={() => setIsOpen(false)}
                   className="flex items-center gap-3.5 rounded-2xl border border-borderSubtle bg-surfaceAlt/50 p-3.5 transition active:scale-[0.98] hover:bg-surfaceAlt"
                 >
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-400">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surfaceSubtle text-positiveSoftInk ">
                     <FileText className="h-5 w-5" aria-hidden="true" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-bold text-ink">New Sales Invoice</p>
+                    <p className="text-sm font-semibold text-ink">New Sales Invoice</p>
                     <p className="text-xs text-mutedInk">Bill client with 7.5% NRS VAT</p>
                   </div>
-                  <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">&rarr;</span>
+                  <span className="text-xs font-semibold text-positive ">&rarr;</span>
                 </Link>
 
                 <Link
@@ -106,14 +106,14 @@ export function MobileQuickActionFab() {
                   onClick={() => setIsOpen(false)}
                   className="flex items-center gap-3.5 rounded-2xl border border-borderSubtle bg-surfaceAlt/50 p-3.5 transition active:scale-[0.98] hover:bg-surfaceAlt"
                 >
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-400">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-warningSoft text-warningSoftInk ">
                     <Receipt className="h-5 w-5" aria-hidden="true" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-bold text-ink">Record Vendor Bill / Expense</p>
+                    <p className="text-sm font-semibold text-ink">Record Vendor Bill / Expense</p>
                     <p className="text-xs text-mutedInk">Diesel, utilities, rent &amp; supplies</p>
                   </div>
-                  <span className="text-xs font-semibold text-amber-600 dark:text-amber-400">&rarr;</span>
+                  <span className="text-xs font-semibold text-warningSoftInk ">&rarr;</span>
                 </Link>
 
                 <Link
@@ -121,14 +121,14 @@ export function MobileQuickActionFab() {
                   onClick={() => setIsOpen(false)}
                   className="flex items-center gap-3.5 rounded-2xl border border-borderSubtle bg-surfaceAlt/50 p-3.5 transition active:scale-[0.98] hover:bg-surfaceAlt"
                 >
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-100 dark:bg-sky-950/60 text-sky-800 dark:text-sky-400">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-100 text-sky-800 ">
                     <ArrowDownLeft className="h-5 w-5" aria-hidden="true" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-bold text-ink">Customer Receipt / Payment</p>
+                    <p className="text-sm font-semibold text-ink">Customer Receipt / Payment</p>
                     <p className="text-xs text-mutedInk">Record bank deposit or POS transfer</p>
                   </div>
-                  <span className="text-xs font-semibold text-sky-600 dark:text-sky-400">&rarr;</span>
+                  <span className="text-xs font-semibold text-sky-600 ">&rarr;</span>
                 </Link>
 
                 <div className="grid grid-cols-2 gap-2.5 pt-1">
@@ -138,8 +138,8 @@ export function MobileQuickActionFab() {
                     className="flex flex-col items-start rounded-2xl border border-borderSubtle bg-surfaceAlt/50 p-3 transition active:scale-[0.98] hover:bg-surfaceAlt"
                   >
                     <UserPlus className="h-5 w-5 text-ink mb-1.5" aria-hidden="true" />
-                    <span className="text-xs font-bold text-ink">Add Customer</span>
-                    <span className="text-[11px] text-mutedInk">Directory entry</span>
+                    <span className="text-xs font-semibold text-ink">Add Customer</span>
+                    <span className="text-xs text-mutedInk">Directory entry</span>
                   </Link>
 
                   <Link
@@ -148,8 +148,8 @@ export function MobileQuickActionFab() {
                     className="flex flex-col items-start rounded-2xl border border-borderSubtle bg-surfaceAlt/50 p-3 transition active:scale-[0.98] hover:bg-surfaceAlt"
                   >
                     <PackagePlus className="h-5 w-5 text-ink mb-1.5" aria-hidden="true" />
-                    <span className="text-xs font-bold text-ink">Add Stock Item</span>
-                    <span className="text-[11px] text-mutedInk">SKU &amp; price</span>
+                    <span className="text-xs font-semibold text-ink">Add Stock Item</span>
+                    <span className="text-xs text-mutedInk">SKU &amp; price</span>
                   </Link>
                 </div>
               </div>

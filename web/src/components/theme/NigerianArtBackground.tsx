@@ -12,7 +12,7 @@ import {
 export function NigerianArtBackground() {
   const [theme, setTheme] = useState<NigerianArtThemeConfig>({
     motif: "adire",
-    intensity: "subtle",
+    intensity: "off",
   });
   const [mounted, setMounted] = useState<boolean>(false);
 
@@ -71,7 +71,7 @@ export function NigerianArtBackground() {
         xmlns="http://www.w3.org/2000/svg"
         style={{
           color: strokeColor,
-          opacity: mounted ? patternOpacity : 0.18,
+          opacity: mounted ? patternOpacity : 0,
           transition: "opacity 300ms ease, color 300ms ease",
         }}
       >
@@ -534,7 +534,7 @@ export function NigerianArtBackground() {
         className="pointer-events-none absolute -top-16 -right-16 h-80 w-80 sm:h-[440px] sm:w-[440px] select-none nb-animate-spin-slow"
         style={{
           color: strokeColor,
-          opacity: mounted ? watermarkOpacity : 0.18,
+          opacity: mounted ? watermarkOpacity : 0,
           transition: "opacity 300ms ease, color 300ms ease",
         }}
       >
@@ -613,7 +613,7 @@ export function NigerianArtBackground() {
         className="pointer-events-none absolute -bottom-20 -left-20 h-72 w-72 sm:h-[400px] sm:w-[400px] select-none nb-animate-pulse-slow"
         style={{
           color: strokeColor,
-          opacity: mounted ? watermarkOpacity : 0.18,
+          opacity: mounted ? watermarkOpacity : 0,
           transition: "opacity 300ms ease, color 300ms ease",
         }}
       >

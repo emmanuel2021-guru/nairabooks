@@ -1,5 +1,6 @@
 "use client";
 
+import { DashboardPageHeader } from "@/components/workspace/DashboardKit";
 import { useState, useTransition } from "react";
 import { useWorkspaceMode } from "@/state/workspace-mode";
 import type { MutationError } from "@/types/ledger";
@@ -251,35 +252,27 @@ export function PackComposerWorkspace({ initialData }: PackComposerWorkspaceProp
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
-      <header className="flex flex-col gap-3 rounded-2xl border border-borderSubtle bg-surface p-6 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-primary">
-            Industry Packs &amp; Modular Capabilities
-          </p>
-          <h1 className="mt-1 text-2xl font-bold text-ink">
-            Composable Business Pack Builder
-          </h1>
-          <p className="mt-1 text-sm text-mutedInk">
-            Combine operational building blocks for single or hybrid businesses (for example,
-            Retail + Manufacturing or Hotel + Restaurant) without Chart of Accounts conflicts.
-          </p>
-        </div>
-        <div
-          data-testid="pack-composer-status"
-          aria-live="polite"
-          className={`rounded-xl border px-4 py-3 text-sm font-medium ${
-            errorBanner
-              ? "border-red-300 bg-red-50 text-red-900"
-              : "border-emerald-300 bg-emerald-50 text-emerald-900"
-          }`}
-        >
-          <span className="block text-xs font-semibold uppercase tracking-wide">
-            {isPending ? "Composing Pack..." : "Pack Engine Ready"}
-          </span>
-          <span>{errorBanner ?? statusMessage}</span>
-        </div>
-      </header>
+    <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 pb-sticky-clearance sm:px-6 sm:py-10 lg:px-10">
+      <DashboardPageHeader
+        pageTitle="Composable Business Pack Builder"
+        summary="Combine building blocks for single or hybrid businesses without Chart of Accounts conflicts."
+        actions={
+          <div
+            data-testid="pack-composer-status"
+            aria-live="polite"
+            className="flex flex-wrap items-center gap-2 text-sm text-mutedInk"
+          >
+            <span
+              className={`inline-flex items-center rounded-full px-3 py-1 text-sm font-medium ${
+                errorBanner ? "bg-destructiveSoft text-destructiveSoftInk" : "bg-positiveSoft text-positiveSoftInk"
+              }`}
+            >
+              {isPending ? "Composing Pack..." : errorBanner ? "Needs attention" : "Pack Engine Ready"}
+            </span>
+            <span className="max-w-xl">{errorBanner ?? statusMessage}</span>
+          </div>
+        }
+      />
 
       <div className="grid gap-6 lg:grid-cols-12">
         <form
@@ -291,7 +284,7 @@ export function PackComposerWorkspace({ initialData }: PackComposerWorkspaceProp
           </h2>
 
           <div className="space-y-2 rounded-xl border border-borderSubtle bg-surfaceAlt p-4">
-            <p className="text-xs font-semibold uppercase tracking-wide text-ink">
+            <p className="text-xs font-semibold text-ink">
               Quick-Start Universal Builder Templates (Hospitality, Diner &amp; Hybrid)
             </p>
             <div className="flex flex-wrap gap-2">
@@ -302,7 +295,7 @@ export function PackComposerWorkspace({ initialData }: PackComposerWorkspaceProp
                   disabled={isPending}
                   onClick={() => handleApplyTemplate(tpl)}
                   title={tpl.description}
-                  className="min-h-[44px] rounded-full border border-borderSubtle bg-surface px-4 py-2 text-xs font-semibold text-ink hover:bg-emerald-50 hover:text-emerald-900"
+                  className="min-h-[44px] rounded-full border border-borderSubtle bg-surface px-4 py-2 text-sm font-medium text-ink hover:bg-positiveSoft hover:text-positiveSoftInk"
                 >
                   {tpl.buttonLabel}
                 </button>
@@ -379,10 +372,10 @@ export function PackComposerWorkspace({ initialData }: PackComposerWorkspaceProp
                     key={spec.primitive}
                     htmlFor={inputId}
                     className={`flex min-h-[44px] cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
-                      checked
-                        ? "border-primary bg-emerald-50 text-emerald-900"
-                        : "border-borderSubtle bg-surface text-ink hover:bg-surfaceAlt"
-                    }`}
+ checked
+ ? "border-ink/30 bg-surfaceSubtle text-ink"
+ : "border-borderSubtle bg-surface text-ink hover:bg-surfaceAlt"
+ }`}
                   >
                     <input
                       id={inputId}
@@ -459,7 +452,7 @@ export function PackComposerWorkspace({ initialData }: PackComposerWorkspaceProp
             <button
               type="submit"
               disabled={isPending || selectedPrimitives.length === 0}
-              className="min-h-[44px] rounded-full bg-primary px-6 py-2 text-sm font-semibold text-white hover:opacity-95 disabled:opacity-50"
+              className="min-h-[44px] rounded-full bg-primary px-6 text-sm font-medium text-primary-foreground transition-colors hover:bg-primaryHover disabled:opacity-50"
             >
               {isPending ? "Applying Pack..." : "Apply Pack & Provision IFRS Accounts"}
             </button>
@@ -474,7 +467,7 @@ export function PackComposerWorkspace({ initialData }: PackComposerWorkspaceProp
             <h2 id="composed-preview-heading" className="text-lg font-semibold text-ink">
               Live Composed Workspace Blueprint
             </h2>
-            <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-900">
+            <span className="rounded-full bg-warningSoft px-3 py-1 text-xs font-semibold text-warningSoftInk">
               Saved: {savedProfile.coaAccounts.length} Accounts
             </span>
           </div>
@@ -482,7 +475,7 @@ export function PackComposerWorkspace({ initialData }: PackComposerWorkspaceProp
           <div className="grid grid-cols-2 gap-3 text-sm">
             <div className="rounded-xl border border-borderSubtle bg-surfaceAlt p-3">
               <span className="block text-xs text-mutedInk">Active Primitives</span>
-              <span className="mt-0.5 block font-mono text-base font-bold text-ink">
+              <span className="mt-0.5 block tabular-nums text-base font-semibold text-ink">
                 {previewProfile.activePrimitives.length}
               </span>
             </div>
@@ -522,9 +515,9 @@ export function PackComposerWorkspace({ initialData }: PackComposerWorkspaceProp
                   className="flex items-center justify-between rounded-lg border border-borderSubtle px-3 py-2 text-ink"
                 >
                   <span>
-                    <strong className="font-mono">{acct.code}</strong> — {acct.name}
+                    <strong className="tabular-nums">{acct.code}</strong> — {acct.name}
                   </span>
-                  <span className="rounded bg-surfaceAlt px-2 py-0.5 font-mono text-[11px] text-mutedInk">
+                  <span className="rounded bg-surfaceAlt px-2 py-0.5 tabular-nums text-xs text-mutedInk">
                     {acct.category}
                   </span>
                 </li>
@@ -534,10 +527,10 @@ export function PackComposerWorkspace({ initialData }: PackComposerWorkspaceProp
 
           {mode === "pro" && (
             <div className="rounded-xl border border-borderSubtle bg-surfaceAlt p-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-ink">
+              <h3 className="text-xs font-semibold text-ink">
                 Declarative IFRS CoA &amp; JSON Manifest Preview
               </h3>
-              <pre className="mt-2 max-h-64 overflow-auto text-[11px] leading-relaxed text-ink">
+              <pre className="mt-2 max-h-64 overflow-auto text-xs leading-relaxed text-ink">
                 {JSON.stringify(previewProfile, null, 2)}
               </pre>
             </div>

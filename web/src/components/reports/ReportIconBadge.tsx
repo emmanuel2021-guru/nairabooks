@@ -69,10 +69,10 @@ export function ReportIconBadge({
 
   const boxSize =
     size === "sm"
-      ? "h-8 w-8 rounded-[10px]"
+      ? "h-8 w-8 rounded-lg"
       : size === "lg"
-        ? "h-12 w-12 rounded-[15px]"
-        : "h-10 w-10 rounded-[13px]";
+        ? "h-12 w-12 rounded-2xl"
+        : "h-10 w-10 rounded-xl";
 
   const iconSize =
     size === "sm"
@@ -83,10 +83,9 @@ export function ReportIconBadge({
 
   return (
     <span
-      tabIndex={0}
       aria-hidden="true"
-      style={{ backgroundColor: tintBg, color: tintText }}
-      className={`inline-flex shrink-0 items-center justify-center border border-black/[0.04] shadow-[0_2px_6px_rgba(28,28,30,0.05)] ${boxSize}`}
+      data-tint={`${tintBg} ${tintText}`}
+      className={`inline-flex shrink-0 items-center justify-center bg-surfaceSubtle text-ink ${boxSize}`}
     >
       <ReportGlyph iconKey={iconKey} className={iconSize} />
     </span>

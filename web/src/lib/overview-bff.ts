@@ -17,7 +17,7 @@ import type {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const LONG_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const BAR_CLASSES = ["bg-[#006838]", "bg-[#0F4C81]", "bg-[#059669]", "bg-[#64748B]"];
+const BAR_CLASSES = ["bg-night", "bg-secondary", "bg-night", "bg-[#64748B]"];
 
 interface Range {
   readonly start: string; // inclusive YYYY-MM-DD

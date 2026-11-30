@@ -54,41 +54,41 @@ export function AdminEditorTabWidget({
           initial={prefersReduced ? false : { scale: 0.97, opacity: 0.85 }}
           animate={{ scale: 1, opacity: 1 }}
           transition={{ type: "spring", stiffness: 320, damping: 26 }}
-          className="rounded-[18px] border border-[#E5E5EA] bg-[#FAFAFC] p-4"
+          className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-4"
         >
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5E5E64]">
+          <p className="text-xs font-semibold text-mutedInk">
             Current Ledger Balance
           </p>
           <div className="mt-1.5 flex items-center gap-2">
-            <span className="font-mono text-lg font-bold tabular-nums text-[#1C1C1E]">
+            <span className="tabular-nums text-lg font-semibold tabular-nums text-ink">
               {formattedBalance}
             </span>
             <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                isDebit
-                  ? "bg-[#E6F5ED] text-[#00582E]"
-                  : "bg-[#FEF3C7] text-[#92400E]"
-              }`}
+              className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+ isDebit
+ ? "bg-positiveSoft text-positiveSoftInk"
+ : "bg-warningSoft "
+ }`}
             >
               {isDebit ? "Debit Balance" : "Credit Balance"}
             </span>
           </div>
         </motion.div>
 
-        <div className="rounded-[18px] border border-[#E5E5EA] bg-[#FAFAFC] p-4">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5E5E64]">
+        <div className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-4">
+          <p className="text-xs font-semibold text-mutedInk">
             {isCustomer ? "Last Invoice Posted" : "Last Supplier Bill"}
           </p>
-          <p className="mt-1.5 font-mono text-base font-bold tabular-nums text-[#1C1C1E]">
+          <p className="mt-1.5 tabular-nums text-base font-semibold tabular-nums text-ink">
             {isCustomer ? "₦640,000 · Oct 28" : "₦480,000 · Oct 24"}
           </p>
         </div>
 
-        <div className="rounded-[18px] border border-[#E5E5EA] bg-[#FAFAFC] p-4">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5E5E64]">
+        <div className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-4">
+          <p className="text-xs font-semibold text-mutedInk">
             {isCustomer ? "Credit Limit Control" : "NRS WHT Classification"}
           </p>
-          <p className="mt-1.5 font-mono text-base font-bold text-[#1C1C1E]">
+          <p className="mt-1.5 tabular-nums text-base font-semibold text-ink">
             {isCustomer
               ? details.creditLimit || "₦2,500,000"
               : details.whtType || "2% Corporate"}
@@ -108,40 +108,40 @@ export function AdminEditorTabWidget({
     ];
 
     return (
-      <div className="mb-5 overflow-hidden rounded-[18px] border border-[#E5E5EA] bg-[#FAFAFC]">
-        <div className="flex items-center justify-between border-b border-[#E5E5EA] px-4 py-2.5">
-          <span className="text-xs font-bold text-[#1C1C1E]">
+      <div className="mb-5 overflow-hidden rounded-2xl border border-borderSubtle bg-surfaceAlt">
+        <div className="flex items-center justify-between border-b border-borderSubtle px-4 py-2.5">
+          <span className="text-xs font-semibold text-ink">
             FY 2026 Period History Ledger
           </span>
-          <span className="rounded-full bg-white px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#00582E]">
+          <span className="rounded-full bg-surface px-2.5 py-0.5 tabular-nums text-xs font-semibold text-positive">
             {balanceSide} Normal
           </span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-[#E5E5EA] bg-white text-[11px] text-[#5E5E64]">
+              <tr className="border-b border-borderSubtle bg-surface text-xs text-mutedInk">
                 <th className="px-4 py-2 font-semibold">Period</th>
                 <th className="px-4 py-2 text-right font-semibold">Debits</th>
                 <th className="px-4 py-2 text-right font-semibold">Credits</th>
                 <th className="px-4 py-2 text-right font-semibold">Net Activity</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E5E5EA] bg-white font-mono tabular-nums">
+            <tbody className="divide-y divide-borderSubtle bg-surface tabular-nums tabular-nums">
               {periods.map((row) => {
                 const net = row.debits - row.credits;
                 return (
                   <tr key={row.period}>
-                    <td className="px-4 py-2.5 font-sans font-medium text-[#1C1C1E]">
+                    <td className="px-4 py-2.5 font-sans font-medium text-ink">
                       {row.period}
                     </td>
-                    <td className="px-4 py-2.5 text-right text-[#1C1C1E]">
+                    <td className="px-4 py-2.5 text-right text-ink">
                       {formatNairaAmount(row.debits)}
                     </td>
-                    <td className="px-4 py-2.5 text-right text-[#5E5E64]">
+                    <td className="px-4 py-2.5 text-right text-mutedInk">
                       {formatNairaAmount(row.credits)}
                     </td>
-                    <td className="px-4 py-2.5 text-right font-bold text-[#00582E]">
+                    <td className="px-4 py-2.5 text-right font-semibold text-positive">
                       {formatNairaAmount(Math.abs(net))} {net >= 0 ? "DR" : "CR"}
                     </td>
                   </tr>
@@ -163,17 +163,17 @@ export function AdminEditorTabWidget({
     const annualTotal = monthValues.reduce((acc, v) => acc + v, 0);
 
     return (
-      <div className="mb-5 space-y-3 rounded-[18px] border border-[#E5E5EA] bg-[#FAFAFC] p-4">
+      <div className="mb-5 space-y-3 rounded-2xl border border-borderSubtle bg-surfaceAlt p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="text-xs font-bold text-[#1C1C1E]">
+            <p className="text-xs font-semibold text-ink">
               12-Month Period Allocation Grid (₦)
             </p>
-            <p className="text-[11px] text-[#5E5E64]">
+            <p className="text-xs text-mutedInk">
               Edit any month below to recalibrate your annual cost-center ceiling live.
             </p>
           </div>
-          <div className="rounded-full bg-[#E6F5ED] px-3.5 py-1.5 font-mono text-xs font-bold tabular-nums text-[#00582E]">
+          <div className="rounded-full bg-positiveSoft px-3.5 py-1.5 tabular-nums text-xs font-semibold tabular-nums text-positiveSoftInk">
             Annual Total: {formatNairaAmount(annualTotal)}
           </div>
         </div>
@@ -183,7 +183,7 @@ export function AdminEditorTabWidget({
             <div key={m}>
               <label
                 htmlFor={`budget-month-${idx}`}
-                className="block text-[11px] font-semibold text-[#5E5E64]"
+                className="block text-xs font-semibold text-mutedInk"
               >
                 {m} 2026
               </label>
@@ -192,7 +192,7 @@ export function AdminEditorTabWidget({
                 type="number"
                 value={monthValues[idx]}
                 onChange={(e) => onUpdateDetail(`month_${idx}`, e.target.value)}
-                className="mt-1 min-h-[40px] w-full rounded-[12px] border border-[#D1D1D6] bg-white px-2.5 font-mono text-xs tabular-nums text-[#1C1C1E]"
+                className="mt-1 min-h-[40px] w-full rounded-xl border border-borderInteractive bg-surface px-2.5 tabular-nums text-xs tabular-nums text-ink"
               />
             </div>
           ))}
@@ -210,30 +210,30 @@ export function AdminEditorTabWidget({
 
     return (
       <div className="mb-5 grid gap-3 sm:grid-cols-3">
-        <div className="rounded-[18px] border border-[#E5E5EA] dark:border-[#38383A] bg-[#FAFAFC] dark:bg-[#1C1C1E] p-4">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5E5E64] dark:text-[#A1A1AA]">
+        <div className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-4">
+          <p className="text-xs font-semibold text-mutedInk ">
             Qty on Hand (Physical)
           </p>
-          <p className="mt-1 font-mono text-lg font-bold tabular-nums text-[#1C1C1E] dark:text-[#F2F2F7]">
+          <p className="mt-1 tabular-nums text-lg font-semibold tabular-nums text-ink ">
             {onHand} units
           </p>
         </div>
-        <div className="rounded-[18px] border border-[#E5E5EA] dark:border-[#38383A] bg-[#FAFAFC] dark:bg-[#1C1C1E] p-4">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5E5E64] dark:text-[#A1A1AA]">
+        <div className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-4">
+          <p className="text-xs font-semibold text-mutedInk ">
             Qty Available to Promise
           </p>
-          <p className="mt-1 font-mono text-lg font-bold tabular-nums text-[#00582E] dark:text-emerald-400">
+          <p className="mt-1 tabular-nums text-lg font-semibold tabular-nums text-positive ">
             {available} units
           </p>
         </div>
-        <div className="rounded-[18px] border border-[#E5E5EA] dark:border-[#38383A] bg-[#FAFAFC] dark:bg-[#1C1C1E] p-4">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5E5E64] dark:text-[#A1A1AA]">
+        <div className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-4">
+          <p className="text-xs font-semibold text-mutedInk ">
             Reorder Status
           </p>
           <p
-            className={`mt-1 text-sm font-bold ${
-              lowStock ? "text-[#B45309] dark:text-amber-400" : "text-[#00582E] dark:text-emerald-400"
-            }`}
+            className={`mt-1 text-sm font-semibold ${
+ lowStock ? " " : "text-positive "
+ }`}
           >
             {minStock === 0 && onHand === 0
               ? "Zero Initial Stock"
@@ -253,29 +253,29 @@ export function AdminEditorTabWidget({
     const margin = estRev - estCost;
 
     return (
-      <div className="mb-5 rounded-[18px] border border-[#E5E5EA] bg-[#FAFAFC] p-4">
+      <div className="mb-5 rounded-2xl border border-borderSubtle bg-surfaceAlt p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="text-xs font-bold text-[#1C1C1E]">
+            <p className="text-xs font-semibold text-ink">
               Job Completion &amp; Estimated Profit Margin
             </p>
-            <p className="text-[11px] text-[#5E5E64]">
+            <p className="text-xs text-mutedInk">
               Projected Net Margin:{" "}
-              <span className="font-mono font-bold text-[#00582E]">
+              <span className="tabular-nums font-semibold text-positive">
                 {formatNairaAmount(margin)}
               </span>
             </p>
           </div>
-          <span className="rounded-full bg-[#E6F5ED] px-3 py-1 font-mono text-xs font-bold text-[#00582E]">
+          <span className="rounded-full bg-positiveSoft px-3 py-1 tabular-nums text-xs font-semibold text-positiveSoftInk">
             {pct}% Complete
           </span>
         </div>
-        <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-[#E5E5EA]">
+        <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-surfaceSubtle">
           <motion.div
             initial={prefersReduced ? false : { width: 0 }}
             animate={{ width: `${pct}%` }}
             transition={{ type: "spring", stiffness: 220, damping: 24 }}
-            className="h-full rounded-full bg-[#006838]"
+            className="h-full rounded-full bg-night"
           />
         </div>
       </div>
@@ -290,21 +290,21 @@ export function AdminEditorTabWidget({
 
     return (
       <div className="mb-5 grid gap-3 sm:grid-cols-3">
-        <div className="rounded-[18px] border border-[#E5E5EA] bg-[#FAFAFC] p-4">
-          <p className="text-[11px] font-semibold text-[#5E5E64]">Employee PenCom (8%)</p>
-          <p className="mt-1 font-mono text-base font-bold tabular-nums text-[#1C1C1E]">
+        <div className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-4">
+          <p className="text-xs font-semibold text-mutedInk">Employee PenCom (8%)</p>
+          <p className="mt-1 tabular-nums text-base font-semibold tabular-nums text-ink">
             {formatNairaAmount(empPension)} / mo
           </p>
         </div>
-        <div className="rounded-[18px] border border-[#E5E5EA] bg-[#FAFAFC] p-4">
-          <p className="text-[11px] font-semibold text-[#5E5E64]">Employer PenCom (10%)</p>
-          <p className="mt-1 font-mono text-base font-bold tabular-nums text-[#00582E]">
+        <div className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-4">
+          <p className="text-xs font-semibold text-mutedInk">Employer PenCom (10%)</p>
+          <p className="mt-1 tabular-nums text-base font-semibold tabular-nums text-positive">
             {formatNairaAmount(coPension)} / mo
           </p>
         </div>
-        <div className="rounded-[18px] border border-[#E5E5EA] bg-[#FAFAFC] p-4">
-          <p className="text-[11px] font-semibold text-[#5E5E64]">NHF Relief (2.5%)</p>
-          <p className="mt-1 font-mono text-base font-bold tabular-nums text-[#1C1C1E]">
+        <div className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-4">
+          <p className="text-xs font-semibold text-mutedInk">NHF Relief (2.5%)</p>
+          <p className="mt-1 tabular-nums text-base font-semibold tabular-nums text-ink">
             {formatNairaAmount(nhf)} / mo
           </p>
         </div>
@@ -321,19 +321,19 @@ export function AdminEditorTabWidget({
 
     return (
       <div className="mb-5 grid gap-3 sm:grid-cols-2">
-        <div className="rounded-[18px] border border-[#E5E5EA] bg-[#FAFAFC] p-4">
-          <p className="text-[11px] font-semibold text-[#5E5E64]">
+        <div className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-4">
+          <p className="text-xs font-semibold text-mutedInk">
             IAS 16 Annual Depreciation
           </p>
-          <p className="mt-1 font-mono text-lg font-bold tabular-nums text-[#1C1C1E]">
+          <p className="mt-1 tabular-nums text-lg font-semibold tabular-nums text-ink">
             {formatNairaAmount(annual)} / yr
           </p>
         </div>
-        <div className="rounded-[18px] border border-[#E5E5EA] bg-[#FAFAFC] p-4">
-          <p className="text-[11px] font-semibold text-[#5E5E64]">
+        <div className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-4">
+          <p className="text-xs font-semibold text-mutedInk">
             Monthly Journal Charge (Dr Depr Exp / Cr 1590)
           </p>
-          <p className="mt-1 font-mono text-lg font-bold tabular-nums text-[#00582E]">
+          <p className="mt-1 tabular-nums text-lg font-semibold tabular-nums text-positive">
             {formatNairaAmount(monthly)} / mo
           </p>
         </div>
@@ -347,17 +347,17 @@ export function AdminEditorTabWidget({
     const resulting = Math.max(0, Math.round(sampleBase * (1 + pct / 100)));
 
     return (
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-[#E5E5EA] bg-[#FAFAFC] p-4">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-borderSubtle bg-surfaceAlt p-4">
         <div className="flex items-center gap-2.5">
-          <TrendingUp className="h-5 w-5 text-[#006838]" aria-hidden="true" />
+          <TrendingUp className="h-5 w-5 text-mutedInk" aria-hidden="true" />
           <div>
-            <p className="text-xs font-bold text-[#1C1C1E]">Live Tier Price Simulator</p>
-            <p className="text-[11px] text-[#5E5E64]">
+            <p className="text-xs font-semibold text-ink">Live Tier Price Simulator</p>
+            <p className="text-xs text-mutedInk">
               On a base ₦100,000 catalogue item at {pct >= 0 ? `+${pct}%` : `${pct}%`}
             </p>
           </div>
         </div>
-        <span className="rounded-full bg-[#E6F5ED] px-4 py-1.5 font-mono text-sm font-bold text-[#00582E]">
+        <span className="rounded-full bg-positiveSoft px-4 py-1.5 tabular-nums text-sm font-semibold text-positiveSoftInk">
           Invoice Price: {formatNairaAmount(resulting)}
         </span>
       </div>
@@ -367,14 +367,14 @@ export function AdminEditorTabWidget({
   // journal-pair-preview
   const amt = Math.max(0, Number(details.amountNgn ?? 450000) || 0);
   return (
-    <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-[#E5E5EA] bg-[#FAFAFC] p-4">
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-borderSubtle bg-surfaceAlt p-4">
       <div className="flex items-center gap-2">
-        <CheckCircle2 className="h-4 w-4 text-[#006838]" aria-hidden="true" />
-        <span className="text-xs font-bold text-[#1C1C1E]">
+        <CheckCircle2 className="h-4 w-4 text-mutedInk" aria-hidden="true" />
+        <span className="text-xs font-semibold text-ink">
           Double-Entry Balanced Recurring Pair
         </span>
       </div>
-      <span className="font-mono text-xs font-bold text-[#00582E]">
+      <span className="tabular-nums text-xs font-semibold text-positive">
         DR {formatNairaAmount(amt)} = CR {formatNairaAmount(amt)}
       </span>
     </div>

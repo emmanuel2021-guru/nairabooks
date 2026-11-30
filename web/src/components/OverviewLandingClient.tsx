@@ -2,22 +2,23 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { MotionConfig, motion, useReducedMotion } from "framer-motion";
-import {
-  ArrowRight,
-  ArrowUpRight,
-  BellRing,
-  Check,
-  FileWarning,
-  Plus,
-  Receipt,
-  TrendingUp,
-  Wallet,
-} from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { MotionConfig } from "framer-motion";
+import { ArrowRight, Check, Plus, Receipt, TrendingUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useWorkspaceMode } from "@/state/workspace-mode";
 import { NairaSign, renderWithNairaSign } from "@/components/ui/NairaAmount";
+import {
+  BarSeriesChart,
+  CardGrid,
+  DashboardCard,
+  DashboardPageHeader,
+  StatCard,
+  StatusPill,
+  TaskRow,
+  type BarPoint,
+  type DeltaDirection,
+} from "@/components/workspace/DashboardKit";
+import { BAR_STAGGER } from "@/lib/motion";
 import type { AuthUserSummary } from "@/types/auth";
 
 import type {
@@ -47,9 +48,9 @@ const TIMEFRAME_DATA: Record<OverviewTimeframeId, TimeframeSnapshot> = {
       { label: "Oct", inflowPct: 92, outflowPct: 50, inflowNgn: "₦28.4M", outflowNgn: "₦14.9M", isCurrent: true },
     ],
     topExpenses: [
-      { id: "payroll", label: "Payroll & PAYE", proCode: "6110 Staff Salaries", amountNgn: "₦5,420,000", sharePct: 36, barClass: "bg-[#006838]" },
-      { id: "inventory", label: "Stock & Purchases", proCode: "5100 Cost of Goods", amountNgn: "₦4,180,000", sharePct: 28, barClass: "bg-[#0F4C81]" },
-      { id: "power", label: "Power, Diesel & Logistics", proCode: "6130 Utilities & Fleet", amountNgn: "₦2,890,000", sharePct: 19, barClass: "bg-[#059669]" },
+      { id: "payroll", label: "Payroll & PAYE", proCode: "6110 Staff Salaries", amountNgn: "₦5,420,000", sharePct: 36, barClass: "bg-night" },
+      { id: "inventory", label: "Stock & Purchases", proCode: "5100 Cost of Goods", amountNgn: "₦4,180,000", sharePct: 28, barClass: "bg-secondary" },
+      { id: "power", label: "Power, Diesel & Logistics", proCode: "6130 Utilities & Fleet", amountNgn: "₦2,890,000", sharePct: 19, barClass: "bg-night" },
       { id: "software", label: "Software & Bank Fees", proCode: "6145 Cloud & Charges", amountNgn: "₦1,240,000", sharePct: 8, barClass: "bg-[#64748B]" },
     ],
     unreconciledCount: 7,
@@ -70,9 +71,9 @@ const TIMEFRAME_DATA: Record<OverviewTimeframeId, TimeframeSnapshot> = {
       { label: "Oct", inflowPct: 95, outflowPct: 53, inflowNgn: "₦29.8M", outflowNgn: "₦16.5M", isCurrent: true },
     ],
     topExpenses: [
-      { id: "payroll", label: "Payroll & PAYE", proCode: "6110 Staff Salaries", amountNgn: "₦16,260,000", sharePct: 37, barClass: "bg-[#006838]" },
-      { id: "inventory", label: "Stock & Purchases", proCode: "5100 Cost of Goods", amountNgn: "₦12,910,000", sharePct: 29, barClass: "bg-[#0F4C81]" },
-      { id: "power", label: "Power, Diesel & Logistics", proCode: "6130 Utilities & Fleet", amountNgn: "₦8,140,000", sharePct: 18, barClass: "bg-[#059669]" },
+      { id: "payroll", label: "Payroll & PAYE", proCode: "6110 Staff Salaries", amountNgn: "₦16,260,000", sharePct: 37, barClass: "bg-night" },
+      { id: "inventory", label: "Stock & Purchases", proCode: "5100 Cost of Goods", amountNgn: "₦12,910,000", sharePct: 29, barClass: "bg-secondary" },
+      { id: "power", label: "Power, Diesel & Logistics", proCode: "6130 Utilities & Fleet", amountNgn: "₦8,140,000", sharePct: 18, barClass: "bg-night" },
       { id: "software", label: "Software & Bank Fees", proCode: "6145 Cloud & Charges", amountNgn: "₦3,720,000", sharePct: 8, barClass: "bg-[#64748B]" },
     ],
     unreconciledCount: 14,
@@ -93,9 +94,9 @@ const TIMEFRAME_DATA: Record<OverviewTimeframeId, TimeframeSnapshot> = {
       { label: "Oct", inflowPct: 96, outflowPct: 54, inflowNgn: "₦30.2M", outflowNgn: "₦16.9M", isCurrent: true },
     ],
     topExpenses: [
-      { id: "payroll", label: "Payroll & PAYE", proCode: "6110 Staff Salaries", amountNgn: "₦49,800,000", sharePct: 35, barClass: "bg-[#006838]" },
-      { id: "inventory", label: "Stock & Purchases", proCode: "5100 Cost of Goods", amountNgn: "₦41,250,000", sharePct: 29, barClass: "bg-[#0F4C81]" },
-      { id: "power", label: "Power, Diesel & Logistics", proCode: "6130 Utilities & Fleet", amountNgn: "₦25,600,000", sharePct: 18, barClass: "bg-[#059669]" },
+      { id: "payroll", label: "Payroll & PAYE", proCode: "6110 Staff Salaries", amountNgn: "₦49,800,000", sharePct: 35, barClass: "bg-night" },
+      { id: "inventory", label: "Stock & Purchases", proCode: "5100 Cost of Goods", amountNgn: "₦41,250,000", sharePct: 29, barClass: "bg-secondary" },
+      { id: "power", label: "Power, Diesel & Logistics", proCode: "6130 Utilities & Fleet", amountNgn: "₦25,600,000", sharePct: 18, barClass: "bg-night" },
       { id: "software", label: "Software & Bank Fees", proCode: "6145 Cloud & Charges", amountNgn: "₦11,450,000", sharePct: 8, barClass: "bg-[#64748B]" },
     ],
     unreconciledCount: 21,
@@ -153,7 +154,6 @@ export function OverviewLandingClient({
   liveOverview?: LiveOverviewData;
 }) {
   const { mode } = useWorkspaceMode();
-  const prefersReduced = useReducedMotion();
   const [timeframe, setTimeframe] = useState<OverviewTimeframeId>("month");
   const [remindedIds, setRemindedIds] = useState<readonly string[]>([]);
   const [reminderNotice, setReminderNotice] = useState<string | null>(null);
@@ -174,495 +174,312 @@ export function OverviewLandingClient({
     );
   }
 
+  const zero = isZeroState || voucherCount === 0;
+  // A brand-new company never sees sample invoices.
+  const showOverdue = !zero && !noOverdue;
+  const unreconciled = zero ? 0 : activePeriod.unreconciledCount;
+  const netIncomeText = zero ? netIncomeNgn ?? "0.00" : activePeriod.netIncomeNgn;
+  const deltaText = zero ? "0.0%" : activePeriod.netIncomeDelta;
+  const deltaDirection: DeltaDirection =
+    deltaText.startsWith("-") ? "down" : deltaText === "0.0%" || deltaText === "New" ? "flat" : "up";
+
+  const summary = zero
+    ? "Your books are ready. Post your first transaction to see live figures here."
+    : `${overdueCount} ${overdueCount === 1 ? "invoice is" : "invoices are"} overdue and ${unreconciled} bank ${
+        unreconciled === 1 ? "line needs" : "lines need"
+      } matching ${activePeriod.label.toLowerCase()}.`;
+
+  const naira = (amount: string) => (
+    <span className="inline-flex items-baseline">
+      <NairaSign className="mr-0.5 shrink-0" />
+      <span>{amount}</span>
+    </span>
+  );
+
+  const thisMonthBar = activePeriod.cashFlowBars[activePeriod.cashFlowBars.length - 1];
+  const bars: BarPoint[] = activePeriod.cashFlowBars.map((b) => ({
+    label: b.label,
+    primaryPct: b.inflowPct,
+    secondaryPct: b.outflowPct,
+    primaryLabel: b.inflowNgn,
+    secondaryLabel: b.outflowNgn,
+    ...(b.isCurrent ? { isCurrent: true } : {}),
+  }));
+
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-transparent text-ink">
-        <main
-          id="main-content"
-          className="mx-auto max-w-6xl space-y-8 px-4 py-8 pb-sticky-clearance sm:px-6 sm:py-10"
-        >
-          {/* Minimalist Workspace Title + Single Global Date Filter */}
-          <header className="flex flex-col gap-5 border-b border-borderSubtle pb-6 md:flex-row md:items-end md:justify-between">
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-mutedInk">
-                <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
-                  <span className="h-2 w-2 rounded-full bg-[#006838]" aria-hidden="true" />
-                  {workspaceName}
-                </span>
-                <span aria-hidden="true">&middot;</span>
-                <span className="font-mono">{workspaceRc}</span>
-                {authenticatedUser ? (
-                  <>
-                    <span aria-hidden="true">&middot;</span>
-                    <span>{authenticatedUser.fullName}</span>
-                  </>
-                ) : null}
-              </div>
-
-              <h1 className="text-3xl font-bold tracking-[-0.03em] text-ink sm:text-4xl">
-                Financial Overview
-              </h1>
-              <p className="text-sm text-mutedInk">
-                {activePeriod.rangeNote} &middot;{" "}
+      <main
+        id="main-content"
+        className="mx-auto max-w-7xl space-y-6 px-4 py-8 pb-sticky-clearance sm:px-6 sm:py-10 lg:px-10"
+      >
+        <DashboardPageHeader
+          pageTitle="Financial Overview"
+          summary={summary}
+          tabs={(["month", "quarter", "ytd"] as const).map((id) => ({ id, label: timeframes[id].label }))}
+          activeTab={timeframe}
+          onTabChange={setTimeframe}
+          tabsLabel="Global dashboard date filter"
+          tabPanelId="overview-period-panel"
+          actions={
+            <div className="flex items-center gap-2">
+              <span className="hidden text-sm text-mutedInk md:inline">
                 {mode === "simple"
-                  ? "Real-time cash standing, profit, and daily actions at a glance."
-                  : `${accountCount} active IFRS accounts · ${voucherCount} posted double-entry vouchers`}
-              </p>
+                  ? `${workspaceName} · ${workspaceRc}${authenticatedUser ? ` · ${authenticatedUser.fullName}` : ""}`
+                  : `${accountCount} IFRS accounts · ${voucherCount} vouchers`}
+              </span>
+              <Button asChild size="sm" className="min-h-[44px]">
+                <Link href="/transactions">
+                  <Plus aria-hidden="true" />
+                  New transaction
+                </Link>
+              </Button>
             </div>
+          }
+        />
 
-            <div className="flex items-center">
-              {/* Single Global Timeframe Control */}
-              <div
-                role="group"
-                aria-label="Global dashboard date filter"
-                className="inline-flex items-center rounded-full border border-borderSubtle bg-surfaceAlt p-1"
-              >
-                {(["month", "quarter", "ytd"] as const).map((tfId) => {
-                  const isActive = timeframe === tfId;
-                  const label = timeframes[tfId].label;
-                  return (
-                    <button
-                      key={tfId}
-                      type="button"
-                      aria-pressed={isActive}
-                      onClick={() => setTimeframe(tfId)}
-                      className={`relative min-h-[44px] rounded-full px-4 py-2 text-xs font-semibold transition ${
-                        isActive
-                          ? "bg-surface text-ink shadow-[0_1px_4px_rgba(0,0,0,0.08)]"
-                          : "text-mutedInk hover:text-ink"
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </header>
-
-          {/* Onboarding Zero-State Banner for New Workspace */}
-          {isZeroState || voucherCount === 0 ? (
-            <aside
+        <div id="overview-period-panel" role="tabpanel" aria-label={activePeriod.label} className="space-y-6">
+          {zero ? (
+            <section
               aria-label="New organization zero-state guidance"
-              className="rounded-[24px] border border-[#006838]/30 bg-[#E6F5ED]/40 dark:bg-emerald-950/20 p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
+              className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-borderSubtle bg-surfaceAlt p-5 sm:flex-row sm:items-center"
             >
               <div className="space-y-1">
-                <h2 className="text-sm font-bold text-ink flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rounded-full bg-[#006838]" aria-hidden="true" />
-                  Fresh Organization Ledger Initialized
-                </h2>
-                <p className="text-xs text-mutedInk">
-                  Your Nigerian IFRS Chart of Accounts is active. All financial indicators initialize cleanly at ₦0.00 until your first transaction is posted.
+                <h2 className="text-[15px] font-semibold text-ink">Fresh Organization Ledger Initialized</h2>
+                <p className="text-sm text-mutedInk">
+                  Your Nigerian IFRS Chart of Accounts is active. Figures start at ₦0.00 until your first
+                  transaction is posted.
                 </p>
               </div>
-              <div className="flex items-center gap-2.5 shrink-0">
-                <Link href="/transactions/new">
-                  <Button size="sm" className="bg-[#006838] text-white hover:bg-[#00552D] rounded-full text-xs">
-                    Post First Voucher
-                  </Button>
-                </Link>
-                <Link href="/reconcile">
-                  <Button variant="outline" size="sm" className="rounded-full text-xs">
-                    Import Statement
-                  </Button>
-                </Link>
+              <div className="flex shrink-0 items-center gap-2">
+                <Button asChild size="sm" className="min-h-[44px]">
+                  <Link href="/transactions">Post First Voucher</Link>
+                </Button>
+                <Button asChild size="sm" variant="outline" className="min-h-[44px]">
+                  <Link href="/reconcile">Import Statement</Link>
+                </Button>
               </div>
-            </aside>
+            </section>
           ) : null}
 
-          {/* 4 High-Contrast Top-Level KPI Cards (Razor-Sharp, Zero-Blur Physical Lift) */}
-          <section
-            aria-label="Core financial position cards"
-            className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
-          >
-            {/* 1. Cash on Hand */}
-            <article className="nb-crisp-card-lift group relative overflow-hidden rounded-[24px] border border-borderSubtle bg-surface p-6 shadow-[0_4px_16px_rgba(28,28,30,0.04)] hover:border-[#006838]/50">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold uppercase tracking-[0.06em] text-mutedInk">
-                  Cash on Hand
-                </p>
-                <span className="inline-flex h-9 w-9 items-center justify-center rounded-[12px] bg-[#E6F5ED] dark:bg-emerald-950/40 text-[#006838] dark:text-emerald-400 shadow-sm transition-transform duration-200 group-hover:-translate-y-0.5">
-                  <Wallet className="h-4 w-4" aria-hidden="true" />
-                </span>
-              </div>
-              <p className="mt-4 flex items-baseline whitespace-nowrap font-mono text-xl font-bold tracking-[-0.025em] tabular-nums text-ink sm:text-2xl xl:text-[22px] 2xl:text-[26px]">
-                <span className="inline-flex items-baseline whitespace-nowrap">
-                  <NairaSign className="mr-0.5 shrink-0" />
-                  <span>{bankBalanceNgn}</span>
-                </span>
-              </p>
-              <p className="mt-2 text-xs text-mutedInk">
-                {isZeroState || voucherCount === 0
-                  ? mode === "pro"
-                    ? `1010/1020 Zenith Bank & Domiciliary (${accountCount} GL)`
-                    : "Liquid cash & bank accounts active"
-                  : mode === "pro"
-                  ? `1110 Zenith, GTBank & Moniepoint POS (${accountCount} GL)`
-                  : "Combined liquid balance across bank & POS"}
-              </p>
-            </article>
+          {/* KPI cards */}
+          <CardGrid label="Core financial position cards" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+              label="Cash on Hand"
+              value={naira(bankBalanceNgn)}
+              caption={mode === "pro" ? `Cash & bank GL (${accountCount} accounts)` : "Bank, POS & cash drawer"}
+              href="/reports"
+            />
+            <StatCard
+              label="Net Income"
+              value={naira(netIncomeText)}
+              delta={{ value: deltaText, direction: deltaDirection }}
+              caption={`vs last ${timeframe === "month" ? "month" : timeframe === "quarter" ? "quarter" : "year"}`}
+              href="/reports"
+            />
+            <StatCard
+              label="Total Receivables"
+              value={naira(receivablesNgn)}
+              delta={
+                overdueCount > 0 && !zero
+                  ? { value: `${overdueCount} overdue`, direction: "up", goodWhen: "down" }
+                  : undefined
+              }
+              caption={overdueCount > 0 && !zero ? "past due date" : "Open customer invoices (0 overdue)"}
+              href="/reports"
+            />
+            <StatCard
+              label="Total Payables"
+              value={naira(payablesNgn)}
+              caption="Vendor bills & taxes due within 30 days"
+              href="/reports"
+            />
+          </CardGrid>
 
-            {/* 2. Net Income */}
-            <article className="nb-crisp-card-lift group relative overflow-hidden rounded-[24px] border border-borderSubtle bg-surface p-6 shadow-[0_4px_16px_rgba(28,28,30,0.04)] hover:border-[#006838]/50">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold uppercase tracking-[0.06em] text-mutedInk">
-                  Net Income
-                </p>
-                <Badge variant="emerald" className="gap-1 px-2.5 py-0.5 font-mono text-[11px] shadow-sm transition-transform duration-200 group-hover:-translate-y-0.5">
-                  <TrendingUp className="h-3 w-3" aria-hidden="true" />
-                  {isZeroState || voucherCount === 0 ? "0.0%" : activePeriod.netIncomeDelta}
-                </Badge>
-              </div>
-              <p className="mt-4 flex items-baseline whitespace-nowrap font-mono text-xl font-bold tracking-[-0.025em] tabular-nums text-ink sm:text-2xl xl:text-[22px] 2xl:text-[26px]">
-                <span className="inline-flex items-baseline whitespace-nowrap">
-                  <NairaSign className="mr-0.5 shrink-0" />
-                  <span>
-                    {isZeroState || voucherCount === 0
-                      ? netIncomeNgn ?? "0.00"
-                      : activePeriod.netIncomeNgn}
-                  </span>
-                </span>
-              </p>
-              <p className="mt-2 text-xs text-mutedInk">
-                {isZeroState || voucherCount === 0
-                  ? mode === "pro"
-                    ? "Net Surplus after OpEx · Current fiscal period (₦0.00)"
-                    : "Revenue minus expenses (₦0.00)"
-                  : mode === "pro"
-                  ? `Net Surplus after OpEx · ${activePeriod.label}`
-                  : `Revenue minus expenses · ${activePeriod.label}`}
-              </p>
-            </article>
-
-            {/* 3. Total Receivables */}
-            <article className="nb-crisp-card-lift group relative overflow-hidden rounded-[24px] border border-borderSubtle bg-surface p-6 shadow-[0_4px_16px_rgba(28,28,30,0.04)] hover:border-[#0F4C81]/50">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold uppercase tracking-[0.06em] text-mutedInk">
-                  Total Receivables
-                </p>
-                <span className="inline-flex h-9 w-9 items-center justify-center rounded-[12px] bg-[#EAF3FC] dark:bg-sky-950/40 text-[#0F4C81] dark:text-sky-400 shadow-sm transition-transform duration-200 group-hover:-translate-y-0.5">
-                  <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-                </span>
-              </div>
-              <p className="mt-4 flex items-baseline whitespace-nowrap font-mono text-xl font-bold tracking-[-0.025em] tabular-nums text-ink sm:text-2xl xl:text-[22px] 2xl:text-[26px]">
-                <span className="inline-flex items-baseline whitespace-nowrap">
-                  <NairaSign className="mr-0.5 shrink-0" />
-                  <span>{receivablesNgn}</span>
-                </span>
-              </p>
-              <p className="mt-2 text-xs text-mutedInk">
-                {isZeroState || voucherCount === 0
-                  ? mode === "pro"
-                    ? "1200 Trade AR · 0 overdue invoices"
-                    : "Open customer invoices (0 overdue)"
-                  : mode === "pro"
-                  ? `Trade AR · ${overdueCount} past due invoices`
-                  : `Open customer invoices (${overdueCount} overdue)`}
-              </p>
-            </article>
-
-            {/* 4. Total Payables */}
-            <article className="nb-crisp-card-lift group relative overflow-hidden rounded-[24px] border border-borderSubtle bg-surface p-6 shadow-[0_4px_16px_rgba(28,28,30,0.04)] hover:border-ink/40">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold uppercase tracking-[0.06em] text-mutedInk">
-                  Total Payables
-                </p>
-                <span className="inline-flex h-9 w-9 items-center justify-center rounded-[12px] bg-surfaceAlt text-ink shadow-sm transition-transform duration-200 group-hover:-translate-y-0.5">
-                  <Receipt className="h-4 w-4" aria-hidden="true" />
-                </span>
-              </div>
-              <p className="mt-4 flex items-baseline whitespace-nowrap font-mono text-xl font-bold tracking-[-0.025em] tabular-nums text-ink sm:text-2xl xl:text-[22px] 2xl:text-[26px]">
-                <span className="inline-flex items-baseline whitespace-nowrap">
-                  <NairaSign className="mr-0.5 shrink-0" />
-                  <span>{payablesNgn}</span>
-                </span>
-              </p>
-              <p className="mt-2 text-xs text-mutedInk">
-                {isZeroState || voucherCount === 0
-                  ? mode === "pro"
-                    ? "2010/2100 Trade AP & VAT Payable (₦0.00)"
-                    : "Vendor bills & taxes due within 30 days (₦0.00)"
-                  : mode === "pro"
-                  ? "2100 Trade AP + NRS 7.5% VAT & WHT due <= 30d"
-                  : "Vendor bills & taxes due within 30 days"}
-              </p>
-            </article>
-          </section>
-
-          {/* Center Core Visuals: 2 Clean Charts */}
-          <section
-            aria-label="Financial momentum charts"
-            className="grid gap-6 lg:grid-cols-12"
-          >
-            {/* Chart 1: Cash Flow Trend (6 Months Dual Bar) */}
-            <div className="rounded-[28px] border border-borderSubtle bg-surface p-6 shadow-[0_6px_20px_rgba(28,28,30,0.04)] sm:p-8 lg:col-span-7">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div>
-                  <h2 className="text-lg font-bold tracking-[-0.02em] text-ink">
-                    Cash Flow Trend
-                  </h2>
-                  <p className="mt-0.5 text-xs text-mutedInk">
-                    {isZeroState || voucherCount === 0
-                      ? "Trailing cashflow momentum across inflows and outflows"
-                      : renderWithNairaSign(activePeriod.cashFlowSummary)}
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-4 text-xs font-medium text-ink">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 rounded-full bg-[#006838]" aria-hidden="true" />
-                    Money In
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 rounded-full bg-[#94A3B8] dark:bg-slate-500" aria-hidden="true" />
-                    Money Out
-                  </span>
-                </div>
-              </div>
-
-              {isZeroState || voucherCount === 0 ? (
-                <div className="mt-8 flex flex-col items-center justify-center rounded-[20px] border border-dashed border-borderSubtle bg-surfaceAlt/40 p-8 text-center min-h-[188px]">
-                  <div className="h-10 w-10 rounded-full bg-[#E6F5ED] dark:bg-emerald-950/40 text-[#006838] dark:text-emerald-400 flex items-center justify-center mb-2.5">
-                    <TrendingUp className="h-5 w-5" aria-hidden="true" />
-                  </div>
-                  <p className="text-sm font-semibold text-ink">No Cash Movements Yet</p>
-                  <p className="mt-1 text-xs text-mutedInk max-w-sm">
-                    Your 6-month inflow and outflow momentum will chart here automatically once your first sales receipt or bill payment is posted.
-                  </p>
-                </div>
+          <CardGrid className="grid gap-4 lg:grid-cols-3">
+            {/* Cash flow (the reference's forecast card) */}
+            <DashboardCard
+              titleId="overview-cashflow-title"
+              title="Cash Flow Trend"
+              status={
+                zero ? null : (
+                  <StatusPill tone={thisMonthBar && thisMonthBar.inflowPct >= thisMonthBar.outflowPct ? "positive" : "warning"}>
+                    {thisMonthBar && thisMonthBar.inflowPct >= thisMonthBar.outflowPct ? "Cash positive" : "Watch spending"}
+                  </StatusPill>
+                )
+              }
+              subtitle={zero ? "Money in and out of your bank and cash accounts" : renderWithNairaSign(activePeriod.cashFlowSummary)}
+              className="lg:col-span-2"
+            >
+              {zero ? (
+                <EmptyState
+                  icon={<TrendingUp className="h-5 w-5" aria-hidden="true" />}
+                  title="No Cash Movements Yet"
+                  body="Your 6-month inflow and outflow chart appears once your first sales receipt or bill payment is posted."
+                />
               ) : (
-                <div
-                  role="img"
-                  aria-label="Six month Cash Flow Trend comparing Money In against Money Out"
-                  className="mt-8 grid grid-cols-6 items-end gap-3 border-b border-borderSubtle pb-3 sm:gap-5"
-                >
-                  {activePeriod.cashFlowBars.map((item) => (
-                    <div key={item.label} className="flex flex-col items-center gap-2">
-                      <div className="flex h-44 w-full items-end justify-center gap-1.5 sm:gap-2">
-                        <motion.div
-                          key={`${timeframe}-${item.label}-in`}
-                          initial={prefersReduced ? false : { height: 0 }}
-                          animate={{ height: `${item.inflowPct}%` }}
-                          transition={{ duration: 0.45, ease: "easeOut" }}
-                          title={`${item.label} Money In: ${item.inflowNgn}`}
-                          className="w-4 rounded-t-[6px] bg-[#006838] sm:w-5"
-                        />
-                        <motion.div
-                          key={`${timeframe}-${item.label}-out`}
-                          initial={prefersReduced ? false : { height: 0 }}
-                          animate={{ height: `${item.outflowPct}%` }}
-                          transition={{ duration: 0.45, ease: "easeOut", delay: 0.05 }}
-                          title={`${item.label} Money Out: ${item.outflowNgn}`}
-                          className="w-4 rounded-t-[6px] bg-[#94A3B8] dark:bg-slate-500 sm:w-5"
-                        />
-                      </div>
-                      <span
-                        className={`text-xs ${
-                          item.isCurrent
-                            ? "font-bold text-ink"
-                            : "font-medium text-mutedInk"
-                        }`}
-                      >
-                        {item.label}
-                      </span>
-                    </div>
-                  ))}
+                <div className="space-y-5">
+                  <p className="flex flex-wrap items-baseline gap-3">
+                    <span className="text-[32px] font-semibold leading-none tabular-nums text-ink">
+                      {thisMonthBar ? renderWithNairaSign(thisMonthBar.inflowNgn) : "—"}
+                    </span>
+                    <span className="text-[15px] text-mutedInk">
+                      in this month · {thisMonthBar ? renderWithNairaSign(thisMonthBar.outflowNgn) : "—"} out
+                    </span>
+                  </p>
+                  <BarSeriesChart
+                    points={bars}
+                    primaryName="Money In"
+                    secondaryName="Money Out"
+                    ariaLabel="Six month Cash Flow Trend comparing Money In against Money Out"
+                    animationKey={timeframe}
+                  />
                 </div>
               )}
-            </div>
+            </DashboardCard>
 
-            {/* Chart 2: Top Expense Categories (Minimal Horizontal Bars) */}
-            <div className="rounded-[28px] border border-borderSubtle bg-surface p-6 shadow-[0_6px_20px_rgba(28,28,30,0.04)] sm:p-8 lg:col-span-5">
-              <div>
-                <h2 className="text-lg font-bold tracking-[-0.02em] text-ink">
-                  Top Expense Categories
-                </h2>
-                <p className="mt-0.5 text-xs text-mutedInk">
-                  {isZeroState || voucherCount === 0
-                    ? "Highest OpEx areas for current cycle"
-                    : `Top 4 spending areas for ${activePeriod.label}`}
+            {/* Today (the reference's task list), filled from the books */}
+            <DashboardCard
+              titleId="overview-today-title"
+              title="Today"
+              subtitle={`${unreconciled} to reconcile · ${showOverdue ? OVERDUE_INVOICES.length : 0} overdue`}
+              className="lg:row-span-2"
+            >
+              {reminderNotice ? (
+                <p role="status" aria-live="polite" className="mb-2 rounded-xl bg-positiveSoft px-3 py-2 text-sm text-positiveSoftInk">
+                  {reminderNotice}
                 </p>
-              </div>
+              ) : null}
+              <ul className="divide-y divide-borderSubtle">
+                <TaskRow
+                  title={
+                    unreconciled === 0 ? "Bank feed up to date" : `Reconcile ${unreconciled} bank lines`
+                  }
+                  meta={
+                    <>
+                      <span className="font-semibold">{`${unreconciled} pending`}</span>
+                      {" · "}
+                      {unreconciled === 0
+                        ? "All accounts are balanced and up to date. Import a bank statement to match entries."
+                        : "Bank and POS feed lines are waiting for a category match."}
+                    </>
+                  }
+                  action={
+                    <Button asChild size="sm" variant="outline" className="min-h-[44px]">
+                      <Link href="/reconcile">
+                        {unreconciled === 0 ? "Open Bank Reconciliation" : "Review & Match Feed"}
+                        <ArrowRight aria-hidden="true" />
+                      </Link>
+                    </Button>
+                  }
+                />
+                {!showOverdue ? (
+                  <TaskRow
+                    tone="done"
+                    title="No Overdue Invoices"
+                    meta={zero ? "Create customer invoices to track who owes you." : "No customer invoice is past its due date."}
+                  />
+                ) : (
+                  OVERDUE_INVOICES.map((inv) => {
+                    const reminded = remindedIds.includes(inv.id);
+                    return (
+                      <TaskRow
+                        key={inv.id}
+                        tone="overdue"
+                        title={inv.clientName}
+                        meta={
+                          <>
+                            {inv.invoiceRef} · {inv.daysOverdue} days overdue ·{" "}
+                            <span className="font-semibold tabular-nums">{renderWithNairaSign(inv.amountNgn)}</span>
+                          </>
+                        }
+                        action={
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={reminded ? "soft" : "outline"}
+                            onClick={() => handleSendReminder(inv)}
+                            className="min-h-[44px]"
+                          >
+                            {reminded ? (
+                              <>
+                                <Check aria-hidden="true" />
+                                Reminded
+                              </>
+                            ) : (
+                              "Send Reminder"
+                            )}
+                          </Button>
+                        }
+                      />
+                    );
+                  })
+                )}
+              </ul>
+            </DashboardCard>
 
-              {isZeroState || voucherCount === 0 || noExpenses ? (
-                <div className="mt-7 flex flex-col items-center justify-center rounded-[20px] border border-dashed border-borderSubtle bg-surfaceAlt/40 p-8 text-center min-h-[188px]">
-                  <div className="h-10 w-10 rounded-full bg-surfaceAlt text-ink flex items-center justify-center mb-2.5">
-                    <Receipt className="h-5 w-5" aria-hidden="true" />
-                  </div>
-                  <p className="text-sm font-semibold text-ink">Zero Expenses Logged</p>
-                  <p className="mt-1 text-xs text-mutedInk max-w-xs">
-                    Operating expenses, payroll, and cost of sales will automatically rank by percentage share here.
-                  </p>
-                </div>
+            {/* Top expenses */}
+            <DashboardCard
+              titleId="overview-expenses-title"
+              title="Top Expense Categories"
+              subtitle={zero ? "Your biggest spending areas" : `Top 4 spending areas for ${activePeriod.label}`}
+              className="lg:col-span-2"
+            >
+              {zero || noExpenses ? (
+                <EmptyState
+                  icon={<Receipt className="h-5 w-5" aria-hidden="true" />}
+                  title="Zero Expenses Logged"
+                  body="Operating expenses, payroll and cost of sales will rank here by share of spending."
+                />
               ) : (
-                <div className="mt-7 space-y-5">
-                  {activePeriod.topExpenses.map((cat) => (
-                    <div key={cat.id} className="space-y-2">
-                      <div className="flex items-baseline justify-between gap-2 text-xs">
-                        <span className="font-semibold text-ink">
-                          {mode === "pro" ? cat.proCode : cat.label}
-                        </span>
-                        <span className="font-mono font-semibold tabular-nums text-ink">
+                <ul className="space-y-4">
+                  {activePeriod.topExpenses.map((cat, i) => (
+                    <li key={cat.id} className="space-y-2">
+                      <div className="flex items-baseline justify-between gap-2 text-sm">
+                        <span className="font-medium text-ink">{mode === "pro" ? cat.proCode : cat.label}</span>
+                        <span className="font-semibold tabular-nums text-ink">
                           {renderWithNairaSign(cat.amountNgn)}{" "}
                           <span className="font-normal text-mutedInk">({cat.sharePct}%)</span>
                         </span>
                       </div>
-                      <div className="h-2.5 w-full overflow-hidden rounded-full bg-surfaceAlt">
-                        <motion.div
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-surfaceSubtle">
+                        <div
                           key={`${timeframe}-${cat.id}`}
-                          initial={prefersReduced ? false : { width: 0 }}
-                          animate={{ width: `${Math.min(100, cat.sharePct * 2)}%` }}
-                          transition={{ duration: 0.45, ease: "easeOut" }}
-                          className={`h-full rounded-full ${cat.barClass}`}
+                          style={{
+                            width: `${Math.min(100, cat.sharePct)}%`,
+                            transformOrigin: "left",
+                            animationDelay: `${Math.round(i * BAR_STAGGER * 1000)}ms`,
+                          }}
+                          className={`h-full rounded-full animate-nb-grow-x motion-reduce:animate-none ${i === 0 ? "bg-highlight" : i === 1 ? "bg-accentBlue" : i === 2 ? "bg-accentGreen" : "bg-borderInteractive"}`}
                         />
                       </div>
-                    </div>
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
-            </div>
-          </section>
-
-          {/* Bottom Compact Actionable Alerts */}
-          <section
-            aria-labelledby="actionable-alerts-heading"
-            className="rounded-[28px] border border-borderSubtle bg-surface p-6 shadow-[0_6px_20px_rgba(28,28,30,0.04)] sm:p-8"
-          >
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2
-                  id="actionable-alerts-heading"
-                  className="text-lg font-bold tracking-[-0.02em] text-ink"
-                >
-                  Daily Actionable Alerts
-                </h2>
-                <p className="mt-0.5 text-xs text-mutedInk">
-                  Clear these quick items to keep your dashboard figures 100% accurate.
-                </p>
-              </div>
-              {reminderNotice ? (
-                <p
-                  role="status"
-                  aria-live="polite"
-                  className="rounded-full bg-[#E6F5ED] dark:bg-emerald-950/40 px-3.5 py-1.5 text-xs font-medium text-[#00582E] dark:text-emerald-400"
-                >
-                  {reminderNotice}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="mt-6 grid gap-6 lg:grid-cols-12">
-              {/* Unreconciled Transactions Alert */}
-              <div className="nb-crisp-card-lift flex flex-col justify-between rounded-[20px] border border-borderSubtle bg-surfaceAlt p-5 lg:col-span-5 hover:border-[#006838]/50 hover:bg-surface hover:shadow-[0_10px_24px_rgba(0,104,56,0.06)]">
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-2 text-sm font-bold text-ink">
-                      <FileWarning className="h-4 w-4 text-[#006838] dark:text-emerald-400" aria-hidden="true" />
-                      Unreconciled Transactions
-                    </span>
-                    <Badge variant="outline" className="font-mono text-ink border-borderSubtle">
-                      {`${isZeroState || voucherCount === 0 ? 0 : activePeriod.unreconciledCount} pending`}
-                    </Badge>
-                  </div>
-                  <p className="mt-2 text-xs leading-relaxed text-mutedInk">
-                    {isZeroState || voucherCount === 0 || activePeriod.unreconciledCount === 0
-                      ? "All accounts are balanced and up to date. Connect a live bank feed or import bank statements to match entries."
-                      : `${activePeriod.unreconciledCount} Zenith Bank & Moniepoint POS bank feed lines are waiting for quick category match.`}
-                  </p>
-                </div>
-
-                <div className="mt-5">
-                  <Button variant="emerald" size="sm" asChild className="min-h-[44px] rounded-full px-4">
-                    <Link href="/reconcile">
-                      <span>{isZeroState || voucherCount === 0 || activePeriod.unreconciledCount === 0 ? "Open Bank Reconciliation" : "Review & Match Feed"}</span>
-                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </Link>
-                  </Button>
-                </div>
-              </div>
-
-              {/* 3 Oldest Overdue Invoices */}
-              <div className="nb-crisp-card-lift rounded-[20px] border border-borderSubtle bg-surfaceAlt p-5 lg:col-span-7 hover:border-[#0F4C81]/50 hover:bg-surface hover:shadow-[0_10px_24px_rgba(15,76,129,0.06)]">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="flex items-center gap-2 text-sm font-bold text-ink">
-                    <BellRing className="h-4 w-4 text-[#0F4C81] dark:text-sky-400" aria-hidden="true" />
-                    Overdue Invoices{noOverdue ? "" : ` (${Math.min(3, OVERDUE_INVOICES.length)} Oldest)`}
-                  </h3>
-                  <Link
-                    href="/books/journal"
-                    className="text-xs font-semibold text-[#00582E] dark:text-emerald-400 underline-offset-4 hover:underline"
-                  >
-                    Open Books &rarr;
-                  </Link>
-                </div>
-
-                {isZeroState || voucherCount === 0 || noOverdue ? (
-                  <div className="mt-6 flex flex-col items-center justify-center rounded-[16px] border border-dashed border-borderSubtle bg-surface px-4 py-8 text-center">
-                    <p className="text-xs font-bold text-ink">No Overdue Invoices</p>
-                    <p className="mt-1 max-w-sm text-[11px] leading-relaxed text-mutedInk">
-                      {isZeroState || voucherCount === 0
-                        ? "Your ledger has no outstanding receivables. Create customer invoices or post journal vouchers to track debtor aging."
-                        : "No customer invoice is past its due date."}
-                    </p>
-                    <Link
-                      href="/books/journal"
-                      className="mt-4 inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[#006838] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#00582E]"
-                    >
-                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{isZeroState || voucherCount === 0 ? "Post First Voucher" : "Open Books"}</span>
-                    </Link>
-                  </div>
-                ) : (
-                  <div className="mt-3 divide-y divide-borderSubtle">
-                    {OVERDUE_INVOICES.map((inv) => {
-                      const alreadyReminded = remindedIds.includes(inv.id);
-                      return (
-                        <div
-                          key={inv.id}
-                          className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-2 last:pb-0"
-                        >
-                          <div>
-                            <p className="text-xs font-semibold text-ink">
-                              {inv.clientName}
-                            </p>
-                            <p className="text-[11px] text-mutedInk">
-                              {inv.invoiceRef} &middot; {inv.daysOverdue} days overdue
-                            </p>
-                          </div>
-
-                          <div className="flex items-center gap-3">
-                            <span className="font-mono text-xs font-bold tabular-nums text-ink">
-                              {renderWithNairaSign(inv.amountNgn)}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleSendReminder(inv)}
-                              className={`inline-flex min-h-[44px] items-center gap-1 rounded-full px-3.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006838] ${
-                                alreadyReminded
-                                  ? "bg-[#E6F5ED] dark:bg-emerald-950/40 text-[#00582E] dark:text-emerald-400"
-                                  : "border border-borderSubtle bg-surface text-ink hover:bg-surfaceAlt"
-                              }`}
-                            >
-                              {alreadyReminded ? (
-                                <>
-                                  <Check className="h-3 w-3" aria-hidden="true" />
-                                  <span>Reminded</span>
-                                </>
-                              ) : (
-                                <span>Send Reminder</span>
-                              )}
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-          </section>
-        </main>
-      </div>
+            </DashboardCard>
+          </CardGrid>
+        </div>
+      </main>
     </MotionConfig>
+  );
+}
+
+function EmptyState({
+  icon,
+  title,
+  body,
+}: {
+  readonly icon: React.ReactNode;
+  readonly title: string;
+  readonly body: string;
+}) {
+  return (
+    <div className="flex min-h-[180px] flex-col items-center justify-center rounded-xl border border-dashed border-borderSubtle bg-surfaceAlt/60 p-6 text-center">
+      <span className="mb-2.5 inline-flex h-10 w-10 items-center justify-center rounded-full bg-surfaceSubtle text-ink">
+        {icon}
+      </span>
+      <p className="text-sm font-semibold text-ink">{title}</p>
+      <p className="mt-1 max-w-sm text-sm text-mutedInk">{body}</p>
+    </div>
   );
 }

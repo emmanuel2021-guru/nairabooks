@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { motion, useReducedMotion, useScroll, useSpring, useTransform } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
+import { EASE_OUT } from "@/lib/motion";
 
 /**
  * Progressive scroll-reveal hook.
@@ -37,7 +38,11 @@ export function useScrollChoreography() {
  */
 export function useSafeInView(
   ref: React.RefObject<Element | null>,
-  { amount = 0.16, rootMargin = "0px 0px -8% 0px" }: { readonly amount?: number; readonly rootMargin?: string } = {},
+  {
+    amount = 0.16,
+    rootMargin = "0px 0px -8% 0px",
+    once = true,
+  }: { readonly amount?: number; readonly rootMargin?: string; readonly once?: boolean } = {},
 ) {
   const [inView, setInView] = useState(true);
 
@@ -50,32 +55,30 @@ export function useSafeInView(
     const observer = new IntersectionObserver(
       (entries) => {
         const entry = entries[0];
-        if (entry) {
-          setInView(entry.isIntersecting);
-        }
+        if (!entry) return;
+        setInView(entry.isIntersecting);
+        // Entrances play once: stop watching after the first reveal.
+        if (once && entry.isIntersecting) observer.disconnect();
       },
       { threshold: amount, rootMargin },
     );
 
     observer.observe(el);
     return () => observer.disconnect();
-  }, [ref, amount, rootMargin]);
+  }, [ref, amount, rootMargin, once]);
 
   return inView;
 }
 
 /**
- * Wraps a landing page section and drives:
- * 1) Smooth continuous scale/elevation scrub as the section enters the viewport.
- * 2) Re-triggerable `isInView` entrance state (`once: false`) so moving into
- *    any section (scrolling down, scrolling up, or jumping via header links)
- *    launches an unmistakable iOS card-deck unfold.
+ * Wraps a landing page section: fades and rises 12px into place the first time it
+ * enters the viewport (500ms, shared ease-out). Content is fully visible without JS,
+ * in tests, and with reduced motion.
  */
 export function AnimatedSection({
   id,
   className,
   children,
-  accentLine = true,
 }: {
   readonly id?: string;
   readonly className?: string;
@@ -86,50 +89,12 @@ export function AnimatedSection({
   const { canAnimate } = useScrollChoreography();
   const isInView = useSafeInView(sectionRef, { amount: 0.12 });
 
-  const { scrollYProgress } = useScroll({
-    target: sectionRef,
-    offset: ["start 0.96", "start 0.52"],
-  });
-  const smoothScroll = useSpring(scrollYProgress, {
-    stiffness: 170,
-    damping: 26,
-    restDelta: 0.001,
-  });
-  const scrubY = useTransform(smoothScroll, [0, 1], [36, 0]);
-  const scrubScale = useTransform(smoothScroll, [0, 1], [0.965, 1]);
-
   return (
-    <section
-      ref={sectionRef}
-      id={id}
-      className={className}
-    >
-      {accentLine && (
-        <div aria-hidden="true" className="mx-auto mb-0 max-w-6xl px-4 sm:px-6 lg:px-8">
-          <motion.div
-            initial={false}
-            animate={
-              canAnimate
-                ? { scaleX: isInView ? 1 : 0.08, opacity: isInView ? 1 : 0.2 }
-                : { scaleX: 1, opacity: 1 }
-            }
-            transition={{ type: "spring", stiffness: 200, damping: 26 }}
-            style={{ transformOrigin: "0% 50%" }}
-            className="h-[2px] w-full rounded-full bg-gradient-to-r from-[#006838]/75 via-[#006838]/25 to-transparent"
-          />
-        </div>
-      )}
-
+    <section ref={sectionRef} id={id} className={className}>
       <motion.div
-        style={canAnimate ? { y: scrubY, scale: scrubScale } : undefined}
-        animate={
-          canAnimate
-            ? {
-                opacity: isInView ? 1 : 0.28,
-              }
-            : { opacity: 1 }
-        }
-        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+        initial={false}
+        animate={canAnimate && !isInView ? { opacity: 0, y: 12 } : { opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, ease: EASE_OUT }}
       >
         {children}
       </motion.div>
@@ -138,14 +103,13 @@ export function AnimatedSection({
 }
 
 /**
- * Reusable directional / spring reveal block triggered whenever the viewport
- * crosses this element (re-triggers cleanly on scroll enter/exit).
+ * Reveal block: fades and rises into place once, the first time it scrolls into view.
  */
 export function RevealBlock({
   children,
   className,
   delay = 0,
-  yOffset = 32,
+  yOffset = 12,
   xOffset = 0,
 }: {
   readonly children: React.ReactNode;
@@ -157,35 +121,34 @@ export function RevealBlock({
   const ref = useRef<HTMLDivElement | null>(null);
   const { canAnimate } = useScrollChoreography();
   const isInView = useSafeInView(ref, { amount: 0.14 });
-
-  const hiddenState = {
-    opacity: 0.08,
-    y: yOffset,
-    x: xOffset,
-    scale: 0.96,
-  };
-
-  const visibleState = {
-    opacity: 1,
-    y: 0,
-    x: 0,
-    scale: 1,
-  };
+  const shown = !canAnimate || isInView;
 
   return (
     <motion.div
       ref={ref}
       initial={false}
-      animate={canAnimate ? (isInView ? visibleState : hiddenState) : visibleState}
-      transition={{
-        type: "spring",
-        stiffness: 240,
-        damping: 24,
-        delay: canAnimate && isInView ? delay : 0,
-      }}
+      animate={
+        shown
+          ? { opacity: 1, y: 0, x: 0 }
+          : { opacity: 0, y: Math.min(Math.abs(yOffset), 16) * Math.sign(yOffset || 1), x: xOffset ? Math.sign(xOffset) * 12 : 0 }
+      }
+      transition={{ duration: 0.5, ease: EASE_OUT, delay: shown && canAnimate ? delay : 0 }}
       className={className}
     >
       {children}
     </motion.div>
   );
+}
+
+/**
+ * "hidden" | "visible" state for framer-motion variants: visible on the server, in tests,
+ * with reduced motion, and once the element has scrolled into view (plays once).
+ */
+export function useRevealState(
+  ref: React.RefObject<Element | null>,
+  amount = 0.2,
+): "hidden" | "visible" {
+  const { canAnimate } = useScrollChoreography();
+  const inView = useSafeInView(ref, { amount });
+  return !canAnimate || inView ? "visible" : "hidden";
 }

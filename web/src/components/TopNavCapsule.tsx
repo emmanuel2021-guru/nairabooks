@@ -1,20 +1,39 @@
 "use client";
 
-import React, { useState } from "react";
+/**
+ * Workspace shell (CRM-dashboard layout): a left sidebar with the workspace badge, primary
+ * navigation, "Books" shortcuts and recent records, plus a slim top bar with the page title.
+ * Below `lg` the same sidebar slides in as a drawer from the menu button, and the bottom tab
+ * bar stays available. Kept under the `TopNavCapsule` name so every page picks it up.
+ */
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   ArrowLeftRight,
   BarChart3,
+  BookOpenText,
+  Layers,
   LayoutGrid,
   LogOut,
+  Menu,
+  Percent,
   Scale,
   Settings,
   ShieldCheck,
+  Users,
+  X,
 } from "lucide-react";
 import { useWorkspaceMode } from "@/state/workspace-mode";
+import { growPill } from "@/components/ui/button";
 import { ThemeToggle } from "./theme/ThemeToggle";
 import { FileSettingsModal } from "./settings/FileSettingsModal";
 import { MobileQuickActionFab } from "./mobile/MobileQuickActionFab";
+import {
+  loadTransactions,
+  TRANSACTIONS_STORE_EVENT,
+} from "@/components/transactions/transactions-store";
+import { DRAWER_SLIDE, INDICATOR_SLIDE } from "@/lib/motion";
 
 export type NavTabId =
   | "overview"
@@ -23,13 +42,19 @@ export type NavTabId =
   | "reports"
   | "admin"
   | "books"
-  | "people";
+  | "people"
+  | "tax"
+  | "packs"
+  | "settings"
+  | "security";
+
+type IconType = React.ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
 
 interface NavItem {
   readonly id: NavTabId;
   readonly label: string;
   readonly href: string;
-  readonly icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
+  readonly icon: IconType;
 }
 
 const NAV_ITEMS: readonly NavItem[] = [
@@ -40,9 +65,110 @@ const NAV_ITEMS: readonly NavItem[] = [
   { id: "admin", label: "Admin", href: "/admin", icon: ShieldCheck },
 ];
 
+/** Colour-coded shortcuts (the reference's "Pipelines" group), pointing at NairaBooks books. */
+const BOOK_LINKS: readonly { id: NavTabId; label: string; href: string; icon: IconType; tone: string }[] = [
+  { id: "books", label: "General journal", href: "/books/journal", icon: BookOpenText, tone: "text-highlight" },
+  { id: "tax", label: "Tax engine", href: "/tax", icon: Percent, tone: "text-accentBlue" },
+  { id: "people", label: "Operations", href: "/operations", icon: Users, tone: "text-accentGreen" },
+  { id: "packs", label: "Industry packs", href: "/packs", icon: Layers, tone: "text-accentYellow" },
+];
+
+const PAGE_TITLES: Readonly<Record<NavTabId, { label: string; icon: IconType }>> = {
+  overview: { label: "Overview", icon: LayoutGrid },
+  transactions: { label: "Transactions", icon: ArrowLeftRight },
+  reconcile: { label: "Reconcile", icon: Scale },
+  reports: { label: "Reports", icon: BarChart3 },
+  admin: { label: "Admin", icon: ShieldCheck },
+  books: { label: "General journal", icon: BookOpenText },
+  people: { label: "Operations", icon: Users },
+  tax: { label: "Tax engine", icon: Percent },
+  packs: { label: "Industry packs", icon: Layers },
+  settings: { label: "Settings", icon: Settings },
+  security: { label: "Security & audit", icon: ShieldCheck },
+};
+
+const LG_QUERY = "(min-width: 1024px)";
+
+interface RecentItem {
+  readonly id: string;
+  readonly label: string;
+  readonly href: string;
+}
+
+function useRecentRecords(): readonly RecentItem[] {
+  const [items, setItems] = useState<readonly RecentItem[]>([]);
+  useEffect(() => {
+    const sync = () => {
+      const recent = [...loadTransactions()]
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, 3)
+        .map((tx) => ({
+          id: tx.id,
+          label: `${tx.reference} · ${tx.counterparty}`,
+          href: `/transactions/${tx.typeId}/${encodeURIComponent(tx.id)}`,
+        }));
+      setItems(recent);
+    };
+    sync();
+    window.addEventListener(TRANSACTIONS_STORE_EVENT, sync);
+    return () => window.removeEventListener(TRANSACTIONS_STORE_EVENT, sync);
+  }, []);
+  return items;
+}
+
+function useWorkspaceLabel(): { name: string; detail: string } {
+  const [label, setLabel] = useState({ name: "NairaBooks", detail: "Workspace" });
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/auth/session", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: { workspace?: { legalName?: string; rcNumber?: string } } | null) => {
+        if (!cancelled && body?.workspace?.legalName) {
+          setLabel({ name: body.workspace.legalName, detail: body.workspace.rcNumber ?? "Workspace" });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return label;
+}
+
+const focusRing =
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
+
 export function TopNavCapsule({ activeTab }: { readonly activeTab: NavTabId }) {
   const { mode, setMode } = useWorkspaceMode();
+  const prefersReduced = useReducedMotion();
   const [isFileSettingsOpen, setIsFileSettingsOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(true);
+  const recents = useRecentRecords();
+  const workspace = useWorkspaceLabel();
+  const page = PAGE_TITLES[activeTab];
+  const PageIcon = page.icon;
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia(LG_QUERY);
+    const update = () => {
+      setIsDesktop(mq.matches);
+      if (mq.matches) setDrawerOpen(false);
+    };
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDrawerOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [drawerOpen]);
 
   async function handleSignOut() {
     try {
@@ -59,124 +185,226 @@ export function TopNavCapsule({ activeTab }: { readonly activeTab: NavTabId }) {
     }
   }
 
+  // Off-canvas on small screens: hidden from keyboard & screen readers until opened.
+  const sidebarHidden = !isDesktop && !drawerOpen;
+
   return (
     <>
-      {/* Top Header Capsule (Sticky on all viewports, clean and uncrowded) */}
-      <header className="sticky top-0 z-40 px-3 pt-2 sm:px-4 sm:pt-4 pb-2 bg-canvas/95 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2.5 rounded-2xl md:rounded-full border border-borderSubtle bg-surface px-3 py-2 md:px-4 md:py-2 shadow-sm">
-          {/* Brand Logo & Workspace Title */}
-          <div className="flex items-center gap-2">
-            <Link
-              href="/"
-              className="flex min-h-[44px] items-center gap-2 rounded-full px-1 text-sm sm:text-base font-bold tracking-tight text-ink whitespace-nowrap focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+      <div
+        id="nb-workspace-sidebar"
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-borderSubtle bg-sidebar transition-transform duration-300 ease-nb-out motion-reduce:transition-none lg:translate-x-0 ${
+          drawerOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+        aria-hidden={sidebarHidden || undefined}
+        inert={sidebarHidden || undefined}
+      >
+        {/* Workspace badge */}
+        <div className="flex h-16 shrink-0 items-center justify-between gap-2 px-4">
+          <Link href="/" className={`flex min-h-[44px] min-w-0 items-center gap-2.5 rounded-xl ${focusRing}`}>
+            <span
+              aria-hidden="true"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand text-sm font-bold text-white"
             >
-              <span
-                aria-hidden="true"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-primary text-sm font-bold text-white shadow-sm font-sans"
-              >
-                ₦
-              </span>
-              <span>NairaBooks</span>
-            </Link>
-          </div>
-
-          {/* Desktop Primary Workspace Navigation (Centered Floating Capsule) */}
-          <nav
-            aria-label="Primary workspace navigation"
-            className="hidden md:flex md:items-center md:gap-1"
+              ₦
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-[15px] font-semibold text-ink">{workspace.name}</span>
+              <span className="block truncate text-[11px] font-medium text-mutedInk">{workspace.detail}</span>
+            </span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(false)}
+            aria-label="Close navigation"
+            className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-ink lg:hidden ${growPill} ${focusRing}`}
           >
-            {NAV_ITEMS.map((item) => {
-              const isActive = item.id === activeTab;
-              return (
-                <Link
-                  key={item.id}
-                  href={item.href}
-                  aria-current={isActive ? "page" : undefined}
-                  className={
-                    isActive
-                      ? "inline-flex items-center justify-center min-h-[44px] px-4 py-2 text-white bg-primary font-semibold rounded-full transition shadow-sm shrink-0 whitespace-nowrap focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary text-sm tracking-tight"
-                      : "inline-flex items-center justify-center min-h-[44px] px-4 py-2 text-ink hover:bg-surfaceAlt rounded-full font-medium transition shrink-0 whitespace-nowrap focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary text-sm tracking-tight"
-                  }
-                >
-                  <span>{item.label}</span>
-                </Link>
-              );
-            })}
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="flex-1 space-y-6 overflow-y-auto px-3 pb-4 pt-2">
+          {/* Primary navigation */}
+          <nav aria-label="Primary workspace navigation">
+            <ul className="space-y-0.5">
+              {NAV_ITEMS.map((item) => {
+                const isActive = item.id === activeTab;
+                const Icon = item.icon;
+                return (
+                  <li key={item.id} className="relative">
+                    {isActive && (
+                      <motion.span
+                        layoutId="nb-sidebar-active"
+                        transition={prefersReduced ? { duration: 0 } : INDICATOR_SLIDE}
+                        className="absolute inset-0 rounded-xl bg-surfaceSubtle"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <Link
+                      href={item.href}
+                      aria-current={isActive ? "page" : undefined}
+                      onClick={() => setDrawerOpen(false)}
+                      className={`relative flex min-h-[44px] items-center gap-3 whitespace-nowrap rounded-xl px-3 text-[15px] transition-colors duration-nb-fast ease-nb-standard ${focusRing} ${
+                        isActive ? "font-semibold text-ink" : `font-medium text-mutedInk hover:text-ink ${growPill}`
+                      }`}
+                    >
+                      <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+                      <span>{item.label}</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
           </nav>
 
-          {/* Controls: Mode Toggle + Dark Mode Toggle + Settings + Sign Out */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            {/* Simple / Pro Mode Switch */}
-            <div
-              role="group"
-              aria-label="Interface complexity mode"
-              className="inline-flex items-center rounded-full border border-borderSubtle bg-surfaceAlt p-0.5 sm:p-1"
-            >
+          {/* Books shortcuts */}
+          <section aria-labelledby="nb-sidebar-books">
+            <h2 id="nb-sidebar-books" className="px-3 pb-1.5 text-xs font-semibold text-mutedInk">
+              Books
+            </h2>
+            <ul className="space-y-0.5">
+              {BOOK_LINKS.map((link) => {
+                const Icon = link.icon;
+                const isActive = link.id === activeTab;
+                return (
+                  <li key={link.href}>
+                    <Link
+                      href={link.href}
+                      aria-current={isActive ? "page" : undefined}
+                      onClick={() => setDrawerOpen(false)}
+                      className={`flex min-h-[44px] items-center gap-3 rounded-xl px-3 text-[15px] transition-colors duration-nb-fast ease-nb-standard ${focusRing} ${
+                        isActive ? "bg-surfaceSubtle font-semibold text-ink" : `font-medium text-mutedInk hover:text-ink ${growPill}`
+                      }`}
+                    >
+                      <Icon className={`h-5 w-5 shrink-0 ${link.tone}`} aria-hidden="true" />
+                      <span className="truncate">{link.label}</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+
+          {/* Recent records */}
+          <section aria-labelledby="nb-sidebar-recents">
+            <h2 id="nb-sidebar-recents" className="px-3 pb-1.5 text-xs font-semibold text-mutedInk">
+              Recents
+            </h2>
+            {recents.length === 0 ? (
+              <p className="px-3 text-sm text-mutedInk">Your latest records will show here.</p>
+            ) : (
+              <ul className="space-y-0.5">
+                {recents.map((item) => (
+                  <li key={item.id}>
+                    <Link
+                      href={item.href}
+                      onClick={() => setDrawerOpen(false)}
+                      className={`flex min-h-[44px] items-center rounded-xl px-3 text-sm font-medium text-mutedInk transition-colors duration-nb-fast ease-nb-standard hover:text-ink ${growPill} ${focusRing}`}
+                    >
+                      <span className="truncate">{item.label}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+
+        {/* Preferences & account */}
+        <div className="shrink-0 space-y-3 border-t border-borderSubtle p-3">
+          <div
+            role="group"
+            aria-label="Interface complexity mode"
+            className="grid grid-cols-2 rounded-full bg-surfaceSubtle p-1"
+          >
+            {(["simple", "pro"] as const).map((m) => (
               <button
+                key={m}
                 type="button"
-                aria-pressed={mode === "simple"}
-                onClick={() => setMode("simple")}
-                className={
-                  mode === "simple"
-                    ? "min-h-[36px] sm:min-h-[44px] rounded-full bg-surface px-2.5 sm:px-3.5 py-1 text-[11px] sm:text-xs font-semibold text-ink shadow-sm whitespace-nowrap focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                    : "min-h-[36px] sm:min-h-[44px] rounded-full px-2.5 sm:px-3.5 py-1 text-[11px] sm:text-xs font-medium text-mutedInk hover:text-ink whitespace-nowrap focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                }
+                aria-pressed={mode === m}
+                onClick={() => setMode(m)}
+                className={`min-h-[44px] rounded-full px-3 text-sm capitalize transition-colors duration-nb-fast ease-nb-standard ${focusRing} ${
+ mode === m
+ ? "bg-surface font-medium text-ink shadow-[0_1px_3px_rgba(0,0,0,0.08)]"
+ : "font-medium text-mutedInk hover:text-ink"
+ }`}
               >
-                Simple
+                {m === "simple" ? "Simple" : "Pro"}
               </button>
+            ))}
+          </div>
+          <div className="flex items-center justify-between">
+            <ThemeToggle />
+            <div className="flex items-center gap-1">
+              <Link
+                href="/security"
+                title="Settings & File Operations"
+                aria-label="Settings"
+                aria-haspopup="dialog"
+                aria-expanded={isFileSettingsOpen}
+                onClick={(e) => {
+                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey) {
+                    e.preventDefault();
+                    setIsFileSettingsOpen(true);
+                  }
+                }}
+                className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-ink ${growPill} ${focusRing}`}
+              >
+                <Settings className="h-4 w-4" aria-hidden="true" />
+              </Link>
               <button
                 type="button"
-                aria-pressed={mode === "pro"}
-                onClick={() => setMode("pro")}
-                className={
-                  mode === "pro"
-                    ? "min-h-[36px] sm:min-h-[44px] rounded-full bg-surface px-2.5 sm:px-3.5 py-1 text-[11px] sm:text-xs font-semibold text-ink shadow-sm whitespace-nowrap focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                    : "min-h-[36px] sm:min-h-[44px] rounded-full px-2.5 sm:px-3.5 py-1 text-[11px] sm:text-xs font-medium text-mutedInk hover:text-ink whitespace-nowrap focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                }
+                onClick={handleSignOut}
+                title="Sign Out"
+                aria-label="Sign Out"
+                className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-ink hover:text-destructiveSoftInk ${growPill} ${focusRing}`}
               >
-                Pro
+                <LogOut className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
-
-            {/* Light / Dark Mode Toggle */}
-            <ThemeToggle />
-
-            {/* Settings Gear */}
-            <Link
-              href="/security"
-              title="Settings & File Operations"
-              aria-label="Settings"
-              aria-haspopup="dialog"
-              aria-expanded={isFileSettingsOpen}
-              onClick={(e) => {
-                if (!e.metaKey && !e.ctrlKey && !e.shiftKey) {
-                  e.preventDefault();
-                  setIsFileSettingsOpen(true);
-                }
-              }}
-              className="inline-flex min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] items-center justify-center rounded-full border border-borderSubtle bg-surface text-ink transition hover:bg-surfaceAlt focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            >
-              <Settings className="h-4 w-4" aria-hidden="true" />
-            </Link>
-
-            {/* Sign Out */}
-            <button
-              type="button"
-              onClick={handleSignOut}
-              title="Sign Out"
-              aria-label="Sign Out"
-              className="inline-flex min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] items-center justify-center rounded-full border border-borderSubtle bg-surface text-ink transition hover:bg-surfaceAlt hover:text-[#B91C1C] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            >
-              <LogOut className="h-4 w-4" aria-hidden="true" />
-            </button>
           </div>
+        </div>
+      </div>
+
+      {/* Drawer scrim (small screens) */}
+      <AnimatePresence>
+        {drawerOpen && (
+          <motion.div
+            key="scrim"
+            aria-hidden="true"
+            onClick={() => setDrawerOpen(false)}
+            initial={prefersReduced ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={prefersReduced ? undefined : { opacity: 0 }}
+            transition={DRAWER_SLIDE}
+            className="fixed inset-0 z-40 bg-night/40 lg:hidden"
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Top bar: page title */}
+      <header className="sticky top-0 z-30 border-b border-borderSubtle bg-canvas/90 backdrop-blur-md">
+        <div className="flex h-16 items-center gap-2 px-3 sm:px-6 lg:px-8">
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            aria-label="Open navigation"
+            aria-controls="nb-workspace-sidebar"
+            aria-expanded={drawerOpen}
+            className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-ink lg:hidden ${growPill} ${focusRing}`}
+          >
+            <Menu className="h-5 w-5" aria-hidden="true" />
+          </button>
+          <p className="flex items-center gap-2.5 text-[15px] font-medium text-ink">
+            <PageIcon className="h-5 w-5 text-mutedInk" aria-hidden="true" />
+            {page.label}
+          </p>
         </div>
       </header>
 
-      {/* Flutter-style Bottom Navigation Bar (Mobile only, rendered outside header so no backdrop-blur containment traps it) */}
+      {/* Bottom tab bar (below lg) */}
       <nav
         aria-label="Mobile workspace navigation"
-        className="nb-mobile-bottom-nav flex md:hidden items-center justify-around h-16 bg-surface/95 dark:bg-[#1C1C1E]/95 backdrop-blur-lg border-t border-borderSubtle px-2 shadow-[0_-4px_24px_rgba(0,0,0,0.08)] pb-safe"
+        className="nb-mobile-bottom-nav flex lg:hidden items-center justify-around h-16 bg-canvas/95 backdrop-blur-lg border-t border-borderSubtle px-2 pb-safe"
       >
         {NAV_ITEMS.map((item) => {
           const isActive = item.id === activeTab;
@@ -187,35 +415,26 @@ export function TopNavCapsule({ activeTab }: { readonly activeTab: NavTabId }) {
               href={item.href}
               aria-label={`Mobile ${item.label}`}
               aria-current={isActive ? "page" : undefined}
-              className={
-                isActive
-                  ? "flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 text-primary dark:text-emerald-400 font-bold transition shrink-0 whitespace-nowrap active:scale-95"
-                  : "flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 text-mutedInk hover:text-ink transition shrink-0 whitespace-nowrap active:scale-95"
-              }
+              className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 shrink-0 whitespace-nowrap transition-colors duration-nb-fast ease-nb-standard ${focusRing} ${
+                isActive ? "text-ink font-semibold" : "text-mutedInk hover:text-ink"
+              }`}
             >
               <div
-                className={`flex items-center justify-center h-7 w-12 rounded-full transition ${
-                  isActive ? "bg-emerald-100 dark:bg-emerald-950/70" : ""
+                className={`flex items-center justify-center h-7 w-12 rounded-full ${
+                  isActive ? "bg-surfaceSubtle" : ""
                 }`}
               >
                 <Icon className="h-5 w-5" aria-hidden="true" />
               </div>
-              <span className="text-[10px] font-semibold tracking-tight mt-0.5">
-                {item.label}
-              </span>
+              <span className="text-[10px] font-semibold mt-0.5">{item.label}</span>
             </Link>
           );
         })}
       </nav>
 
-      {/* Flutter-style Floating Action Button (Mobile only) */}
       <MobileQuickActionFab />
 
-      {/* Basic Settings & File Modal Dialog */}
-      <FileSettingsModal
-        isOpen={isFileSettingsOpen}
-        onClose={() => setIsFileSettingsOpen(false)}
-      />
+      <FileSettingsModal isOpen={isFileSettingsOpen} onClose={() => setIsFileSettingsOpen(false)} />
     </>
   );
 }

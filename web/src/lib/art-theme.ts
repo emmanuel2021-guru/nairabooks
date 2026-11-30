@@ -1,5 +1,5 @@
 export type NigerianArtMotif = "adire" | "benin" | "asooke";
-export type NigerianArtIntensity = "subtle" | "vibrant" | "minimal";
+export type NigerianArtIntensity = "off" | "subtle" | "vibrant" | "minimal";
 
 export const ART_THEME_STORAGE_KEY_MOTIF = "nairabooks_art_motif";
 export const ART_THEME_STORAGE_KEY_INTENSITY = "nairabooks_art_intensity";
@@ -51,8 +51,14 @@ export const ART_INTENSITIES: readonly {
   readonly opacityValue: number;
 }[] = [
   {
+    id: "off",
+    label: "Clean Canvas (Default)",
+    description: "Plain white workspace with no pattern; the calmest view for daily bookkeeping.",
+    opacityValue: 0,
+  },
+  {
     id: "subtle",
-    label: "Subtle (Recommended)",
+    label: "Subtle",
     description: "Refined cultural textile watermark; clearly visible with zero eye strain, optimal for daily bookkeeping.",
     opacityValue: 0.18,
   },
@@ -72,7 +78,7 @@ export const ART_INTENSITIES: readonly {
 
 export function getInitialArtTheme(): NigerianArtThemeConfig {
   if (typeof window === "undefined") {
-    return { motif: "adire", intensity: "subtle" };
+    return { motif: "adire", intensity: "off" };
   }
   try {
     const savedMotif = localStorage.getItem(ART_THEME_STORAGE_KEY_MOTIF) as NigerianArtMotif | null;
@@ -82,12 +88,15 @@ export function getInitialArtTheme(): NigerianArtThemeConfig {
         ? savedMotif
         : "adire";
     const intensity: NigerianArtIntensity =
-      savedIntensity === "subtle" || savedIntensity === "vibrant" || savedIntensity === "minimal"
+      savedIntensity === "off" ||
+      savedIntensity === "subtle" ||
+      savedIntensity === "vibrant" ||
+      savedIntensity === "minimal"
         ? savedIntensity
-        : "subtle";
+        : "off";
     return { motif, intensity };
   } catch {
-    return { motif: "adire", intensity: "subtle" };
+    return { motif: "adire", intensity: "off" };
   }
 }
 

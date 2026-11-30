@@ -854,3 +854,38 @@ export function suggestLineAccountCode(
   const role = LINE_ROLE_BY_TYPE[typeId];
   return role ? new AccountResolver(chart).find(role) : null;
 }
+
+// ---------------------------------------------------------------------------------------
+// Cash movement (what actually went in or out of bank / cash)
+// ---------------------------------------------------------------------------------------
+
+const CASH_IN_TYPES: ReadonlySet<string> = new Set(["receive-money"]);
+const CASH_OUT_TYPES: ReadonlySet<string> = new Set([
+  "payments",
+  "select-for-payment",
+  "write-checks",
+  "payroll-entry",
+  "select-for-payroll",
+]);
+
+/**
+ * Cash a posted record moved: receipts are money in; supplier payments, cheques and pay
+ * runs are money out. Invoices and bills are not cash until they are paid, so counting
+ * them as well would double-count every settled sale or purchase.
+ */
+export function cashMovement(
+  tx: Pick<PostingTransactionInput, "typeId" | "status" | "details"> & { readonly amountNgn?: number },
+): { readonly inNgn: number; readonly outNgn: number } {
+  if (!isPostingTransaction(tx)) return { inNgn: 0, outNgn: 0 };
+  const amount = toAmount(tx.amountNgn ?? 0);
+  if (tx.typeId === "payroll-entry") {
+    return { inNgn: 0, outNgn: Math.max(0, computePayslip(tx.details).netPay) };
+  }
+  if (tx.typeId === "account-register") {
+    const isDeposit = !/withdraw|decrease/i.test(tx.details?.entryDirection ?? "Deposit");
+    return isDeposit ? { inNgn: amount, outNgn: 0 } : { inNgn: 0, outNgn: amount };
+  }
+  if (CASH_IN_TYPES.has(tx.typeId)) return { inNgn: amount, outNgn: 0 };
+  if (CASH_OUT_TYPES.has(tx.typeId)) return { inNgn: 0, outNgn: amount };
+  return { inNgn: 0, outNgn: 0 };
+}

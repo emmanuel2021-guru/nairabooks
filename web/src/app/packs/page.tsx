@@ -18,7 +18,7 @@ export default async function IndustryPackComposerPage() {
 
   return (
     <>
-      <TopNavCapsule activeTab="overview" />
+      <TopNavCapsule activeTab="packs" />
       <main id="main-content">
         <PackComposerWorkspace initialData={result.body} />
       </main>

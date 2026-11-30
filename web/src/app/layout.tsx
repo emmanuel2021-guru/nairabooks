@@ -43,7 +43,7 @@ export default function RootLayout({ children }: { readonly children: ReactNode 
       <head>
         <script src="/theme-init.js" />
       </head>
-      <body className="min-h-screen bg-background font-sans text-foreground antialiased relative pb-20 md:pb-6">
+      <body className="min-h-screen bg-background font-sans text-foreground antialiased relative pb-20 lg:pb-6">
         <NigerianArtBackground />
         <a href="#main-content" className="nb-skip-link">
           Skip to main content

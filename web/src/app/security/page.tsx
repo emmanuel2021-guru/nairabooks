@@ -44,7 +44,7 @@ export default async function SecurityPage() {
 
   return (
     <div className="min-h-screen bg-canvas">
-      <TopNavCapsule activeTab="overview" />
+      <TopNavCapsule activeTab="security" />
       <SecurityAuditWorkspace initialData={initialData} demoPassword={demoPassword} />
     </div>
   );

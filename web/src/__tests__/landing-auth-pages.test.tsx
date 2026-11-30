@@ -212,7 +212,7 @@ describe("Google Stitch Product Landing, Login & Create Account Flows", () => {
     expect(screen.getByRole("heading", { name: /Top Expense Categories/i })).toBeTruthy();
 
     // Global Date Filter updates metrics consistently across dashboard
-    fireEvent.click(screen.getByRole("button", { name: /Year to Date/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /Year to Date/i }));
     expect(screen.getByText(/58,410,000\.00/i)).toBeTruthy();
     expect(screen.getByText(/\+18\.4%/i)).toBeTruthy();
     expect(screen.getByText(/21 pending/i)).toBeTruthy();
@@ -373,12 +373,12 @@ describe("Google Stitch Product Landing, Login & Create Account Flows", () => {
     expect(container.querySelectorAll("aside")).toHaveLength(0);
     expect(container.querySelectorAll("h1")).toHaveLength(1);
     expect(container.innerHTML).not.toContain("fixed bottom-0");
+    // Hero: one plain-language headline; its animated icons are decorative only
     expect(
-      screen.getByRole("img", { name: /Confident Nigerian business owner holding a green NairaBooks card/i }),
+      screen.getByRole("heading", { level: 1, name: /books\s*&\s*taxes, handled the Nigerian way/i }),
     ).toBeTruthy();
-    expect(
-      screen.getByRole("img", { name: /Animated emerald cashflow trend/i }),
-    ).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /Every naira lands in the right place/i })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /Get started for free/i })).toBeTruthy();
     expect(screen.getAllByRole("link", { name: /Get Started Free/i }).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByRole("link", { name: /Sign In/i }).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByRole("link", { name: /Try Live Demo/i }).length).toBeGreaterThanOrEqual(1);

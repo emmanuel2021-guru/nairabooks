@@ -4,23 +4,23 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const badgeVariants = cva(
-  "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold tracking-[-0.01em] transition-colors focus:outline-none focus:ring-2 focus:ring-ring",
+  "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors duration-nb-fast ease-nb-standard focus:outline-none focus:ring-2 focus:ring-ring",
   {
     variants: {
       variant: {
         default:
-          "border-transparent bg-[#1C1C1E] text-white",
+          "border-transparent bg-surfaceSubtle text-ink",
         secondary:
-          "border-transparent bg-[#E5E5EA] text-[#1C1C1E]",
+          "border-transparent bg-surfaceSubtle text-mutedInk",
         emerald:
-          "border-[#BDE5CF] bg-[#E6F5ED] text-[#00582E]",
+          "border-transparent bg-positiveSoft text-positiveSoftInk",
         amber:
-          "border-[#F5DDA3] bg-[#FEF9E6] text-[#784507]",
+          "border-transparent bg-warningSoft text-warningSoftInk",
         iosBlue:
-          "border-[#BFDBFE] bg-[#EAF3FC] text-[#0F4C81]",
+          "border-transparent bg-secondarySoft text-secondarySoftInk",
         destructive:
-          "border-transparent bg-destructive text-destructive-foreground",
-        outline: "border-[#D1D1D6] bg-white text-[#1C1C1E]",
+          "border-transparent bg-destructiveSoft text-destructiveSoftInk",
+        outline: "border-transparent bg-surfaceSubtle text-mutedInk",
       },
     },
     defaultVariants: {

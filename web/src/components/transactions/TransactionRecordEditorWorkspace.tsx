@@ -14,6 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { DepthOrbs } from "@/components/ui/DepthOrbs";
 import { Switch } from "@/components/ui/switch";
 import {
   formatNaira,
@@ -191,7 +192,31 @@ function createInitialFormState(
   };
 }
 
-export function TransactionRecordEditorWorkspace({
+type TransactionRecordEditorProps = {
+  readonly mode: "create" | "edit";
+  readonly typeId: TransactionTypeId;
+  readonly recordId?: string;
+  readonly onNavigateBack?: (href: string) => void;
+};
+
+/**
+ * Transactions, counterparties and numbering live in browser storage, so the server cannot render
+ * the same form the client would. Render after mount to avoid a hydration mismatch.
+ */
+export function TransactionRecordEditorWorkspace(props: TransactionRecordEditorProps) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  if (!mounted) {
+    return (
+      <div className="flex min-h-[50vh] items-center justify-center">
+        <DepthOrbs variant="trio" size="md" label="Opening transaction sheet" />
+      </div>
+    );
+  }
+  return <TransactionRecordEditorForm {...props} />;
+}
+
+function TransactionRecordEditorForm({
   mode,
   typeId,
   recordId,
@@ -408,7 +433,7 @@ export function TransactionRecordEditorWorkspace({
 
     return (
       <div key={field.key}>
-        <label htmlFor={fieldId} className="block text-xs font-semibold text-[#1C1C1E]">
+        <label htmlFor={fieldId} className="block text-xs font-semibold text-ink">
           {field.label}
         </label>
         {field.type === "select" ? (
@@ -416,7 +441,7 @@ export function TransactionRecordEditorWorkspace({
             id={fieldId}
             value={value}
             onChange={(e) => updateDetail(field.key, e.target.value)}
-            className="mt-1.5 min-h-[44px] w-full rounded-[12px] border border-[#D1D1D6] bg-white px-3 text-sm font-medium text-[#1C1C1E]"
+            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 text-sm font-medium text-ink"
           >
             {(field.options ?? []).map((opt) => (
               <option key={opt} value={opt}>
@@ -431,7 +456,7 @@ export function TransactionRecordEditorWorkspace({
             value={value}
             onChange={(e) => updateDetail(field.key, e.target.value)}
             placeholder={field.placeholder}
-            className="mt-1.5 w-full rounded-[12px] border border-[#D1D1D6] bg-white p-3 text-sm text-[#1C1C1E]"
+            className="mt-1.5 w-full rounded-xl border border-borderInteractive bg-surface p-3 text-sm text-ink"
           />
         ) : (
           <input
@@ -440,7 +465,7 @@ export function TransactionRecordEditorWorkspace({
             value={value}
             onChange={(e) => updateDetail(field.key, e.target.value)}
             placeholder={field.placeholder}
-            className="mt-1.5 min-h-[44px] w-full rounded-[12px] border border-[#D1D1D6] bg-white px-3.5 text-sm font-medium text-[#1C1C1E]"
+            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3.5 text-sm font-medium text-ink"
           />
         )}
       </div>
@@ -572,9 +597,9 @@ export function TransactionRecordEditorWorkspace({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <Link
             href={backHref}
-            className="inline-flex min-h-[44px] w-fit items-center gap-2 rounded-full border border-[#D1D1D6] bg-white px-4 py-2 text-xs font-semibold text-[#1C1C1E] transition hover:bg-[#F2F2F7]"
+            className="inline-flex min-h-[44px] w-fit items-center gap-2 rounded-full border border-borderInteractive bg-surface px-4 py-2 text-sm font-medium text-ink transition hover:bg-surfaceAlt"
           >
-            <ArrowLeft className="h-4 w-4 text-[#006838]" aria-hidden="true" />
+            <ArrowLeft className="h-4 w-4 text-mutedInk" aria-hidden="true" />
             <span>Back to {meta.label}</span>
           </Link>
 
@@ -583,21 +608,21 @@ export function TransactionRecordEditorWorkspace({
               data-testid="tx-creation-mode-toggle"
               role="group"
               aria-label="Creation complexity mode"
-              className="inline-flex items-center rounded-full border border-[#E5E5EA] bg-white p-1 shadow-sm"
+              className="inline-flex items-center rounded-full border border-borderSubtle bg-surface p-1 "
             >
               <button
                 type="button"
                 aria-pressed={creationMode === "simple"}
                 onClick={() => setCreationMode("simple")}
-                className={`relative min-h-[38px] rounded-full px-4 py-1.5 text-xs font-semibold transition ${
-                  creationMode === "simple" ? "text-white" : "text-[#5E5E64] hover:text-[#1C1C1E]"
-                }`}
+                className={`relative min-h-[38px] rounded-full px-4 py-1.5 text-sm font-medium transition ${
+ creationMode === "simple" ? "text-ink" : "text-mutedInk hover:text-ink"
+ }`}
               >
                 {creationMode === "simple" && (
                   <motion.span
                     layoutId="tx-create-mode-pill"
                     transition={{ type: "spring", stiffness: 380, damping: 28 }}
-                    className="absolute inset-0 rounded-full bg-[#006838]"
+                    className="absolute inset-0 rounded-full bg-surfaceSubtle"
                     aria-hidden="true"
                   />
                 )}
@@ -607,15 +632,15 @@ export function TransactionRecordEditorWorkspace({
                 type="button"
                 aria-pressed={creationMode === "full"}
                 onClick={() => setCreationMode("full")}
-                className={`relative min-h-[38px] rounded-full px-4 py-1.5 text-xs font-semibold transition ${
-                  creationMode === "full" ? "text-white" : "text-[#5E5E64] hover:text-[#1C1C1E]"
-                }`}
+                className={`relative min-h-[38px] rounded-full px-4 py-1.5 text-sm font-medium transition ${
+ creationMode === "full" ? "text-ink" : "text-mutedInk hover:text-ink"
+ }`}
               >
                 {creationMode === "full" && (
                   <motion.span
                     layoutId="tx-create-mode-pill"
                     transition={{ type: "spring", stiffness: 380, damping: 28 }}
-                    className="absolute inset-0 rounded-full bg-[#1C1C1E]"
+                    className="absolute inset-0 rounded-full bg-surfaceSubtle"
                     aria-hidden="true"
                   />
                 )}
@@ -639,7 +664,7 @@ export function TransactionRecordEditorWorkspace({
           initial={prefersReduced ? false : { opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ type: "spring", stiffness: 300, damping: 26 }}
-          className="rounded-[22px] border border-[#E5E5EA] bg-white p-5 shadow-[0_6px_22px_rgba(28,28,30,0.04)]"
+          className="rounded-2xl border border-borderSubtle bg-surface p-5 shadow-card"
         >
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3.5">
@@ -651,24 +676,24 @@ export function TransactionRecordEditorWorkspace({
               />
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="text-xl font-bold tracking-[-0.025em] text-[#1C1C1E] sm:text-2xl">
+                  <h1 className="text-xl font-semibold text-ink sm:text-2xl">
                     {mode === "create" ? `New ${meta.singularLabel}` : `Edit ${meta.singularLabel}`}
                   </h1>
-                  <Badge variant="outline" className="font-mono text-[11px]">
+                  <Badge variant="outline" className="tabular-nums text-xs">
                     {form.reference}
                   </Badge>
                 </div>
-                <p className="mt-1 text-xs text-[#5E5E64]">
+                <p className="mt-1 text-xs text-mutedInk">
                   {isFullMode ? blueprint.fullIntro : blueprint.simpleIntro}
                 </p>
               </div>
             </div>
 
             <div className="text-left sm:text-right">
-              <p className="text-[11px] font-semibold text-[#5E5E64]">Total Value</p>
+              <p className="text-xs font-semibold text-mutedInk">Total Value</p>
               <p
                 aria-live="polite"
-                className="nb-money-cell text-2xl font-bold tracking-tight text-[#006838]"
+                className="nb-money-cell text-2xl font-semibold text-positive"
               >
                 {formatNaira(computedTotals.grandTotal)}
               </p>
@@ -684,7 +709,7 @@ export function TransactionRecordEditorWorkspace({
                 initial={prefersReduced ? false : { opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={prefersReduced ? undefined : { opacity: 0 }}
-                className="flex items-center gap-2 rounded-[16px] border border-[#BDE5CF] bg-[#E6F5ED] px-4 py-3 text-xs font-semibold text-[#00582E]"
+                className="flex items-center gap-2 rounded-2xl bg-positiveSoft px-4 py-3 text-xs font-semibold text-positiveSoftInk"
               >
                 <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{statusBanner}</span>
@@ -696,7 +721,7 @@ export function TransactionRecordEditorWorkspace({
                 animate={{ opacity: 1, y: 0 }}
                 exit={prefersReduced ? undefined : { opacity: 0 }}
                 role="alert"
-                className="rounded-[16px] border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs font-semibold text-[#B91C1C]"
+                className="rounded-2xl border border-destructive/30 bg-destructiveSoft px-4 py-3 text-xs font-semibold text-destructiveSoftInk"
               >
                 {errorBanner}
               </motion.div>
@@ -705,16 +730,16 @@ export function TransactionRecordEditorWorkspace({
         </div>
 
         {/* Main Editor Form Container */}
-        <div className="rounded-[22px] border border-[#E5E5EA] bg-white p-5 shadow-[0_6px_22px_rgba(28,28,30,0.04)]">
+        <div className="rounded-2xl border border-borderSubtle bg-surface p-5 shadow-card">
           {/* Core Identity Fields */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="relative sm:col-span-2">
               <div className="flex items-center justify-between">
-                <label htmlFor="tx-counterparty" className="block text-xs font-semibold text-[#1C1C1E]">
+                <label htmlFor="tx-counterparty" className="block text-xs font-semibold text-ink">
                   {blueprint.counterpartyLabel}
                 </label>
                 {liveCounterparties.length > 0 && (
-                  <span className="text-[11px] font-medium text-[#006838]">
+                  <span className="text-xs font-medium text-positive">
                     {liveCounterparties.length} available
                   </span>
                 )}
@@ -730,14 +755,14 @@ export function TransactionRecordEditorWorkspace({
                   }}
                   onFocus={() => setCounterpartySearchOpen(true)}
                   placeholder={blueprint.counterpartyPlaceholder}
-                  className="min-h-[44px] w-full rounded-[12px] border border-[#D1D1D6] bg-white px-3.5 pr-10 text-sm font-semibold text-[#1C1C1E] focus:border-[#006838] focus:outline-none focus:ring-2 focus:ring-[#006838]/20"
+                  className="min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3.5 pr-10 text-sm font-semibold text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
                 />
                 {liveCounterparties.length > 0 && (
                   <button
                     type="button"
                     aria-label="Toggle Counterparty Picker"
                     onClick={() => setCounterpartySearchOpen((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-[#5E5E64] hover:bg-[#F2F2F7]"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-mutedInk hover:bg-surfaceAlt"
                   >
                     <ChevronDown className="h-4 w-4" />
                   </button>
@@ -748,7 +773,7 @@ export function TransactionRecordEditorWorkspace({
                   <div
                     role="listbox"
                     aria-label={`Matching ${targetCounterpartyModule}`}
-                    className="absolute z-30 mt-1 max-h-56 w-full overflow-y-auto rounded-[14px] border border-[#E5E5EA] bg-white py-1.5 shadow-lg"
+                    className="absolute z-30 mt-1 max-h-56 w-full overflow-y-auto rounded-xl border border-borderSubtle bg-surface py-1.5 shadow-lg"
                   >
                     {filteredCounterparties.map((c) => (
                       <button
@@ -760,13 +785,13 @@ export function TransactionRecordEditorWorkspace({
                           setForm((p) => ({ ...p, counterparty: c.name }));
                           setCounterpartySearchOpen(false);
                         }}
-                        className="flex w-full items-center justify-between px-3.5 py-2 text-left text-xs transition hover:bg-[#E6F5ED]"
+                        className="flex w-full items-center justify-between px-3.5 py-2 text-left text-xs transition hover:bg-positiveSoft"
                       >
                         <div>
-                          <p className="font-semibold text-[#1C1C1E]">{c.name}</p>
-                          <p className="text-[11px] text-[#5E5E64]">{c.contactOrNote || c.category}</p>
+                          <p className="font-semibold text-ink">{c.name}</p>
+                          <p className="text-xs text-mutedInk">{c.contactOrNote || c.category}</p>
                         </div>
-                        <Badge variant="outline" className="font-mono text-[10px]">
+                        <Badge variant="outline" className="tabular-nums text-xs">
                           {c.code}
                         </Badge>
                       </button>
@@ -785,7 +810,7 @@ export function TransactionRecordEditorWorkspace({
                       setForm((p) => ({ ...p, counterparty: chip }));
                       setCounterpartySearchOpen(false);
                     }}
-                    className="rounded-full border border-[#E5E5EA] bg-[#FAFAFC] px-2.5 py-1 text-[11px] font-medium text-[#5E5E64] transition hover:border-[#006838] hover:bg-[#E6F5ED] hover:text-[#00582E]"
+                    className="rounded-full border border-borderSubtle bg-surfaceAlt px-2.5 py-1 text-xs font-medium text-mutedInk transition hover:border-ink hover:bg-surfaceSubtle"
                   >
                     + {chip}
                   </button>
@@ -794,7 +819,7 @@ export function TransactionRecordEditorWorkspace({
             </div>
 
             <div>
-              <label htmlFor="tx-reference" className="block text-xs font-semibold text-[#1C1C1E]">
+              <label htmlFor="tx-reference" className="block text-xs font-semibold text-ink">
                 {blueprint.referenceLabel}
               </label>
               <input
@@ -802,12 +827,12 @@ export function TransactionRecordEditorWorkspace({
                 type="text"
                 value={form.reference}
                 onChange={(e) => setForm((p) => ({ ...p, reference: e.target.value }))}
-                className="mt-1.5 min-h-[44px] w-full rounded-[12px] border border-[#D1D1D6] bg-white px-3.5 font-mono text-sm font-bold text-[#1C1C1E]"
+                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3.5 tabular-nums text-sm font-semibold text-ink"
               />
             </div>
 
             <div>
-              <label htmlFor="tx-date" className="block text-xs font-semibold text-[#1C1C1E]">
+              <label htmlFor="tx-date" className="block text-xs font-semibold text-ink">
                 Posting Date
               </label>
               <input
@@ -815,14 +840,14 @@ export function TransactionRecordEditorWorkspace({
                 type="date"
                 value={form.date}
                 onChange={(e) => setForm((p) => ({ ...p, date: e.target.value }))}
-                className="mt-1.5 min-h-[44px] w-full rounded-[12px] border border-[#D1D1D6] bg-white px-3.5 text-sm font-medium text-[#1C1C1E]"
+                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3.5 text-sm font-medium text-ink"
               />
             </div>
           </div>
 
           {/* Simple vs Full Mode Body */}
           {!isFullMode ? (
-            <div data-testid="tx-simple-pane" className="mt-5 space-y-5 border-t border-[#E5E5EA] pt-5">
+            <div data-testid="tx-simple-pane" className="mt-5 space-y-5 border-t border-borderSubtle pt-5">
               {simpleExtraFields.length > 0 && (
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   {simpleExtraFields.map(renderExtraField)}
@@ -846,10 +871,10 @@ export function TransactionRecordEditorWorkspace({
               />
 
               {blueprint.supportsVat && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[#E5E5EA] bg-[#FAFAFC] px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-borderSubtle bg-surfaceAlt px-4 py-3">
                   <div>
-                    <p className="text-xs font-bold text-[#1C1C1E]">Apply 7.5% Nigeria VAT</p>
-                    <p className="text-[11px] text-[#5E5E64]">
+                    <p className="text-xs font-semibold text-ink">Apply 7.5% Nigeria VAT</p>
+                    <p className="text-xs text-mutedInk">
                       Automatically computes 7.5% VAT on checked lines.
                     </p>
                   </div>
@@ -864,7 +889,7 @@ export function TransactionRecordEditorWorkspace({
               )}
             </div>
           ) : (
-            <div data-testid="tx-full-pane" className="mt-5 space-y-5 border-t border-[#E5E5EA] pt-5">
+            <div data-testid="tx-full-pane" className="mt-5 space-y-5 border-t border-borderSubtle pt-5">
               {/* Full Mode Enterprise Tabs */}
               <div
                 role="tablist"
@@ -886,11 +911,11 @@ export function TransactionRecordEditorWorkspace({
                       role="tab"
                       aria-selected={active}
                       onClick={() => setActiveFullTab(tab.id)}
-                      className={`min-h-[40px] rounded-full border px-4 py-1.5 text-xs font-semibold transition ${
-                        active
-                          ? "border-[#1C1C1E] bg-[#1C1C1E] text-white"
-                          : "border-[#E5E5EA] bg-[#FAFAFC] text-[#5E5E64] hover:text-[#1C1C1E]"
-                      }`}
+                      className={`min-h-[40px] rounded-full border px-4 py-1.5 text-sm font-medium transition ${
+ active
+ ? "border-transparent bg-surfaceSubtle text-ink"
+ : "border-borderSubtle bg-surfaceAlt text-mutedInk hover:text-ink"
+ }`}
                     >
                       {tab.label}
                     </button>
@@ -928,10 +953,10 @@ export function TransactionRecordEditorWorkspace({
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     {blueprint.supportsVat && (
-                      <div className="flex items-center justify-between rounded-[14px] border border-[#E5E5EA] bg-[#FAFAFC] px-4 py-3">
+                      <div className="flex items-center justify-between rounded-xl border border-borderSubtle bg-surfaceAlt px-4 py-3">
                         <div>
-                          <p className="text-xs font-bold text-[#1C1C1E]">7.5% NRS VAT</p>
-                          <p className="text-[11px] text-[#5E5E64]">
+                          <p className="text-xs font-semibold text-ink">7.5% NRS VAT</p>
+                          <p className="text-xs text-mutedInk">
                             Computed VAT: {formatNaira(computedTotals.vatAmount)}
                           </p>
                         </div>
@@ -947,7 +972,7 @@ export function TransactionRecordEditorWorkspace({
 
                     {blueprint.supportsWht && (
                       <div>
-                        <label htmlFor="tx-wht-rate" className="block text-xs font-semibold text-[#1C1C1E]">
+                        <label htmlFor="tx-wht-rate" className="block text-xs font-semibold text-ink">
                           Withholding Tax (WHT) Rate
                         </label>
                         <select
@@ -959,7 +984,7 @@ export function TransactionRecordEditorWorkspace({
                               whtRatePct: Number(e.target.value) as 0 | 2 | 5 | 10,
                             }))
                           }
-                          className="mt-1.5 min-h-[44px] w-full rounded-[12px] border border-[#D1D1D6] bg-white px-3 text-sm font-medium text-[#1C1C1E]"
+                          className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 text-sm font-medium text-ink"
                         >
                           <option value={0}>0% — No WHT</option>
                           <option value={2}>2% — Goods &amp; Supply</option>
@@ -977,28 +1002,28 @@ export function TransactionRecordEditorWorkspace({
                   )}
 
                   {/* Live Double-Entry GL Impact Preview */}
-                  <div className="rounded-[16px] border border-[#BDE5CF] bg-[#E6F5ED]/45 p-4">
-                    <div className="flex items-center gap-2 text-xs font-bold text-[#00582E]">
+                  <div className="rounded-2xl bg-positiveSoft/45 p-4">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-positive">
                       <Sparkles className="h-4 w-4" aria-hidden="true" />
                       <span>Automatic Double-Entry Impact Preview</span>
                     </div>
                     <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      <div className="rounded-[12px] bg-white p-3 text-xs">
-                        <p className="font-bold text-[#00582E]">DEBIT (DR)</p>
-                        <p className="mt-0.5 font-semibold text-[#1C1C1E]">
+                      <div className="rounded-xl bg-surface p-3 text-xs">
+                        <p className="font-semibold text-positive">DEBIT (DR)</p>
+                        <p className="mt-0.5 font-semibold text-ink">
                           {blueprint.defaultDebitAccount}
                         </p>
-                        <p className="nb-money-cell mt-1 text-left font-bold text-[#1C1C1E]">
+                        <p className="nb-money-cell mt-1 text-left font-semibold text-ink">
                           {formatNaira(computedTotals.grandTotal)}
                         </p>
                       </div>
-                      <div className="rounded-[12px] bg-white p-3 text-xs">
-                        <p className="font-bold text-[#0F4C81]">CREDIT (CR)</p>
-                        <p className="mt-0.5 font-semibold text-[#1C1C1E]">
+                      <div className="rounded-xl bg-surface p-3 text-xs">
+                        <p className="font-semibold text-secondary">CREDIT (CR)</p>
+                        <p className="mt-0.5 font-semibold text-ink">
                           {blueprint.defaultCreditAccount}
                           {computedTotals.vatAmount > 0 ? " + 2210 Output VAT" : ""}
                         </p>
-                        <p className="nb-money-cell mt-1 text-left font-bold text-[#1C1C1E]">
+                        <p className="nb-money-cell mt-1 text-left font-semibold text-ink">
                           {formatNaira(computedTotals.grandTotal)}
                         </p>
                       </div>
@@ -1011,7 +1036,7 @@ export function TransactionRecordEditorWorkspace({
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                     <div>
-                      <label htmlFor="tx-status" className="block text-xs font-semibold text-[#1C1C1E]">
+                      <label htmlFor="tx-status" className="block text-xs font-semibold text-ink">
                         Transaction Status
                       </label>
                       <select
@@ -1023,7 +1048,7 @@ export function TransactionRecordEditorWorkspace({
                             status: e.target.value as TransactionStatus,
                           }))
                         }
-                        className="mt-1.5 min-h-[44px] w-full rounded-[12px] border border-[#D1D1D6] bg-white px-3 text-sm font-medium text-[#1C1C1E]"
+                        className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 text-sm font-medium text-ink"
                       >
                         {(["Posted", "Open", "Paid", "Cleared", "Pending", "Draft", "Voided"] as const).map(
                           (st) => (
@@ -1036,7 +1061,7 @@ export function TransactionRecordEditorWorkspace({
                     </div>
 
                     <div>
-                      <label htmlFor="tx-payment-method" className="block text-xs font-semibold text-[#1C1C1E]">
+                      <label htmlFor="tx-payment-method" className="block text-xs font-semibold text-ink">
                         Payment / Rail Method
                       </label>
                       <select
@@ -1045,7 +1070,7 @@ export function TransactionRecordEditorWorkspace({
                         onChange={(e) =>
                           setForm((p) => ({ ...p, paymentMethod: e.target.value }))
                         }
-                        className="mt-1.5 min-h-[44px] w-full rounded-[12px] border border-[#D1D1D6] bg-white px-3 text-sm font-medium text-[#1C1C1E]"
+                        className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 text-sm font-medium text-ink"
                       >
                         {blueprint.paymentMethods.map((pm) => (
                           <option key={pm} value={pm}>
@@ -1056,7 +1081,7 @@ export function TransactionRecordEditorWorkspace({
                     </div>
 
                     <div>
-                      <label htmlFor="tx-due-date" className="block text-xs font-semibold text-[#1C1C1E]">
+                      <label htmlFor="tx-due-date" className="block text-xs font-semibold text-ink">
                         Due / Target Date
                       </label>
                       <input
@@ -1064,7 +1089,7 @@ export function TransactionRecordEditorWorkspace({
                         type="date"
                         value={form.dueDate}
                         onChange={(e) => setForm((p) => ({ ...p, dueDate: e.target.value }))}
-                        className="mt-1.5 min-h-[44px] w-full rounded-[12px] border border-[#D1D1D6] bg-white px-3.5 text-sm font-medium text-[#1C1C1E]"
+                        className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3.5 text-sm font-medium text-ink"
                       />
                     </div>
                   </div>
@@ -1076,7 +1101,7 @@ export function TransactionRecordEditorWorkspace({
                   )}
 
                   <div>
-                    <label htmlFor="tx-memo" className="block text-xs font-semibold text-[#1C1C1E]">
+                    <label htmlFor="tx-memo" className="block text-xs font-semibold text-ink">
                       Audit Memo &amp; Customer/Vendor Notes
                     </label>
                     <textarea
@@ -1085,7 +1110,7 @@ export function TransactionRecordEditorWorkspace({
                       value={form.memo}
                       onChange={(e) => setForm((p) => ({ ...p, memo: e.target.value }))}
                       placeholder="Add clear explanation for your team or auditor..."
-                      className="mt-1.5 w-full rounded-[12px] border border-[#D1D1D6] bg-white p-3 text-sm text-[#1C1C1E]"
+                      className="mt-1.5 w-full rounded-xl border border-borderInteractive bg-surface p-3 text-sm text-ink"
                     />
                   </div>
                 </div>
@@ -1094,26 +1119,26 @@ export function TransactionRecordEditorWorkspace({
           )}
 
           {/* Live Totals Bar & Action Footer */}
-          <div className="mt-6 flex flex-col gap-4 border-t border-[#E5E5EA] pt-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="mt-6 flex flex-col gap-4 border-t border-borderSubtle pt-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-wrap items-center gap-4 text-xs">
               <div>
-                <span className="text-[#5E5E64]">Subtotal: </span>
-                <span className="font-mono font-bold text-[#1C1C1E]">
+                <span className="text-mutedInk">Subtotal: </span>
+                <span className="tabular-nums font-semibold text-ink">
                   {formatNaira(computedTotals.subtotal)}
                 </span>
               </div>
               {computedTotals.vatAmount > 0 && (
                 <div>
-                  <span className="text-[#5E5E64]">VAT (7.5%): </span>
-                  <span className="font-mono font-bold text-[#00582E]">
+                  <span className="text-mutedInk">VAT (7.5%): </span>
+                  <span className="tabular-nums font-semibold text-positive">
                     +{formatNaira(computedTotals.vatAmount)}
                   </span>
                 </div>
               )}
               {computedTotals.whtAmount > 0 && (
                 <div>
-                  <span className="text-[#5E5E64]">WHT ({form.whtRatePct}%): </span>
-                  <span className="font-mono font-bold text-[#784507]">
+                  <span className="text-mutedInk">WHT ({form.whtRatePct}%): </span>
+                  <span className="tabular-nums font-semibold text-warningSoftInk">
                     -{formatNaira(computedTotals.whtAmount)}
                   </span>
                 </div>
@@ -1125,7 +1150,7 @@ export function TransactionRecordEditorWorkspace({
                 <button
                   type="button"
                   onClick={handleDeleteOrVoid}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#FECACA] bg-[#FEF2F2] px-4 py-2 text-xs font-semibold text-[#B91C1C] transition hover:bg-[#FEE2E2]"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-destructive/30 bg-destructiveSoft px-4 py-2 text-sm font-medium text-destructiveSoftInk transition hover:bg-destructiveSoft"
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Remove</span>
@@ -1137,9 +1162,9 @@ export function TransactionRecordEditorWorkspace({
                   type="button"
                   onClick={() => void handleSave(true)}
                   disabled={saving}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#D1D1D6] bg-white px-4 py-2 text-xs font-semibold text-[#1C1C1E] transition hover:bg-[#F2F2F7]"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-borderInteractive bg-surface px-4 py-2 text-sm font-medium text-ink transition hover:bg-surfaceAlt"
                 >
-                  <Plus className="h-3.5 w-3.5 text-[#006838]" aria-hidden="true" />
+                  <Plus className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
                   <span>Save &amp; New</span>
                 </button>
               )}
@@ -1148,7 +1173,7 @@ export function TransactionRecordEditorWorkspace({
                 type="button"
                 onClick={() => void handleSave(false)}
                 disabled={saving}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#006838] px-5 py-2 text-xs font-semibold text-white shadow-[0_6px_16px_rgba(0,104,56,0.24)] transition hover:bg-[#00582E] active:scale-[0.97]"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-primary px-5 py-2 text-sm font-medium text-primary-foreground shadow-card transition hover:bg-primaryHover active:scale-[0.97]"
               >
                 <Save className="h-4 w-4" aria-hidden="true" />
                 <span>

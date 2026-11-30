@@ -65,14 +65,14 @@ export function QuickPostModal({
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 10 }}
           transition={{ type: "spring", stiffness: 350, damping: 25 }}
-          className="relative w-full max-w-lg rounded-[28px] border border-[#E5E5EA] bg-white p-6 shadow-[0_20px_50px_rgba(0,0,0,0.15)] text-[#1C1C1E]"
+          className="relative w-full max-w-lg rounded-3xl border border-borderSubtle bg-surface p-6 shadow-card text-ink"
         >
-          <div className="flex items-center justify-between border-b border-[#E5E5EA] pb-4">
+          <div className="flex items-center justify-between border-b border-borderSubtle pb-4">
             <div className="flex items-center gap-2.5">
               <div
                 className={`inline-flex h-9 w-9 items-center justify-center rounded-xl ${
-                  isDeposit ? "bg-emerald-50 text-[#006838]" : "bg-blue-50 text-blue-700"
-                }`}
+ isDeposit ? "bg-surfaceSubtle text-ink" : "bg-secondarySoft text-secondarySoftInk"
+ }`}
               >
                 {isDeposit ? (
                   <ArrowDownLeft className="h-5 w-5" aria-hidden="true" />
@@ -81,10 +81,10 @@ export function QuickPostModal({
                 )}
               </div>
               <div>
-                <h2 id="quick-post-title" className="text-base font-bold text-[#1C1C1E]">
+                <h2 id="quick-post-title" className="text-base font-semibold text-ink">
                   Quick Post Bank Item to Books
                 </h2>
-                <p className="text-xs text-[#5E5E64]">
+                <p className="text-xs text-mutedInk">
                   Create a double-entry voucher from this bank statement line and auto-reconcile.
                 </p>
               </div>
@@ -94,7 +94,7 @@ export function QuickPostModal({
               type="button"
               onClick={onClose}
               aria-label="Close dialog"
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[#5E5E64] transition hover:bg-[#F2F2F7] hover:text-[#1C1C1E] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-mutedInk transition hover:bg-surfaceAlt hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
               <X className="h-5 w-5" />
             </button>
@@ -102,31 +102,31 @@ export function QuickPostModal({
 
           <form onSubmit={handleSubmit} className="mt-5 space-y-4">
             {/* Amount & Date Card */}
-            <div className="rounded-2xl border border-[#E5E5EA] bg-[#FAFAFC] p-4 flex items-center justify-between">
+            <div className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-4 flex items-center justify-between">
               <div>
-                <span className="text-[11px] font-semibold text-[#5E5E64] uppercase tracking-wider">
+                <span className="text-xs font-semibold text-mutedInk ">
                   Statement Narrative
                 </span>
-                <p className="mt-0.5 text-xs font-mono font-medium text-[#1C1C1E] line-clamp-2">
+                <p className="mt-0.5 text-xs tabular-nums font-medium text-ink line-clamp-2">
                   {statementLine.description}
                 </p>
-                <p className="mt-1 text-[11px] text-[#5E5E64]">
+                <p className="mt-1 text-xs text-mutedInk">
                   Value Date: <span className="font-semibold">{statementLine.valueDate}</span>
                 </p>
               </div>
 
               <div className="text-right shrink-0 pl-3">
-                <span className="text-[11px] font-semibold text-[#5E5E64] uppercase tracking-wider">
+                <span className="text-xs font-semibold text-mutedInk ">
                   Amount
                 </span>
                 <p
-                  className={`mt-0.5 text-lg font-mono font-bold ${
-                    isDeposit ? "text-[#006838]" : "text-rose-700"
-                  }`}
+                  className={`mt-0.5 text-lg tabular-nums font-semibold ${
+ isDeposit ? "text-positive" : "text-rose-700"
+ }`}
                 >
                   {isDeposit ? `+₦${amountStr}` : `-₦${amountStr}`}
                 </p>
-                <span className="text-[10px] text-[#5E5E64]">
+                <span className="text-xs text-mutedInk">
                   {isDeposit ? "Credit (Deposit)" : "Debit (Withdrawal)"}
                 </span>
               </div>
@@ -136,7 +136,7 @@ export function QuickPostModal({
             <div>
               <label
                 htmlFor="gl-account-select"
-                className="block text-xs font-semibold uppercase tracking-wider text-[#5E5E64]"
+                className="block text-xs font-semibold text-mutedInk"
               >
                 Offset GL Account (Nigerian IFRS)
               </label>
@@ -144,7 +144,7 @@ export function QuickPostModal({
                 id="gl-account-select"
                 value={selectedGlCode}
                 onChange={(e) => setSelectedGlCode(e.target.value)}
-                className="mt-1 block min-h-[44px] w-full rounded-xl border border-[#D1D1D6] bg-white px-3 py-2 text-sm text-[#1C1C1E] focus:border-[#006838] focus:outline-none focus:ring-1 focus:ring-[#006838]"
+                className="mt-1 block min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 py-2 text-sm text-ink focus:border-ink focus:outline-none focus:ring-1 focus:ring-ink"
               >
                 <optgroup label="Recommended for this narrative">
                   <option value={statementLine.defaultGlCode}>
@@ -172,7 +172,7 @@ export function QuickPostModal({
             <div>
               <label
                 htmlFor="payee-input"
-                className="block text-xs font-semibold uppercase tracking-wider text-[#5E5E64]"
+                className="block text-xs font-semibold text-mutedInk"
               >
                 Payee / Beneficiary / Bank
               </label>
@@ -181,7 +181,7 @@ export function QuickPostModal({
                 type="text"
                 value={payee}
                 onChange={(e) => setPayee(e.target.value)}
-                className="mt-1 block min-h-[44px] w-full rounded-xl border border-[#D1D1D6] bg-white px-3 py-2 text-sm text-[#1C1C1E] focus:border-[#006838] focus:outline-none focus:ring-1 focus:ring-[#006838]"
+                className="mt-1 block min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 py-2 text-sm text-ink focus:border-ink focus:outline-none focus:ring-1 focus:ring-ink"
               />
             </div>
 
@@ -189,7 +189,7 @@ export function QuickPostModal({
             <div>
               <label
                 htmlFor="memo-input"
-                className="block text-xs font-semibold uppercase tracking-wider text-[#5E5E64]"
+                className="block text-xs font-semibold text-mutedInk"
               >
                 Voucher Memo
               </label>
@@ -198,7 +198,7 @@ export function QuickPostModal({
                 type="text"
                 value={memo}
                 onChange={(e) => setMemo(e.target.value)}
-                className="mt-1 block min-h-[44px] w-full rounded-xl border border-[#D1D1D6] bg-white px-3 py-2 text-sm text-[#1C1C1E] focus:border-[#006838] focus:outline-none focus:ring-1 focus:ring-[#006838]"
+                className="mt-1 block min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 py-2 text-sm text-ink focus:border-ink focus:outline-none focus:ring-1 focus:ring-ink"
               />
             </div>
 
@@ -206,13 +206,13 @@ export function QuickPostModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="inline-flex min-h-[44px] items-center rounded-full border border-[#D1D1D6] bg-white px-4 text-xs font-semibold text-[#1C1C1E] hover:bg-[#F2F2F7]"
+                className="inline-flex min-h-[44px] items-center rounded-full border border-borderInteractive bg-surface px-4 text-sm font-medium text-ink hover:bg-surfaceAlt"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#006838] px-5 text-xs font-semibold text-white shadow-sm hover:bg-[#00552D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground hover:bg-primaryHover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <CheckCircle className="h-4 w-4" aria-hidden="true" />
                 <span>Post Voucher &amp; Reconcile</span>

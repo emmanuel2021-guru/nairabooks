@@ -120,25 +120,25 @@ function LineItemsTable({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs font-bold text-[#1C1C1E]">{title}</p>
+        <p className="text-xs font-semibold text-ink">{title}</p>
         <button
           type="button"
           onClick={onAdd}
-          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#D1D1D6] bg-white px-3.5 text-xs font-semibold text-[#1C1C1E] transition hover:bg-[#F2F2F7]"
+          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-borderInteractive bg-surface px-3.5 text-sm font-medium text-ink transition hover:bg-surfaceAlt"
         >
-          <Plus className="h-3.5 w-3.5 text-[#006838]" aria-hidden="true" />
+          <Plus className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
           <span>{addButtonLabel}</span>
         </button>
       </div>
 
       {rows.length === 0 ? (
-        <div className="rounded-[16px] border border-dashed border-[#D1D1D6] bg-[#FAFAFC] px-4 py-4 text-xs font-medium text-[#5E5E64]">
+        <div className="rounded-2xl border border-dashed border-borderInteractive bg-surfaceAlt px-4 py-4 text-xs font-medium text-mutedInk">
           {emptyMessage ?? "No items added yet."}
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-[16px] border border-[#E5E5EA]">
-          <table className="w-full min-w-[640px] border-collapse bg-white text-left text-xs">
-            <thead className="border-b border-[#E5E5EA] bg-[#FAFAFC] text-[11px] font-bold text-[#5E5E64]">
+        <div className="overflow-x-auto rounded-2xl border border-borderSubtle">
+          <table className="w-full min-w-[640px] border-collapse bg-surface text-left text-xs">
+            <thead className="border-b border-borderSubtle bg-surfaceAlt text-xs font-semibold text-mutedInk">
               <tr>
                 <th scope="col" className="px-3 py-2.5">Description</th>
                 {isFullMode && <th scope="col" className="px-3 py-2.5">GL Account</th>}
@@ -149,7 +149,7 @@ function LineItemsTable({
                 <th scope="col" className="px-3 py-2.5 text-right">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E5E5EA]">
+            <tbody className="divide-y divide-borderSubtle">
               <AnimatePresence initial={false}>
                 {rows.map(({ line, originalIndex }, displayIndex) => {
                   const lineBase = line.quantity * line.unitPriceNgn;
@@ -189,7 +189,7 @@ function LineItemsTable({
                                   });
                                 }
                               }}
-                              className="min-h-[26px] w-full rounded-[6px] border border-[#E5E5EA] bg-[#FAFAFC] px-1.5 text-[11px] font-medium text-[#006838]"
+                              className="min-h-[26px] w-full rounded-[6px] border border-borderSubtle bg-surfaceAlt px-1.5 text-xs font-medium text-positive"
                               value={line.itemId ?? ""}
                             >
                               <option value="">-- Pick from Inventory ({inventoryItems.length}) --</option>
@@ -209,7 +209,7 @@ function LineItemsTable({
                             onUpdateLine(originalIndex, { description: e.target.value })
                           }
                           placeholder={descriptionPlaceholder}
-                          className="min-h-[38px] w-full rounded-[10px] border border-[#D1D1D6] bg-white px-2.5 text-xs font-medium text-[#1C1C1E]"
+                          className="min-h-[38px] w-full rounded-[10px] border border-borderInteractive bg-surface px-2.5 text-xs font-medium text-ink"
                         />
                       </td>
                       {isFullMode && (
@@ -220,7 +220,7 @@ function LineItemsTable({
                             onChange={(e) =>
                               onUpdateLine(originalIndex, { accountCode: e.target.value })
                             }
-                            className="min-h-[38px] w-full rounded-[10px] border border-[#D1D1D6] bg-white px-2 text-xs font-medium text-[#1C1C1E]"
+                            className="min-h-[38px] w-full rounded-[10px] border border-borderInteractive bg-surface px-2 text-xs font-medium text-ink"
                           >
                             <AccountOptions
                               options={accountOptions}
@@ -241,7 +241,7 @@ function LineItemsTable({
                               quantity: Math.max(1, Number(e.target.value) || 1),
                             })
                           }
-                          className="min-h-[38px] w-16 rounded-[10px] border border-[#D1D1D6] bg-white px-2 text-right font-mono text-xs font-semibold text-[#1C1C1E]"
+                          className="min-h-[38px] w-16 rounded-[10px] border border-borderInteractive bg-surface px-2 text-right tabular-nums text-xs font-semibold text-ink"
                         />
                       </td>
                       <td className="px-3 py-2 text-right">
@@ -255,7 +255,7 @@ function LineItemsTable({
                               unitPriceNgn: Math.max(0, Number(e.target.value) || 0),
                             })
                           }
-                          className="min-h-[38px] w-28 rounded-[10px] border border-[#D1D1D6] bg-white px-2.5 text-right font-mono text-xs font-bold text-[#1C1C1E]"
+                          className="min-h-[38px] w-28 rounded-[10px] border border-borderInteractive bg-surface px-2.5 text-right tabular-nums text-xs font-semibold text-ink"
                         />
                       </td>
                       {vatEnabled && (
@@ -267,11 +267,11 @@ function LineItemsTable({
                             onChange={(e) =>
                               onUpdateLine(originalIndex, { vatApplicable: e.target.checked })
                             }
-                            className="h-4 w-4 accent-[#006838]"
+                            className="h-4 w-4 accent-night"
                           />
                         </td>
                       )}
-                      <td className="nb-money-cell px-3 py-2 text-xs font-bold text-[#1C1C1E]">
+                      <td className="nb-money-cell px-3 py-2 text-xs font-semibold text-ink">
                         {formatNaira(lineBase)}
                       </td>
                       <td className="px-3 py-2 text-right">
@@ -280,7 +280,7 @@ function LineItemsTable({
                             type="button"
                             onClick={() => onRemoveLine(originalIndex)}
                             aria-label={`Remove ${rowAriaPrefix.toLowerCase()} ${rowNum}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[#5E5E64] hover:bg-[#FEF2F2] hover:text-[#B91C1C]"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-mutedInk hover:bg-destructiveSoft hover:text-destructiveSoftInk"
                           >
                             <Trash2 className="h-4 w-4" aria-hidden="true" />
                           </button>
@@ -327,7 +327,7 @@ export function TransactionLayoutCanvas({
       <div className="space-y-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label htmlFor="pay-basic" className="block text-xs font-semibold text-[#1C1C1E]">
+            <label htmlFor="pay-basic" className="block text-xs font-semibold text-ink">
               Basic Salary (₦)
             </label>
             <input
@@ -336,11 +336,11 @@ export function TransactionLayoutCanvas({
               min="0"
               value={details.basicSalary ?? "390000"}
               onChange={(e) => onUpdateDetail("basicSalary", e.target.value)}
-              className="mt-1.5 min-h-[44px] w-full rounded-[12px] border border-[#D1D1D6] bg-white px-3 font-mono text-sm font-semibold text-[#1C1C1E]"
+              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 tabular-nums text-sm font-semibold text-ink"
             />
           </div>
           <div>
-            <label htmlFor="pay-housing" className="block text-xs font-semibold text-[#1C1C1E]">
+            <label htmlFor="pay-housing" className="block text-xs font-semibold text-ink">
               Housing Allowance (₦)
             </label>
             <input
@@ -349,11 +349,11 @@ export function TransactionLayoutCanvas({
               min="0"
               value={details.housingAllowance ?? "160000"}
               onChange={(e) => onUpdateDetail("housingAllowance", e.target.value)}
-              className="mt-1.5 min-h-[44px] w-full rounded-[12px] border border-[#D1D1D6] bg-white px-3 font-mono text-sm font-semibold text-[#1C1C1E]"
+              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 tabular-nums text-sm font-semibold text-ink"
             />
           </div>
           <div>
-            <label htmlFor="pay-transport" className="block text-xs font-semibold text-[#1C1C1E]">
+            <label htmlFor="pay-transport" className="block text-xs font-semibold text-ink">
               Transport Allowance (₦)
             </label>
             <input
@@ -362,11 +362,11 @@ export function TransactionLayoutCanvas({
               min="0"
               value={details.transportAllowance ?? "100000"}
               onChange={(e) => onUpdateDetail("transportAllowance", e.target.value)}
-              className="mt-1.5 min-h-[44px] w-full rounded-[12px] border border-[#D1D1D6] bg-white px-3 font-mono text-sm font-semibold text-[#1C1C1E]"
+              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 tabular-nums text-sm font-semibold text-ink"
             />
           </div>
           <div>
-            <label htmlFor="pay-paye" className="block text-xs font-semibold text-[#1C1C1E]">
+            <label htmlFor="pay-paye" className="block text-xs font-semibold text-ink">
               Monthly PAYE Tax (₦)
             </label>
             <input
@@ -375,39 +375,39 @@ export function TransactionLayoutCanvas({
               min="0"
               value={details.payeTax ?? "68400"}
               onChange={(e) => onUpdateDetail("payeTax", e.target.value)}
-              className="mt-1.5 min-h-[44px] w-full rounded-[12px] border border-[#D1D1D6] bg-white px-3 font-mono text-sm font-semibold text-[#1C1C1E]"
+              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 tabular-nums text-sm font-semibold text-ink"
             />
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 rounded-[16px] border border-[#F5DDA3] bg-[#FEF9E6] p-4 sm:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 rounded-2xl border border-warning/30 bg-warningSoft p-4 sm:grid-cols-5">
           <div>
-            <p className="text-[11px] font-semibold text-[#784507]">Gross Salary</p>
-            <p className="nb-money-cell mt-0.5 text-left text-sm font-bold text-[#1C1C1E]">
+            <p className="text-xs font-semibold text-warningSoftInk">Gross Salary</p>
+            <p className="nb-money-cell mt-0.5 text-left text-sm font-semibold text-ink">
               {formatNaira(gross)}
             </p>
           </div>
           <div>
-            <p className="text-[11px] font-semibold text-[#784507]">Employee PenCom (8%)</p>
-            <p className="nb-money-cell mt-0.5 text-left text-sm font-bold text-[#1C1C1E]">
+            <p className="text-xs font-semibold text-warningSoftInk">Employee PenCom (8%)</p>
+            <p className="nb-money-cell mt-0.5 text-left text-sm font-semibold text-ink">
               {formatNaira(empPencom)}
             </p>
           </div>
           <div>
-            <p className="text-[11px] font-semibold text-[#784507]">Employer PenCom (10%)</p>
-            <p className="nb-money-cell mt-0.5 text-left text-sm font-bold text-[#1C1C1E]">
+            <p className="text-xs font-semibold text-warningSoftInk">Employer PenCom (10%)</p>
+            <p className="nb-money-cell mt-0.5 text-left text-sm font-semibold text-ink">
               {formatNaira(erPencom)}
             </p>
           </div>
           <div>
-            <p className="text-[11px] font-semibold text-[#784507]">NHF (2.5% Basic)</p>
-            <p className="nb-money-cell mt-0.5 text-left text-sm font-bold text-[#1C1C1E]">
+            <p className="text-xs font-semibold text-warningSoftInk">NHF (2.5% Basic)</p>
+            <p className="nb-money-cell mt-0.5 text-left text-sm font-semibold text-ink">
               {formatNaira(nhf)}
             </p>
           </div>
           <div>
-            <p className="text-[11px] font-semibold text-[#00582E]">Net Take-Home</p>
-            <p className="nb-money-cell mt-0.5 text-left text-sm font-bold text-[#00582E]">
+            <p className="text-xs font-semibold text-positive">Net Take-Home</p>
+            <p className="nb-money-cell mt-0.5 text-left text-sm font-semibold text-positive">
               {formatNaira(netPay)}
             </p>
           </div>
@@ -443,14 +443,14 @@ export function TransactionLayoutCanvas({
       <div className="space-y-4">
         {stockItems.length > 0 && (
           <div>
-            <label htmlFor="inv-item" className="block text-xs font-semibold text-[#1C1C1E]">
+            <label htmlFor="inv-item" className="block text-xs font-semibold text-ink">
               {isAssembly ? "Finished Item Built" : "Stock Item Counted"}
             </label>
             <select
               id="inv-item"
               value={details.itemId ?? ""}
               onChange={(e) => pickStockItem(e.target.value)}
-              className="mt-1.5 min-h-[44px] w-full rounded-[12px] border border-[#D1D1D6] bg-white px-3 text-sm font-medium text-[#1C1C1E]"
+              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 text-sm font-medium text-ink"
             >
               <option value="">-- Choose a stock item ({stockItems.length}) --</option>
               {stockItems.map((item) => (
@@ -464,7 +464,7 @@ export function TransactionLayoutCanvas({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {isAssembly ? (
             <div>
-              <label htmlFor="inv-yield-qty" className="block text-xs font-semibold text-[#1C1C1E]">
+              <label htmlFor="inv-yield-qty" className="block text-xs font-semibold text-ink">
                 Finished Units to Build
               </label>
               <input
@@ -473,13 +473,13 @@ export function TransactionLayoutCanvas({
                 min="1"
                 value={details.yieldQuantity ?? "50"}
                 onChange={(e) => onUpdateDetail("yieldQuantity", e.target.value)}
-                className="mt-1.5 min-h-[44px] w-full rounded-[12px] border border-[#D1D1D6] bg-white px-3 font-mono text-sm font-semibold text-[#1C1C1E]"
+                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 tabular-nums text-sm font-semibold text-ink"
               />
             </div>
           ) : (
             <>
               <div>
-                <label htmlFor="inv-sys-qty" className="block text-xs font-semibold text-[#1C1C1E]">
+                <label htmlFor="inv-sys-qty" className="block text-xs font-semibold text-ink">
                   System Quantity on Hand
                 </label>
                 <input
@@ -487,11 +487,11 @@ export function TransactionLayoutCanvas({
                   type="number"
                   value={details.systemQty ?? "206"}
                   onChange={(e) => onUpdateDetail("systemQty", e.target.value)}
-                  className="mt-1.5 min-h-[44px] w-full rounded-[12px] border border-[#D1D1D6] bg-white px-3 font-mono text-sm font-semibold text-[#1C1C1E]"
+                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 tabular-nums text-sm font-semibold text-ink"
                 />
               </div>
               <div>
-                <label htmlFor="inv-act-qty" className="block text-xs font-semibold text-[#1C1C1E]">
+                <label htmlFor="inv-act-qty" className="block text-xs font-semibold text-ink">
                   Actual Physical Count
                 </label>
                 <input
@@ -499,13 +499,13 @@ export function TransactionLayoutCanvas({
                   type="number"
                   value={details.actualQty ?? "200"}
                   onChange={(e) => onUpdateDetail("actualQty", e.target.value)}
-                  className="mt-1.5 min-h-[44px] w-full rounded-[12px] border border-[#D1D1D6] bg-white px-3 font-mono text-sm font-semibold text-[#1C1C1E]"
+                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 tabular-nums text-sm font-semibold text-ink"
                 />
               </div>
             </>
           )}
           <div>
-            <label htmlFor="inv-unit-cost" className="block text-xs font-semibold text-[#1C1C1E]">
+            <label htmlFor="inv-unit-cost" className="block text-xs font-semibold text-ink">
               Weighted Unit Cost (₦)
             </label>
             <input
@@ -514,23 +514,23 @@ export function TransactionLayoutCanvas({
               min="0"
               value={details.unitCost ?? "7600"}
               onChange={(e) => onUpdateDetail("unitCost", e.target.value)}
-              className="mt-1.5 min-h-[44px] w-full rounded-[12px] border border-[#D1D1D6] bg-white px-3 font-mono text-sm font-semibold text-[#1C1C1E]"
+              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 tabular-nums text-sm font-semibold text-ink"
             />
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-[#E5E5EA] bg-[#FAFAFC] px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-borderSubtle bg-surfaceAlt px-4 py-3">
           <div>
-            <p className="text-xs font-bold text-[#1C1C1E]">
+            <p className="text-xs font-semibold text-ink">
               {isAssembly
                 ? `Assembly Yield: +${yieldQty} finished units`
                 : `Stock Variance: ${deltaQty >= 0 ? `+${deltaQty}` : deltaQty} units`}
             </p>
-            <p className="text-[11px] text-[#5E5E64]">
+            <p className="text-xs text-mutedInk">
               IAS 2 cost impact automatically reflected in Inventory &amp; Shrinkage/BOM accounts.
             </p>
           </div>
-          <p className="nb-money-cell text-base font-bold text-[#1C1C1E]">
+          <p className="nb-money-cell text-base font-semibold text-ink">
             {formatNaira(totalImpact)}
           </p>
         </div>
@@ -584,7 +584,7 @@ export function TransactionLayoutCanvas({
 
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-bold text-[#1C1C1E]">
+            <p className="text-xs font-semibold text-ink">
               {supportsDirectManualItems
                 ? isReceipt
                   ? "Apply to Open Customer Invoices (Optional)"
@@ -596,9 +596,9 @@ export function TransactionLayoutCanvas({
               onClick={() =>
                 onAddLine(supportsDirectManualItems ? "invoice-link" : undefined)
               }
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#D1D1D6] bg-white px-3.5 text-xs font-semibold text-[#1C1C1E] hover:bg-[#F2F2F7]"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-borderInteractive bg-surface px-3.5 text-sm font-medium text-ink hover:bg-surfaceAlt"
             >
-              <Plus className="h-3.5 w-3.5 text-[#006838]" aria-hidden="true" />
+              <Plus className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
               <span>
                 {supportsDirectManualItems
                   ? isReceipt
@@ -610,13 +610,13 @@ export function TransactionLayoutCanvas({
           </div>
 
           {settlementRows.length === 0 ? (
-            <div className="rounded-[16px] border border-dashed border-[#D1D1D6] bg-[#FAFAFC] px-4 py-3 text-xs font-medium text-[#5E5E64]">
+            <div className="rounded-2xl border border-dashed border-borderInteractive bg-surfaceAlt px-4 py-3 text-xs font-medium text-mutedInk">
               {isReceipt
                 ? "No open customer invoices linked. Leave blank for direct non-invoiced receipts."
                 : "No open vendor bills linked. Leave blank for direct non-invoiced payments."}
             </div>
           ) : (
-            <div className="divide-y divide-[#E5E5EA] overflow-hidden rounded-[16px] border border-[#E5E5EA] bg-white">
+            <div className="divide-y divide-borderSubtle overflow-hidden rounded-2xl border border-borderSubtle bg-surface">
               {settlementRows.map(({ line, originalIndex }, displayIndex) => {
                 const isChecked = line.selected !== false;
                 const rowNum = displayIndex + 1;
@@ -624,8 +624,8 @@ export function TransactionLayoutCanvas({
                   <div
                     key={line.id}
                     className={`flex flex-col gap-3 px-4 py-3 transition sm:flex-row sm:items-center sm:justify-between ${
-                      isChecked ? "bg-[#E6F5ED]/35" : "bg-white opacity-70"
-                    }`}
+ isChecked ? "bg-positiveSoft/35" : "bg-surface opacity-70"
+ }`}
                   >
                     <div className="flex flex-1 items-center gap-3">
                       <button
@@ -635,10 +635,10 @@ export function TransactionLayoutCanvas({
                         aria-label={`Include ${line.description || `item ${rowNum}`}`}
                         onClick={() => onUpdateLine(originalIndex, { selected: !isChecked })}
                         className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition ${
-                          isChecked
-                            ? "border-[#006838] bg-[#006838] text-white"
-                            : "border-[#D1D1D6] bg-white text-transparent"
-                        }`}
+ isChecked
+ ? "border-transparent bg-surfaceSubtle text-ink"
+ : "border-borderInteractive bg-surface text-transparent"
+ }`}
                       >
                         <Check className="h-4 w-4" aria-hidden="true" />
                       </button>
@@ -658,7 +658,7 @@ export function TransactionLayoutCanvas({
                               ? "Customer invoice # or reference"
                               : "Vendor bill # or reference"
                           }
-                          className="min-h-[38px] w-full rounded-[10px] border border-[#E5E5EA] bg-white px-3 text-xs font-semibold text-[#1C1C1E]"
+                          className="min-h-[38px] w-full rounded-[10px] border border-borderSubtle bg-surface px-3 text-xs font-semibold text-ink"
                         />
                       </div>
                     </div>
@@ -677,14 +677,14 @@ export function TransactionLayoutCanvas({
                             unitPriceNgn: Math.max(0, Number(e.target.value) || 0),
                           })
                         }
-                        className="min-h-[38px] w-36 rounded-[10px] border border-[#D1D1D6] bg-white px-3 text-right font-mono text-xs font-bold text-[#1C1C1E]"
+                        className="min-h-[38px] w-36 rounded-[10px] border border-borderInteractive bg-surface px-3 text-right tabular-nums text-xs font-semibold text-ink"
                       />
                       {lineItems.length > 1 && (
                         <button
                           type="button"
                           onClick={() => onRemoveLine(originalIndex)}
                           aria-label={`Remove settlement line ${rowNum}`}
-                          className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[#5E5E64] hover:bg-[#FEF2F2] hover:text-[#B91C1C]"
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-full text-mutedInk hover:bg-destructiveSoft hover:text-destructiveSoftInk"
                         >
                           <Trash2 className="h-4 w-4" aria-hidden="true" />
                         </button>
@@ -711,11 +711,11 @@ export function TransactionLayoutCanvas({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div
             aria-live="polite"
-            className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-bold ${
-              balanced
-                ? "border-[#BDE5CF] bg-[#E6F5ED] text-[#00582E]"
-                : "border-[#F5DDA3] bg-[#FEF9E6] text-[#784507]"
-            }`}
+            className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-semibold ${
+ balanced
+ ? "border-positive/30 bg-positiveSoft text-positiveSoftInk"
+ : "border-warning/30 bg-warningSoft text-warningSoftInk"
+ }`}
           >
             <Scale className="h-3.5 w-3.5" aria-hidden="true" />
             {balanced
@@ -726,16 +726,16 @@ export function TransactionLayoutCanvas({
           <button
             type="button"
             onClick={() => onAddLine()}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#D1D1D6] bg-white px-3.5 text-xs font-semibold text-[#1C1C1E] hover:bg-[#F2F2F7]"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-borderInteractive bg-surface px-3.5 text-sm font-medium text-ink hover:bg-surfaceAlt"
           >
-            <Plus className="h-3.5 w-3.5 text-[#006838]" aria-hidden="true" />
+            <Plus className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
             <span>Add Journal Line</span>
           </button>
         </div>
 
-        <div className="overflow-x-auto rounded-[16px] border border-[#E5E5EA]">
-          <table className="w-full min-w-[620px] border-collapse bg-white text-left text-xs">
-            <thead className="border-b border-[#E5E5EA] bg-[#FAFAFC] text-[11px] font-bold text-[#5E5E64]">
+        <div className="overflow-x-auto rounded-2xl border border-borderSubtle">
+          <table className="w-full min-w-[620px] border-collapse bg-surface text-left text-xs">
+            <thead className="border-b border-borderSubtle bg-surfaceAlt text-xs font-semibold text-mutedInk">
               <tr>
                 <th scope="col" className="px-3 py-2.5">GL Account</th>
                 <th scope="col" className="px-3 py-2.5">Line Memo</th>
@@ -744,7 +744,7 @@ export function TransactionLayoutCanvas({
                 <th scope="col" className="px-3 py-2.5 text-right">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E5E5EA]">
+            <tbody className="divide-y divide-borderSubtle">
               {lineItems.map((line, index) => (
                 <tr key={line.id}>
                   <td className="px-3 py-2">
@@ -752,7 +752,7 @@ export function TransactionLayoutCanvas({
                       aria-label={`Line ${index + 1} GL Account`}
                       value={line.accountCode}
                       onChange={(e) => onUpdateLine(index, { accountCode: e.target.value })}
-                      className="min-h-[38px] w-full rounded-[10px] border border-[#D1D1D6] bg-white px-2.5 text-xs font-semibold text-[#1C1C1E]"
+                      className="min-h-[38px] w-full rounded-[10px] border border-borderInteractive bg-surface px-2.5 text-xs font-semibold text-ink"
                     >
                       <AccountOptions
                         options={accountOptions}
@@ -768,7 +768,7 @@ export function TransactionLayoutCanvas({
                       value={line.description}
                       onChange={(e) => onUpdateLine(index, { description: e.target.value })}
                       placeholder="Line explanation"
-                      className="min-h-[38px] w-full rounded-[10px] border border-[#D1D1D6] bg-white px-2.5 text-xs text-[#1C1C1E]"
+                      className="min-h-[38px] w-full rounded-[10px] border border-borderInteractive bg-surface px-2.5 text-xs text-ink"
                     />
                   </td>
                   <td className="px-3 py-2">
@@ -782,7 +782,7 @@ export function TransactionLayoutCanvas({
                           debitNgn: Math.max(0, Number(e.target.value) || 0),
                         })
                       }
-                      className="min-h-[38px] w-28 rounded-[10px] border border-[#D1D1D6] bg-white px-2.5 text-right font-mono text-xs font-bold text-[#1C1C1E]"
+                      className="min-h-[38px] w-28 rounded-[10px] border border-borderInteractive bg-surface px-2.5 text-right tabular-nums text-xs font-semibold text-ink"
                     />
                   </td>
                   <td className="px-3 py-2">
@@ -796,7 +796,7 @@ export function TransactionLayoutCanvas({
                           creditNgn: Math.max(0, Number(e.target.value) || 0),
                         })
                       }
-                      className="min-h-[38px] w-28 rounded-[10px] border border-[#D1D1D6] bg-white px-2.5 text-right font-mono text-xs font-bold text-[#1C1C1E]"
+                      className="min-h-[38px] w-28 rounded-[10px] border border-borderInteractive bg-surface px-2.5 text-right tabular-nums text-xs font-semibold text-ink"
                     />
                   </td>
                   <td className="px-3 py-2 text-right">
@@ -805,7 +805,7 @@ export function TransactionLayoutCanvas({
                         type="button"
                         onClick={() => onRemoveLine(index)}
                         aria-label={`Remove journal line ${index + 1}`}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[#5E5E64] hover:bg-[#FEF2F2] hover:text-[#B91C1C]"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-full text-mutedInk hover:bg-destructiveSoft hover:text-destructiveSoftInk"
                       >
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
                       </button>
@@ -826,7 +826,7 @@ export function TransactionLayoutCanvas({
       <div className="space-y-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label htmlFor="wf-summary-desc" className="block text-xs font-semibold text-[#1C1C1E]">
+            <label htmlFor="wf-summary-desc" className="block text-xs font-semibold text-ink">
               {layout === "reconcile-clear" ? "Reconciliation / Cheque Summary" : "Task / Notice Summary"}
             </label>
             <input
@@ -834,11 +834,11 @@ export function TransactionLayoutCanvas({
               type="text"
               value={lineItems[0]?.description ?? ""}
               onChange={(e) => onUpdateLine(0, { description: e.target.value })}
-              className="mt-1.5 min-h-[44px] w-full rounded-[12px] border border-[#D1D1D6] bg-white px-3.5 text-sm font-medium text-[#1C1C1E]"
+              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3.5 text-sm font-medium text-ink"
             />
           </div>
           <div>
-            <label htmlFor="wf-amount" className="block text-xs font-semibold text-[#1C1C1E]">
+            <label htmlFor="wf-amount" className="block text-xs font-semibold text-ink">
               Amount / Value Involved (₦)
             </label>
             <input
@@ -849,12 +849,12 @@ export function TransactionLayoutCanvas({
               onChange={(e) =>
                 onUpdateLine(0, { unitPriceNgn: Math.max(0, Number(e.target.value) || 0) })
               }
-              className="mt-1.5 min-h-[44px] w-full rounded-[12px] border border-[#D1D1D6] bg-white px-3.5 font-mono text-sm font-bold text-[#1C1C1E]"
+              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3.5 tabular-nums text-sm font-semibold text-ink"
             />
           </div>
         </div>
         <div>
-          <label htmlFor="wf-body-memo" className="block text-xs font-semibold text-[#1C1C1E]">
+          <label htmlFor="wf-body-memo" className="block text-xs font-semibold text-ink">
             Detailed Notes / Letter Content
           </label>
           <textarea
@@ -863,7 +863,7 @@ export function TransactionLayoutCanvas({
             value={memo}
             onChange={(e) => onMemoChange(e.target.value)}
             placeholder="Write clear plain-English notes, audit justification, or letter message..."
-            className="mt-1.5 w-full rounded-[14px] border border-[#D1D1D6] bg-white p-3.5 text-sm text-[#1C1C1E]"
+            className="mt-1.5 w-full rounded-xl border border-borderInteractive bg-surface p-3.5 text-sm text-ink"
           />
         </div>
       </div>

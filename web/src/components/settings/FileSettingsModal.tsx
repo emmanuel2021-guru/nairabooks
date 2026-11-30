@@ -121,7 +121,7 @@ export function FileSettingsModal({ isOpen, onClose }: FileSettingsModalProps) {
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={onClose}
-        className="fixed inset-0 bg-[#1C1C1E]/60 backdrop-blur-sm"
+        className="fixed inset-0 bg-night/60 backdrop-blur-sm"
       />
 
       {/* Main Dialog Container */}
@@ -130,24 +130,24 @@ export function FileSettingsModal({ isOpen, onClose }: FileSettingsModalProps) {
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={prefersReduced ? undefined : { opacity: 0, scale: 0.96, y: 12 }}
         transition={{ type: "spring", duration: 0.35, bounce: 0.15 }}
-        className="relative z-10 w-full max-w-3xl overflow-hidden rounded-[24px] border border-[#E5E5EA] bg-white shadow-2xl"
+        className="relative z-10 w-full max-w-3xl overflow-hidden rounded-2xl border border-borderSubtle bg-surface shadow-2xl"
       >
         {/* Header Ribbon (Desktop "File" & Settings Bar) */}
-        <div className="flex items-center justify-between border-b border-[#E5E5EA] bg-[#F2F2F7] px-6 py-4">
+        <div className="flex items-center justify-between border-b border-borderSubtle bg-surfaceAlt px-6 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#006838] text-white shadow-sm">
-              <span className="text-base font-bold">₦</span>
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-surfaceSubtle text-ink ">
+              <span className="text-base font-semibold">₦</span>
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 id="file-settings-title" className="text-sm font-bold text-[#1C1C1E]">
+                <h2 id="file-settings-title" className="text-sm font-semibold text-ink">
                   NairaBooks Enterprise Limited
                 </h2>
-                <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-[#00582E]">
+                <span className="rounded-full bg-positiveSoft px-2.5 py-0.5 text-xs font-semibold text-positiveSoftInk">
                   RC 1849204
                 </span>
               </div>
-              <p className="text-[11px] text-[#5E5E64]">
+              <p className="text-xs text-mutedInk">
                 Operating Settings, Company Profile &amp; Data Operations
               </p>
             </div>
@@ -157,7 +157,7 @@ export function FileSettingsModal({ isOpen, onClose }: FileSettingsModalProps) {
             type="button"
             onClick={onClose}
             aria-label="Close settings dialog"
-            className="rounded-full p-2 text-[#5E5E64] transition hover:bg-[#E5E5EA] hover:text-[#1C1C1E]"
+            className="rounded-full p-2 text-mutedInk transition hover:bg-surfaceSubtle hover:text-ink"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -167,7 +167,7 @@ export function FileSettingsModal({ isOpen, onClose }: FileSettingsModalProps) {
         {statusMessage && (
           <div
             role="status"
-            className="flex items-center gap-2 border-b border-emerald-200 bg-emerald-50 px-6 py-2.5 text-xs font-semibold text-[#00582E]"
+            className="flex items-center gap-2 border-b border-positive/30 bg-positiveSoft px-6 py-2.5 text-xs font-semibold text-positiveSoftInk"
           >
             <Check className="h-4 w-4 shrink-0" />
             <span>{statusMessage}</span>
@@ -175,48 +175,48 @@ export function FileSettingsModal({ isOpen, onClose }: FileSettingsModalProps) {
         )}
 
         {/* Horizontal Navigation Tabs (Like File Menu Categories) */}
-        <div className="flex border-b border-[#E5E5EA] bg-white px-6 overflow-x-auto">
+        <div className="flex border-b border-borderSubtle bg-surface px-6 overflow-x-auto">
           <button
             type="button"
             onClick={() => setActiveTab("profile")}
-            className={`min-h-[44px] border-b-2 px-3 text-xs font-bold transition whitespace-nowrap ${
-              activeTab === "profile"
-                ? "border-[#006838] text-[#006838]"
-                : "border-transparent text-[#5E5E64] hover:text-[#1C1C1E]"
-            }`}
+            className={`min-h-[44px] border-b-2 px-3 text-xs font-semibold transition whitespace-nowrap ${
+ activeTab === "profile"
+ ? "border-ink text-ink"
+ : "border-transparent text-mutedInk hover:text-ink"
+ }`}
           >
             Company Profile
           </button>
           <button
             type="button"
             onClick={() => setActiveTab("tax")}
-            className={`min-h-[44px] border-b-2 px-3 text-xs font-bold transition whitespace-nowrap ${
-              activeTab === "tax"
-                ? "border-[#006838] text-[#006838]"
-                : "border-transparent text-[#5E5E64] hover:text-[#1C1C1E]"
-            }`}
+            className={`min-h-[44px] border-b-2 px-3 text-xs font-semibold transition whitespace-nowrap ${
+ activeTab === "tax"
+ ? "border-ink text-ink"
+ : "border-transparent text-mutedInk hover:text-ink"
+ }`}
           >
             Statutory &amp; Tax Act
           </button>
           <button
             type="button"
             onClick={() => setActiveTab("files")}
-            className={`min-h-[44px] border-b-2 px-3 text-xs font-bold transition whitespace-nowrap ${
-              activeTab === "files"
-                ? "border-[#006838] text-[#006838]"
-                : "border-transparent text-[#5E5E64] hover:text-[#1C1C1E]"
-            }`}
+            className={`min-h-[44px] border-b-2 px-3 text-xs font-semibold transition whitespace-nowrap ${
+ activeTab === "files"
+ ? "border-ink text-ink"
+ : "border-transparent text-mutedInk hover:text-ink"
+ }`}
           >
             File &amp; Backup Operations
           </button>
           <button
             type="button"
             onClick={() => setActiveTab("preferences")}
-            className={`min-h-[44px] border-b-2 px-3 text-xs font-bold transition whitespace-nowrap ${
-              activeTab === "preferences"
-                ? "border-[#006838] text-[#006838]"
-                : "border-transparent text-[#5E5E64] hover:text-[#1C1C1E]"
-            }`}
+            className={`min-h-[44px] border-b-2 px-3 text-xs font-semibold transition whitespace-nowrap ${
+ activeTab === "preferences"
+ ? "border-ink text-ink"
+ : "border-transparent text-mutedInk hover:text-ink"
+ }`}
           >
             App Preferences
           </button>
@@ -226,55 +226,55 @@ export function FileSettingsModal({ isOpen, onClose }: FileSettingsModalProps) {
         <div className="max-h-[60vh] overflow-y-auto p-6 space-y-4 text-xs">
           {activeTab === "profile" && (
             <div className="space-y-4">
-              <div className="rounded-2xl border border-[#E5E5EA] bg-[#FAFAFC] p-4 space-y-3">
-                <h3 className="font-bold text-sm text-[#1C1C1E] flex items-center gap-2">
-                  <Building2 className="h-4 w-4 text-[#006838]" />
+              <div className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-4 space-y-3">
+                <h3 className="font-semibold text-sm text-ink flex items-center gap-2">
+                  <Building2 className="h-4 w-4 text-mutedInk" />
                   <span>Official Corporate Identification</span>
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  <div className="rounded-xl border border-[#E5E5EA] bg-white p-3">
-                    <span className="text-[10px] uppercase font-semibold text-[#5E5E64]">Legal Registered Name</span>
-                    <p className="font-bold text-[#1C1C1E] mt-0.5">NairaBooks Enterprise Limited</p>
+                  <div className="rounded-xl border border-borderSubtle bg-surface p-3">
+                    <span className="text-xs font-semibold text-mutedInk">Legal Registered Name</span>
+                    <p className="font-semibold text-ink mt-0.5">NairaBooks Enterprise Limited</p>
                   </div>
-                  <div className="rounded-xl border border-[#E5E5EA] bg-white p-3">
-                    <span className="text-[10px] uppercase font-semibold text-[#5E5E64]">Corporate Affairs Commission (CAC)</span>
+                  <div className="rounded-xl border border-borderSubtle bg-surface p-3">
+                    <span className="text-xs font-semibold text-mutedInk">Corporate Affairs Commission (CAC)</span>
                     <div className="flex items-center justify-between mt-0.5">
-                      <p className="font-mono font-bold text-[#1C1C1E]">RC-1849204</p>
+                      <p className="tabular-nums font-semibold text-ink">RC-1849204</p>
                       <button
                         type="button"
                         onClick={() => handleCopy("RC-1849204", "rc")}
-                        className="text-[10px] font-semibold text-[#006838] hover:underline"
+                        className="text-xs font-semibold text-ink underline-offset-4 hover:underline"
                       >
                         {copiedKey === "rc" ? "Copied" : "Copy"}
                       </button>
                     </div>
                   </div>
-                  <div className="rounded-xl border border-[#E5E5EA] bg-white p-3">
-                    <span className="text-[10px] uppercase font-semibold text-[#5E5E64]">Tax Identification Number (TIN)</span>
+                  <div className="rounded-xl border border-borderSubtle bg-surface p-3">
+                    <span className="text-xs font-semibold text-mutedInk">Tax Identification Number (TIN)</span>
                     <div className="flex items-center justify-between mt-0.5">
-                      <p className="font-mono font-bold text-[#1C1C1E]">28491048-0001</p>
+                      <p className="tabular-nums font-semibold text-ink">28491048-0001</p>
                       <button
                         type="button"
                         onClick={() => handleCopy("28491048-0001", "tin")}
-                        className="text-[10px] font-semibold text-[#006838] hover:underline"
+                        className="text-xs font-semibold text-ink underline-offset-4 hover:underline"
                       >
                         {copiedKey === "tin" ? "Copied" : "Copy"}
                       </button>
                     </div>
                   </div>
-                  <div className="rounded-xl border border-[#E5E5EA] bg-white p-3">
-                    <span className="text-[10px] uppercase font-semibold text-[#5E5E64]">Registered Office Address</span>
-                    <p className="text-[#1C1C1E] mt-0.5">Plot 12, Commercial Avenue, Victoria Island, Lagos</p>
+                  <div className="rounded-xl border border-borderSubtle bg-surface p-3">
+                    <span className="text-xs font-semibold text-mutedInk">Registered Office Address</span>
+                    <p className="text-ink mt-0.5">Plot 12, Commercial Avenue, Victoria Island, Lagos</p>
                   </div>
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-[#E5E5EA] bg-white p-4 flex items-center justify-between">
+              <div className="rounded-2xl border border-borderSubtle bg-surface p-4 flex items-center justify-between">
                 <div>
-                  <p className="font-bold text-[#1C1C1E]">Functional Base Currency</p>
-                  <p className="text-[11px] text-[#5E5E64]">IAS 21 functional currency for double-entry records</p>
+                  <p className="font-semibold text-ink">Functional Base Currency</p>
+                  <p className="text-xs text-mutedInk">IAS 21 functional currency for double-entry records</p>
                 </div>
-                <span className="font-mono font-bold text-xs rounded-full bg-[#E6F5ED] px-3 py-1 text-[#00582E]">
+                <span className="tabular-nums font-semibold text-xs rounded-full bg-positiveSoft px-3 py-1 text-positiveSoftInk">
                   NGN (₦) Nigerian Naira
                 </span>
               </div>
@@ -283,37 +283,37 @@ export function FileSettingsModal({ isOpen, onClose }: FileSettingsModalProps) {
 
           {activeTab === "tax" && (
             <div className="space-y-4">
-              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-2">
-                <div className="flex items-center gap-2 text-emerald-950 font-bold">
-                  <ShieldCheck className="h-4 w-4 text-[#006838]" />
+              <div className="rounded-2xl bg-positiveSoft p-4 space-y-2">
+                <div className="flex items-center gap-2 text-positiveSoftInk font-semibold">
+                  <ShieldCheck className="h-4 w-4 text-mutedInk" />
                   <span>Nigeria Tax Act 2025 Statutory Status</span>
                 </div>
-                <p className="text-xs text-emerald-900">
+                <p className="text-xs text-positiveSoftInk">
                   Small Company 0% CIT Exemption Active (Annual turnover ≤ ₦100,000,000.00 and gross fixed assets ≤ ₦250,000,000.00).
                 </p>
                 <div className="flex flex-wrap gap-2 pt-1">
-                  <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#006838] border border-emerald-300">
+                  <span className="rounded-full bg-surface px-2.5 py-0.5 text-xs font-semibold text-positive border border-positive/30">
                     0% Company Income Tax (CIT)
                   </span>
-                  <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#006838] border border-emerald-300">
+                  <span className="rounded-full bg-surface px-2.5 py-0.5 text-xs font-semibold text-positive border border-positive/30">
                     7.5% Standard VAT Schedule
                   </span>
-                  <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#006838] border border-emerald-300">
+                  <span className="rounded-full bg-surface px-2.5 py-0.5 text-xs font-semibold text-positive border border-positive/30">
                     2024 WHT Deduction at Source
                   </span>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="rounded-xl border border-[#E5E5EA] bg-white p-3.5 space-y-1">
-                  <span className="text-[10px] uppercase font-semibold text-[#5E5E64]">Accounting Framework</span>
-                  <p className="font-bold text-[#1C1C1E]">IFRS for Small &amp; Medium Entities</p>
-                  <p className="text-[11px] text-[#5E5E64]">Financial Reporting Council of Nigeria (FRCN) Accredited</p>
+                <div className="rounded-xl border border-borderSubtle bg-surface p-3.5 space-y-1">
+                  <span className="text-xs font-semibold text-mutedInk">Accounting Framework</span>
+                  <p className="font-semibold text-ink">IFRS for Small &amp; Medium Entities</p>
+                  <p className="text-xs text-mutedInk">Financial Reporting Council of Nigeria (FRCN) Accredited</p>
                 </div>
-                <div className="rounded-xl border border-[#E5E5EA] bg-white p-3.5 space-y-1">
-                  <span className="text-[10px] uppercase font-semibold text-[#5E5E64]">Statutory Fiscal Period</span>
-                  <p className="font-bold text-[#1C1C1E]">Calendar Year (1 Jan – 31 Dec)</p>
-                  <p className="text-[11px] text-[#5E5E64]">Current Active Year: FY2026</p>
+                <div className="rounded-xl border border-borderSubtle bg-surface p-3.5 space-y-1">
+                  <span className="text-xs font-semibold text-mutedInk">Statutory Fiscal Period</span>
+                  <p className="font-semibold text-ink">Calendar Year (1 Jan – 31 Dec)</p>
+                  <p className="text-xs text-mutedInk">Current Active Year: FY2026</p>
                 </div>
               </div>
             </div>
@@ -321,7 +321,7 @@ export function FileSettingsModal({ isOpen, onClose }: FileSettingsModalProps) {
 
           {activeTab === "files" && (
             <div className="space-y-3">
-              <p className="text-xs text-[#5E5E64]">
+              <p className="text-xs text-mutedInk">
                 Direct file operations matching desktop taskbar workflows — backup, export, or audit your accounting records:
               </p>
 
@@ -329,52 +329,52 @@ export function FileSettingsModal({ isOpen, onClose }: FileSettingsModalProps) {
                 <button
                   type="button"
                   onClick={handleExportBackupJson}
-                  className="nb-crisp-pill-lift flex items-center justify-between rounded-2xl border border-[#D1D1D6] bg-white p-3.5 text-left transition hover:border-[#006838] hover:bg-[#FAFAFC]"
+                  className=" flex items-center justify-between rounded-2xl border border-borderInteractive bg-surface p-3.5 text-left transition hover:border-ink hover:bg-surfaceAlt"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-[#006838]">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-surfaceSubtle text-ink">
                       <Save className="h-4 w-4" />
                     </div>
                     <div>
-                      <p className="font-bold text-[#1C1C1E]">Export Complete Company File Backup (.json)</p>
-                      <p className="text-[11px] text-[#5E5E64]">Standalone machine-readable JSON backup with SHA-256 seal</p>
+                      <p className="font-semibold text-ink">Export Complete Company File Backup (.json)</p>
+                      <p className="text-xs text-mutedInk">Standalone machine-readable JSON backup with SHA-256 seal</p>
                     </div>
                   </div>
-                  <Download className="h-4 w-4 text-[#5E5E64]" />
+                  <Download className="h-4 w-4 text-mutedInk" />
                 </button>
 
                 <Link
                   href="/reports"
                   onClick={onClose}
-                  className="nb-crisp-pill-lift flex items-center justify-between rounded-2xl border border-[#D1D1D6] bg-white p-3.5 text-left transition hover:border-[#006838] hover:bg-[#FAFAFC]"
+                  className=" flex items-center justify-between rounded-2xl border border-borderInteractive bg-surface p-3.5 text-left transition hover:border-ink hover:bg-surfaceAlt"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-[#0F4C81]">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-secondarySoft text-secondary">
                       <FileSpreadsheet className="h-4 w-4" />
                     </div>
                     <div>
-                      <p className="font-bold text-[#1C1C1E]">Export Financial Statement Workbook (.xlsx)</p>
-                      <p className="text-[11px] text-[#5E5E64]">Multi-sheet official Excel package (P&amp;L, Balance Sheet, Trial Balance)</p>
+                      <p className="font-semibold text-ink">Export Financial Statement Workbook (.xlsx)</p>
+                      <p className="text-xs text-mutedInk">Multi-sheet official Excel package (P&amp;L, Balance Sheet, Trial Balance)</p>
                     </div>
                   </div>
-                  <ExternalLink className="h-4 w-4 text-[#5E5E64]" />
+                  <ExternalLink className="h-4 w-4 text-mutedInk" />
                 </Link>
 
                 <Link
                   href="/security"
                   onClick={onClose}
-                  className="nb-crisp-pill-lift flex items-center justify-between rounded-2xl border border-[#D1D1D6] bg-white p-3.5 text-left transition hover:border-[#006838] hover:bg-[#FAFAFC]"
+                  className=" flex items-center justify-between rounded-2xl border border-borderInteractive bg-surface p-3.5 text-left transition hover:border-ink hover:bg-surfaceAlt"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-purple-50 text-[#6B21A8]">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-purple-50 ">
                       <ShieldCheck className="h-4 w-4" />
                     </div>
                     <div>
-                      <p className="font-bold text-[#1C1C1E]">CAMA 2020 Statutory Audit &amp; Hash Trail</p>
-                      <p className="text-[11px] text-[#5E5E64]">Section 405 cryptographic verification &amp; 6-year retention archive</p>
+                      <p className="font-semibold text-ink">CAMA 2020 Statutory Audit &amp; Hash Trail</p>
+                      <p className="text-xs text-mutedInk">Section 405 cryptographic verification &amp; 6-year retention archive</p>
                     </div>
                   </div>
-                  <ExternalLink className="h-4 w-4 text-[#5E5E64]" />
+                  <ExternalLink className="h-4 w-4 text-mutedInk" />
                 </Link>
               </div>
             </div>
@@ -383,18 +383,18 @@ export function FileSettingsModal({ isOpen, onClose }: FileSettingsModalProps) {
           {activeTab === "preferences" && (
             <div className="space-y-4">
               {/* Appearance & Color Scheme (Light / Dark Mode) */}
-              <div className="rounded-2xl border border-borderSubtle bg-white dark:bg-[#1C1C1E] p-4 space-y-3 shadow-sm">
-                <div className="flex items-center justify-between border-b border-[#E5E5EA] dark:border-neutral-800 pb-3">
+              <div className="rounded-2xl border border-borderSubtle bg-surface p-4 space-y-3 shadow-sm">
+                <div className="flex items-center justify-between border-b border-borderSubtle pb-3">
                   <div className="flex items-center gap-2">
-                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400">
+                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-warningSoft text-warningSoftInk ">
                       {theme === "dark" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
                     </div>
                     <div>
-                      <p className="font-bold text-[#1C1C1E] dark:text-[#F2F2F7]">Appearance &amp; Dark Mode</p>
-                      <p className="text-[11px] text-[#5E5E64] dark:text-neutral-400">Switch between light paper theme and midnight dark theme</p>
+                      <p className="font-semibold text-ink ">Appearance &amp; Dark Mode</p>
+                      <p className="text-xs text-mutedInk ">Switch between light paper theme and midnight dark theme</p>
                     </div>
                   </div>
-                  <span className="rounded-full bg-surfaceAlt px-2.5 py-0.5 text-[10px] font-bold text-ink uppercase">
+                  <span className="rounded-full bg-surfaceAlt px-2.5 py-0.5 text-xs font-semibold text-ink ">
                     {theme} Mode
                   </span>
                 </div>
@@ -404,51 +404,51 @@ export function FileSettingsModal({ isOpen, onClose }: FileSettingsModalProps) {
                     type="button"
                     aria-pressed={theme === "light"}
                     onClick={() => setThemeMode("light")}
-                    className={`nb-crisp-card-lift flex items-center justify-between rounded-xl p-3 border transition ${
-                      theme === "light"
-                        ? "border-[#006838] bg-[#F4FBF7] ring-2 ring-[#006838]/30 font-bold"
-                        : "border-[#E5E5EA] bg-[#FAFAFC] hover:border-[#D1D1D6] text-ink"
-                    }`}
+                    className={` flex items-center justify-between rounded-xl p-3 border transition ${
+ theme === "light"
+ ? "border-ink bg-positiveSoft ring-2 ring-ink/30 font-semibold"
+ : "border-borderSubtle bg-surfaceAlt hover:border-borderInteractive text-ink"
+ }`}
                   >
                     <div className="flex items-center gap-2">
                       <Sun className="h-4 w-4 text-amber-500" />
                       <span className="text-xs">Light Mode</span>
                     </div>
-                    {theme === "light" && <Check className="h-3.5 w-3.5 text-[#006838]" />}
+                    {theme === "light" && <Check className="h-3.5 w-3.5 text-mutedInk" />}
                   </button>
 
                   <button
                     type="button"
                     aria-pressed={theme === "dark"}
                     onClick={() => setThemeMode("dark")}
-                    className={`nb-crisp-card-lift flex items-center justify-between rounded-xl p-3 border transition ${
-                      theme === "dark"
-                        ? "border-[#006838] bg-[#F4FBF7] dark:bg-emerald-950/40 ring-2 ring-[#006838]/30 font-bold"
-                        : "border-[#E5E5EA] bg-[#FAFAFC] hover:border-[#D1D1D6] text-ink"
-                    }`}
+                    className={` flex items-center justify-between rounded-xl p-3 border transition ${
+ theme === "dark"
+ ? "border-ink bg-positiveSoft ring-2 ring-ink/30 font-semibold"
+ : "border-borderSubtle bg-surfaceAlt hover:border-borderInteractive text-ink"
+ }`}
                   >
                     <div className="flex items-center gap-2">
                       <Moon className="h-4 w-4 text-indigo-400" />
                       <span className="text-xs">Dark Mode</span>
                     </div>
-                    {theme === "dark" && <Check className="h-3.5 w-3.5 text-[#006838]" />}
+                    {theme === "dark" && <Check className="h-3.5 w-3.5 text-mutedInk" />}
                   </button>
                 </div>
               </div>
 
               {/* Nigerian Cultural Artwork Theme Selector */}
-              <div className="rounded-2xl border border-[#006838]/20 bg-white p-4 space-y-3 shadow-sm">
-                <div className="flex items-center justify-between border-b border-[#E5E5EA] pb-3">
+              <div className="rounded-2xl border border-ink/20 bg-surface p-4 space-y-3 shadow-sm">
+                <div className="flex items-center justify-between border-b border-borderSubtle pb-3">
                   <div className="flex items-center gap-2">
-                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#E6F5ED] text-[#006838]">
+                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-surfaceSubtle text-ink">
                       <Palette className="h-4 w-4" />
                     </div>
                     <div>
-                      <p className="font-bold text-[#1C1C1E]">Nigerian Cultural Artwork Theme</p>
-                      <p className="text-[11px] text-[#5E5E64]">Authentic heritage textile &amp; bronze watermark on app background</p>
+                      <p className="font-semibold text-ink">Nigerian Cultural Artwork Theme</p>
+                      <p className="text-xs text-mutedInk">Authentic heritage textile &amp; bronze watermark on app background</p>
                     </div>
                   </div>
-                  <span className="rounded-full bg-[#E6F5ED] px-2.5 py-0.5 text-[10px] font-bold text-[#006838]">
+                  <span className="rounded-full bg-positiveSoft px-2.5 py-0.5 text-xs font-semibold text-positiveSoftInk">
                     Live Canvas
                   </span>
                 </div>
@@ -463,25 +463,25 @@ export function FileSettingsModal({ isOpen, onClose }: FileSettingsModalProps) {
                         type="button"
                         aria-pressed={isSelected}
                         onClick={() => handleArtMotifChange(motif.id)}
-                        className={`nb-crisp-card-lift text-left rounded-xl p-3 border transition flex flex-col justify-between ${
-                          isSelected
-                            ? "border-[#006838] bg-[#F4FBF7] ring-2 ring-[#006838]/30"
-                            : "border-[#E5E5EA] bg-[#FAFAFC] hover:border-[#D1D1D6] hover:bg-white"
-                        }`}
+                        className={` text-left rounded-xl p-3 border transition flex flex-col justify-between ${
+ isSelected
+ ? "border-ink bg-positiveSoft ring-2 ring-ink/30"
+ : "border-borderSubtle bg-surfaceAlt hover:border-borderInteractive hover:bg-surface"
+ }`}
                       >
                         <div>
                           <div className="flex items-center justify-between">
-                            <span className="font-bold text-xs text-[#1C1C1E]">{motif.name}</span>
+                            <span className="font-semibold text-xs text-ink">{motif.name}</span>
                             {isSelected && (
-                              <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#006838] text-white">
+                              <span className="flex h-4 w-4 items-center justify-center rounded-full bg-primary text-primary-foreground">
                                 <Check className="h-2.5 w-2.5" />
                               </span>
                             )}
                           </div>
-                          <span className="block text-[10px] font-semibold text-[#006838] mt-0.5">
+                          <span className="block text-xs font-semibold text-positive mt-0.5">
                             {motif.region}
                           </span>
-                          <p className="text-[11px] text-[#5E5E64] mt-1.5 leading-snug">
+                          <p className="text-xs text-mutedInk mt-1.5 leading-snug">
                             {motif.description}
                           </p>
                         </div>
@@ -491,12 +491,12 @@ export function FileSettingsModal({ isOpen, onClose }: FileSettingsModalProps) {
                 </div>
 
                 {/* Intensity Selector */}
-                <div className="pt-2 border-t border-[#E5E5EA] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div className="pt-2 border-t border-borderSubtle flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                   <div>
-                    <span className="font-bold text-[11px] text-[#1C1C1E]">Artwork Watermark Density</span>
-                    <p className="text-[10px] text-[#5E5E64]">Calibrated for zero eye strain &amp; maximum financial readability</p>
+                    <span className="font-semibold text-xs text-ink">Artwork Watermark Density</span>
+                    <p className="text-xs text-mutedInk">Calibrated for zero eye strain &amp; maximum financial readability</p>
                   </div>
-                  <div className="inline-flex rounded-full border border-[#D1D1D6] bg-[#F2F2F7] p-0.5">
+                  <div className="inline-flex rounded-full border border-borderInteractive bg-surfaceAlt p-0.5">
                     {ART_INTENSITIES.map((intensity) => {
                       const isSelected = artTheme.intensity === intensity.id;
                       return (
@@ -505,11 +505,11 @@ export function FileSettingsModal({ isOpen, onClose }: FileSettingsModalProps) {
                           type="button"
                           aria-pressed={isSelected}
                           onClick={() => handleArtIntensityChange(intensity.id)}
-                          className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${
-                            isSelected
-                              ? "bg-white text-[#1C1C1E] shadow-sm"
-                              : "text-[#5E5E64] hover:text-[#1C1C1E]"
-                          }`}
+                          className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+ isSelected
+ ? "bg-surface text-ink shadow-sm"
+ : "text-mutedInk hover:text-ink"
+ }`}
                         >
                           {intensity.id === "subtle" ? "Subtle" : intensity.id === "vibrant" ? "Vibrant" : "Minimal"}
                         </button>
@@ -519,54 +519,54 @@ export function FileSettingsModal({ isOpen, onClose }: FileSettingsModalProps) {
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-[#E5E5EA] bg-white p-4 space-y-3">
+              <div className="rounded-2xl border border-borderSubtle bg-surface p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="font-bold text-[#1C1C1E]">Default Interface Complexity</p>
-                    <p className="text-[11px] text-[#5E5E64]">Simple (Plain English) vs Pro (Double-Entry Debit/Credit View)</p>
+                    <p className="font-semibold text-ink">Default Interface Complexity</p>
+                    <p className="text-xs text-mutedInk">Simple (Plain English) vs Pro (Double-Entry Debit/Credit View)</p>
                   </div>
-                  <div className="inline-flex rounded-full border border-[#D1D1D6] bg-[#F2F2F7] p-1">
+                  <div className="inline-flex rounded-full border border-borderInteractive bg-surfaceAlt p-1">
                     <button
                       type="button"
                       onClick={() => setMode("simple")}
-                      className={`rounded-full px-3 py-1 text-xs font-bold transition ${
-                        mode === "simple" ? "bg-white text-[#1C1C1E] shadow-sm" : "text-[#5E5E64]"
-                      }`}
+                      className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+ mode === "simple" ? "bg-surface text-ink shadow-sm" : "text-mutedInk"
+ }`}
                     >
                       Simple
                     </button>
                     <button
                       type="button"
                       onClick={() => setMode("pro")}
-                      className={`rounded-full px-3 py-1 text-xs font-bold transition ${
-                        mode === "pro" ? "bg-white text-[#1C1C1E] shadow-sm" : "text-[#5E5E64]"
-                      }`}
+                      className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+ mode === "pro" ? "bg-surface text-ink shadow-sm" : "text-mutedInk"
+ }`}
                     >
                       Pro
                     </button>
                   </div>
                 </div>
 
-                <div className="border-t border-[#E5E5EA] pt-3 flex items-center justify-between">
+                <div className="border-t border-borderSubtle pt-3 flex items-center justify-between">
                   <div>
-                    <p className="font-bold text-[#1C1C1E]">Visual Comfort &amp; Razor-Sharp Rendering</p>
-                    <p className="text-[11px] text-[#5E5E64]">Hardware-composited zero-blur tile elevation active</p>
+                    <p className="font-semibold text-ink">Visual Comfort &amp; Razor-Sharp Rendering</p>
+                    <p className="text-xs text-mutedInk">Hardware-composited zero-blur tile elevation active</p>
                   </div>
-                  <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-[#00582E]">
+                  <span className="rounded-full bg-positiveSoft px-2.5 py-0.5 text-xs font-semibold text-positiveSoftInk">
                     Optimized
                   </span>
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-[#E5E5EA] bg-[#FAFAFC] p-4 flex items-center justify-between">
+              <div className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-4 flex items-center justify-between">
                 <div>
-                  <p className="font-bold text-[#1C1C1E]">Governance &amp; Access Controls</p>
-                  <p className="text-[11px] text-[#5E5E64]">Manage user roles, two-factor authentication, and data privacy</p>
+                  <p className="font-semibold text-ink">Governance &amp; Access Controls</p>
+                  <p className="text-xs text-mutedInk">Manage user roles, two-factor authentication, and data privacy</p>
                 </div>
                 <Link
                   href="/security"
                   onClick={onClose}
-                  className="nb-crisp-pill-lift inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#1C1C1E] px-4 text-xs font-semibold text-white shadow-sm hover:bg-black"
+                  className=" inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primaryHover"
                 >
                   <ShieldCheck className="h-3.5 w-3.5" />
                   <span>Security Hub</span>
@@ -577,9 +577,9 @@ export function FileSettingsModal({ isOpen, onClose }: FileSettingsModalProps) {
         </div>
 
         {/* Footer Actions */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E5EA] bg-[#F2F2F7] px-6 py-3.5">
-          <div className="flex items-center gap-2 text-[11px] text-[#5E5E64]">
-            <Award className="h-3.5 w-3.5 text-[#006838]" />
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-borderSubtle bg-surfaceAlt px-6 py-3.5">
+          <div className="flex items-center gap-2 text-xs text-mutedInk">
+            <Award className="h-3.5 w-3.5 text-mutedInk" />
             <span>NairaBooks 2026 · Built for Nigerian Commercial Entities</span>
           </div>
 
@@ -587,14 +587,14 @@ export function FileSettingsModal({ isOpen, onClose }: FileSettingsModalProps) {
             <Link
               href="/security"
               onClick={onClose}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#D1D1D6] bg-white px-4 text-xs font-semibold text-[#1C1C1E] hover:bg-[#F2F2F7]"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-borderInteractive bg-surface px-4 text-sm font-medium text-ink hover:bg-surfaceAlt"
             >
               <span>Full Governance</span>
             </Link>
             <button
               type="button"
               onClick={onClose}
-              className="nb-crisp-pill-lift inline-flex min-h-[38px] items-center rounded-full bg-[#006838] px-5 text-xs font-semibold text-white shadow-sm hover:bg-[#00552D]"
+              className=" inline-flex min-h-[38px] items-center rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground hover:bg-primaryHover"
             >
               <span>Done</span>
             </button>

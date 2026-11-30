@@ -1,5 +1,6 @@
 "use client";
 
+import { DashboardPageHeader } from "@/components/workspace/DashboardKit";
 import React, { useState } from "react";
 import Link from "next/link";
 import {
@@ -90,36 +91,25 @@ export function SettingsWorkspace() {
   };
 
   return (
-    <main id="main-content" className="mx-auto max-w-5xl px-4 py-6 space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[#E5E5EA] pb-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#006838] text-white text-xs font-bold">
-              ₦
-            </span>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1C1C1E]">
-              Basic User &amp; Company Settings
-            </h1>
-          </div>
-          <p className="text-xs text-[#5E5E64] mt-1">
-            Manage your corporate profile, Tax Act 2025 defaults, file operations, and workspace preferences.
-          </p>
-        </div>
-
-        <Link
-          href="/security"
-          className="nb-crisp-pill-lift inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#006838] px-5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#00552D]"
-        >
-          <ShieldCheck className="h-4 w-4" />
-          <span>Statutory Governance &amp; Audit</span>
-        </Link>
-      </div>
+    <main id="main-content" className="mx-auto max-w-7xl space-y-6 px-4 py-8 pb-sticky-clearance sm:px-6 sm:py-10 lg:px-10">
+      <DashboardPageHeader
+        pageTitle="Basic User & Company Settings"
+        summary="Manage your company profile, Tax Act 2025 defaults, file operations and workspace preferences."
+        actions={
+          <Link
+            href="/security"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-borderSubtle px-4 text-sm font-medium text-ink transition-colors hover:bg-surfaceSubtle"
+          >
+            <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+            <span>Statutory Governance &amp; Audit</span>
+          </Link>
+        }
+      />
 
       {statusMessage && (
         <div
           role="status"
-          className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-[#00582E]"
+          className="flex items-center gap-2 rounded-2xl bg-positiveSoft px-4 py-3 text-xs font-semibold text-positiveSoftInk"
         >
           <Check className="h-4 w-4 shrink-0" />
           <span>{statusMessage}</span>
@@ -131,52 +121,52 @@ export function SettingsWorkspace() {
         {/* Pillar 1: Company Profile */}
         <section
           aria-label="Company Identification"
-          className="rounded-2xl border border-[#E5E5EA] bg-white p-5 shadow-sm space-y-3"
+          className="rounded-2xl border border-borderSubtle bg-surface p-5 shadow-sm space-y-3"
         >
-          <div className="flex items-center gap-2.5 border-b border-[#E5E5EA] pb-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-[#006838]">
+          <div className="flex items-center gap-2.5 border-b border-borderSubtle pb-3">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-surfaceSubtle text-ink">
               <Building2 className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-[#1C1C1E]">Company Profile</h2>
-              <p className="text-[11px] text-[#5E5E64]">Registered Nigerian commercial entity info</p>
+              <h2 className="text-sm font-semibold text-ink">Company Profile</h2>
+              <p className="text-xs text-mutedInk">Registered Nigerian commercial entity info</p>
             </div>
           </div>
 
           <div className="space-y-2 text-xs">
-            <div className="flex items-center justify-between py-1 border-b border-slate-100">
-              <span className="text-[#5E5E64]">Legal Entity Name:</span>
-              <span className="font-bold text-[#1C1C1E]">NairaBooks Enterprise Limited</span>
+            <div className="flex items-center justify-between py-1 border-b border-borderSubtle">
+              <span className="text-mutedInk">Legal Entity Name:</span>
+              <span className="font-semibold text-ink">NairaBooks Enterprise Limited</span>
             </div>
-            <div className="flex items-center justify-between py-1 border-b border-slate-100">
-              <span className="text-[#5E5E64]">CAC Registration:</span>
-              <div className="flex items-center gap-2 font-mono font-bold text-[#1C1C1E]">
+            <div className="flex items-center justify-between py-1 border-b border-borderSubtle">
+              <span className="text-mutedInk">CAC Registration:</span>
+              <div className="flex items-center gap-2 tabular-nums font-semibold text-ink">
                 <span>RC-1849204</span>
                 <button
                   type="button"
                   onClick={() => handleCopy("RC-1849204", "rc")}
-                  className="text-[10px] text-[#006838] hover:underline"
+                  className="text-xs text-ink underline-offset-4 hover:underline"
                 >
                   {copiedKey === "rc" ? "Copied" : "Copy"}
                 </button>
               </div>
             </div>
-            <div className="flex items-center justify-between py-1 border-b border-slate-100">
-              <span className="text-[#5E5E64]">Tax ID (TIN):</span>
-              <div className="flex items-center gap-2 font-mono font-bold text-[#1C1C1E]">
+            <div className="flex items-center justify-between py-1 border-b border-borderSubtle">
+              <span className="text-mutedInk">Tax ID (TIN):</span>
+              <div className="flex items-center gap-2 tabular-nums font-semibold text-ink">
                 <span>28491048-0001</span>
                 <button
                   type="button"
                   onClick={() => handleCopy("28491048-0001", "tin")}
-                  className="text-[10px] text-[#006838] hover:underline"
+                  className="text-xs text-ink underline-offset-4 hover:underline"
                 >
                   {copiedKey === "tin" ? "Copied" : "Copy"}
                 </button>
               </div>
             </div>
             <div className="flex items-center justify-between py-1">
-              <span className="text-[#5E5E64]">Base Currency:</span>
-              <span className="font-mono font-bold text-[#006838]">NGN (₦)</span>
+              <span className="text-mutedInk">Base Currency:</span>
+              <span className="tabular-nums font-semibold text-positive">NGN (₦)</span>
             </div>
           </div>
         </section>
@@ -184,34 +174,34 @@ export function SettingsWorkspace() {
         {/* Pillar 2: Statutory Standards & Tax Act 2025 */}
         <section
           aria-label="Statutory Tax & Accounting Standards"
-          className="rounded-2xl border border-[#E5E5EA] bg-white p-5 shadow-sm space-y-3"
+          className="rounded-2xl border border-borderSubtle bg-surface p-5 shadow-sm space-y-3"
         >
-          <div className="flex items-center gap-2.5 border-b border-[#E5E5EA] pb-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-[#0F4C81]">
+          <div className="flex items-center gap-2.5 border-b border-borderSubtle pb-3">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-secondarySoft text-secondary">
               <Scale className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-[#1C1C1E]">Statutory Standards</h2>
-              <p className="text-[11px] text-[#5E5E64]">IFRS &amp; Nigeria Tax Act 2025 settings</p>
+              <h2 className="text-sm font-semibold text-ink">Statutory Standards</h2>
+              <p className="text-xs text-mutedInk">IFRS &amp; Nigeria Tax Act 2025 settings</p>
             </div>
           </div>
 
           <div className="space-y-2 text-xs">
-            <div className="flex items-center justify-between py-1 border-b border-slate-100">
-              <span className="text-[#5E5E64]">Accounting Standard:</span>
-              <span className="font-bold text-[#1C1C1E]">IFRS for SMEs (CAMA 2020)</span>
+            <div className="flex items-center justify-between py-1 border-b border-borderSubtle">
+              <span className="text-mutedInk">Accounting Standard:</span>
+              <span className="font-semibold text-ink">IFRS for SMEs (CAMA 2020)</span>
             </div>
-            <div className="flex items-center justify-between py-1 border-b border-slate-100">
-              <span className="text-[#5E5E64]">Tax Act 2025 Tier:</span>
-              <span className="font-bold text-emerald-800">Small Co. 0% CIT Active</span>
+            <div className="flex items-center justify-between py-1 border-b border-borderSubtle">
+              <span className="text-mutedInk">Tax Act 2025 Tier:</span>
+              <span className="font-semibold text-positiveSoftInk">Small Co. 0% CIT Active</span>
             </div>
-            <div className="flex items-center justify-between py-1 border-b border-slate-100">
-              <span className="text-[#5E5E64]">Standard VAT Rate:</span>
-              <span className="font-mono font-bold text-[#1C1C1E]">7.5%</span>
+            <div className="flex items-center justify-between py-1 border-b border-borderSubtle">
+              <span className="text-mutedInk">Standard VAT Rate:</span>
+              <span className="tabular-nums font-semibold text-ink">7.5%</span>
             </div>
             <div className="flex items-center justify-between py-1">
-              <span className="text-[#5E5E64]">Fiscal Year:</span>
-              <span className="font-bold text-[#1C1C1E]">FY2026 (Open)</span>
+              <span className="text-mutedInk">Fiscal Year:</span>
+              <span className="font-semibold text-ink">FY2026 (Open)</span>
             </div>
           </div>
         </section>
@@ -219,15 +209,15 @@ export function SettingsWorkspace() {
         {/* Pillar 3: Desktop File Operations */}
         <section
           aria-label="File and Data Operations"
-          className="rounded-2xl border border-[#E5E5EA] bg-white p-5 shadow-sm space-y-3"
+          className="rounded-2xl border border-borderSubtle bg-surface p-5 shadow-sm space-y-3"
         >
-          <div className="flex items-center gap-2.5 border-b border-[#E5E5EA] pb-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-purple-50 text-[#6B21A8]">
+          <div className="flex items-center gap-2.5 border-b border-borderSubtle pb-3">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-purple-50 ">
               <Save className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-[#1C1C1E]">File &amp; Data Operations</h2>
-              <p className="text-[11px] text-[#5E5E64]">Desktop-style file backup and exports</p>
+              <h2 className="text-sm font-semibold text-ink">File &amp; Data Operations</h2>
+              <p className="text-xs text-mutedInk">Desktop-style file backup and exports</p>
             </div>
           </div>
 
@@ -235,24 +225,24 @@ export function SettingsWorkspace() {
             <button
               type="button"
               onClick={handleExportBackupJson}
-              className="nb-crisp-pill-lift flex w-full items-center justify-between rounded-xl border border-[#D1D1D6] bg-white p-2.5 text-xs font-semibold text-[#1C1C1E] hover:border-[#006838]"
+              className=" flex w-full items-center justify-between rounded-xl border border-borderInteractive bg-surface p-2.5 text-xs font-semibold text-ink hover:border-ink"
             >
               <span className="flex items-center gap-2">
-                <Download className="h-3.5 w-3.5 text-[#006838]" />
+                <Download className="h-3.5 w-3.5 text-mutedInk" />
                 <span>Export Company Backup File (.json)</span>
               </span>
-              <span className="text-[10px] text-[#5E5E64]">JSON</span>
+              <span className="text-xs text-mutedInk">JSON</span>
             </button>
 
             <Link
               href="/reports"
-              className="nb-crisp-pill-lift flex items-center justify-between rounded-xl border border-[#D1D1D6] bg-white p-2.5 text-xs font-semibold text-[#1C1C1E] hover:border-[#006838]"
+              className=" flex items-center justify-between rounded-xl border border-borderInteractive bg-surface p-2.5 text-xs font-semibold text-ink hover:border-ink"
             >
               <span className="flex items-center gap-2">
-                <FileSpreadsheet className="h-3.5 w-3.5 text-[#0F4C81]" />
+                <FileSpreadsheet className="h-3.5 w-3.5 text-secondary" />
                 <span>Download Financial Statement Workbook (.xlsx)</span>
               </span>
-              <ExternalLink className="h-3 w-3 text-[#5E5E64]" />
+              <ExternalLink className="h-3 w-3 text-mutedInk" />
             </Link>
           </div>
         </section>
@@ -260,52 +250,52 @@ export function SettingsWorkspace() {
         {/* Pillar 4: Workspace Preferences */}
         <section
           aria-label="Workspace Preferences"
-          className="rounded-2xl border border-[#E5E5EA] bg-white p-5 shadow-sm space-y-3"
+          className="rounded-2xl border border-borderSubtle bg-surface p-5 shadow-sm space-y-3"
         >
-          <div className="flex items-center gap-2.5 border-b border-[#E5E5EA] pb-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-50 text-[#C25E00]">
+          <div className="flex items-center gap-2.5 border-b border-borderSubtle pb-3">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-warningSoft ">
               <Settings className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-[#1C1C1E]">Workspace Preferences</h2>
-              <p className="text-[11px] text-[#5E5E64]">Display density &amp; interaction mode</p>
+              <h2 className="text-sm font-semibold text-ink">Workspace Preferences</h2>
+              <p className="text-xs text-mutedInk">Display density &amp; interaction mode</p>
             </div>
           </div>
 
           <div className="space-y-3 pt-1 text-xs">
             <div className="flex items-center justify-between">
               <div>
-                <p className="font-bold text-[#1C1C1E]">Complexity Mode</p>
-                <p className="text-[11px] text-[#5E5E64]">Simple (Plain English) vs Pro (Accounting)</p>
+                <p className="font-semibold text-ink">Complexity Mode</p>
+                <p className="text-xs text-mutedInk">Simple (Plain English) vs Pro (Accounting)</p>
               </div>
-              <div className="inline-flex rounded-full border border-[#D1D1D6] bg-[#F2F2F7] p-1">
+              <div className="inline-flex rounded-full border border-borderInteractive bg-surfaceAlt p-1">
                 <button
                   type="button"
                   onClick={() => setMode("simple")}
-                  className={`rounded-full px-3 py-1 font-bold ${
-                    mode === "simple" ? "bg-white text-[#1C1C1E] shadow-sm" : "text-[#5E5E64]"
-                  }`}
+                  className={`rounded-full px-3 py-1 font-semibold ${
+ mode === "simple" ? "bg-surface text-ink shadow-sm" : "text-mutedInk"
+ }`}
                 >
                   Simple
                 </button>
                 <button
                   type="button"
                   onClick={() => setMode("pro")}
-                  className={`rounded-full px-3 py-1 font-bold ${
-                    mode === "pro" ? "bg-white text-[#1C1C1E] shadow-sm" : "text-[#5E5E64]"
-                  }`}
+                  className={`rounded-full px-3 py-1 font-semibold ${
+ mode === "pro" ? "bg-surface text-ink shadow-sm" : "text-mutedInk"
+ }`}
                 >
                   Pro
                 </button>
               </div>
             </div>
 
-            <div className="border-t border-[#E5E5EA] pt-2 flex items-center justify-between">
+            <div className="border-t border-borderSubtle pt-2 flex items-center justify-between">
               <div>
-                <p className="font-bold text-[#1C1C1E]">Zero-Blur Text Smoothing</p>
-                <p className="text-[11px] text-[#5E5E64]">Hardware-composited crisp font rendering</p>
+                <p className="font-semibold text-ink">Zero-Blur Text Smoothing</p>
+                <p className="text-xs text-mutedInk">Hardware-composited crisp font rendering</p>
               </div>
-              <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-[#00582E]">
+              <span className="rounded-full bg-positiveSoft px-2.5 py-0.5 text-xs font-semibold text-positiveSoftInk">
                 Active
               </span>
             </div>
@@ -315,19 +305,19 @@ export function SettingsWorkspace() {
         {/* Appearance & Color Scheme (Light / Dark Mode) */}
         <section
           aria-label="Appearance and Theme Mode"
-          className="rounded-2xl border border-borderSubtle bg-white dark:bg-[#1C1C1E] p-5 shadow-sm space-y-4"
+          className="rounded-2xl border border-borderSubtle bg-surface p-5 shadow-sm space-y-4"
         >
-          <div className="flex items-center justify-between border-b border-[#E5E5EA] dark:border-neutral-800 pb-3">
+          <div className="flex items-center justify-between border-b border-borderSubtle pb-3">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-warningSoft text-warningSoftInk ">
                 {theme === "dark" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
               </div>
               <div>
-                <h2 className="text-sm font-bold text-[#1C1C1E] dark:text-[#F2F2F7]">Appearance &amp; Dark Mode</h2>
-                <p className="text-[11px] text-[#5E5E64] dark:text-neutral-400">Switch between light paper theme and midnight dark theme</p>
+                <h2 className="text-sm font-semibold text-ink ">Appearance &amp; Dark Mode</h2>
+                <p className="text-xs text-mutedInk ">Switch between light paper theme and midnight dark theme</p>
               </div>
             </div>
-            <span className="rounded-full bg-surfaceAlt px-3 py-1 text-[11px] font-bold text-ink uppercase">
+            <span className="rounded-full bg-surfaceAlt px-3 py-1 text-xs font-semibold text-ink ">
               {theme} Mode
             </span>
           </div>
@@ -337,34 +327,34 @@ export function SettingsWorkspace() {
               type="button"
               aria-pressed={theme === "light"}
               onClick={() => setThemeMode("light")}
-              className={`nb-crisp-card-lift flex items-center justify-between rounded-xl p-3.5 border transition ${
-                theme === "light"
-                  ? "border-[#006838] bg-[#F4FBF7] ring-2 ring-[#006838]/30 font-bold"
-                  : "border-[#E5E5EA] bg-[#FAFAFC] hover:border-[#D1D1D6] text-ink"
-              }`}
+              className={` flex items-center justify-between rounded-xl p-3.5 border transition ${
+ theme === "light"
+ ? "border-ink bg-positiveSoft ring-2 ring-ink/30 font-semibold"
+ : "border-borderSubtle bg-surfaceAlt hover:border-borderInteractive text-ink"
+ }`}
             >
               <div className="flex items-center gap-2.5">
                 <Sun className="h-4 w-4 text-amber-500" />
                 <span className="text-xs font-semibold">Light Mode</span>
               </div>
-              {theme === "light" && <Check className="h-4 w-4 text-[#006838]" />}
+              {theme === "light" && <Check className="h-4 w-4 text-mutedInk" />}
             </button>
 
             <button
               type="button"
               aria-pressed={theme === "dark"}
               onClick={() => setThemeMode("dark")}
-              className={`nb-crisp-card-lift flex items-center justify-between rounded-xl p-3.5 border transition ${
-                theme === "dark"
-                  ? "border-[#006838] bg-[#F4FBF7] dark:bg-emerald-950/40 ring-2 ring-[#006838]/30 font-bold"
-                  : "border-[#E5E5EA] bg-[#FAFAFC] hover:border-[#D1D1D6] text-ink"
-              }`}
+              className={` flex items-center justify-between rounded-xl p-3.5 border transition ${
+ theme === "dark"
+ ? "border-ink bg-positiveSoft ring-2 ring-ink/30 font-semibold"
+ : "border-borderSubtle bg-surfaceAlt hover:border-borderInteractive text-ink"
+ }`}
             >
               <div className="flex items-center gap-2.5">
                 <Moon className="h-4 w-4 text-indigo-400" />
                 <span className="text-xs font-semibold">Dark Mode</span>
               </div>
-              {theme === "dark" && <Check className="h-4 w-4 text-[#006838]" />}
+              {theme === "dark" && <Check className="h-4 w-4 text-mutedInk" />}
             </button>
           </div>
         </section>
@@ -372,19 +362,19 @@ export function SettingsWorkspace() {
         {/* Pillar 5: Nigerian Cultural Artwork Theme */}
         <section
           aria-label="Nigerian Cultural Artwork Theme"
-          className="rounded-2xl border border-[#006838]/25 bg-white p-5 shadow-sm space-y-4"
+          className="rounded-2xl border border-ink/25 bg-surface p-5 shadow-sm space-y-4"
         >
-          <div className="flex items-center justify-between border-b border-[#E5E5EA] pb-3">
+          <div className="flex items-center justify-between border-b border-borderSubtle pb-3">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#E6F5ED] text-[#006838]">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-surfaceSubtle text-ink">
                 <Palette className="h-4 w-4" />
               </div>
               <div>
-                <h2 className="text-sm font-bold text-[#1C1C1E]">Nigerian Cultural Artwork Theme</h2>
-                <p className="text-[11px] text-[#5E5E64]">Authentic heritage textile &amp; bronze watermark across all app screens</p>
+                <h2 className="text-sm font-semibold text-ink">Nigerian Cultural Artwork Theme</h2>
+                <p className="text-xs text-mutedInk">Authentic heritage textile &amp; bronze watermark across all app screens</p>
               </div>
             </div>
-            <span className="rounded-full bg-[#E6F5ED] px-3 py-1 text-[11px] font-bold text-[#006838]">
+            <span className="rounded-full bg-positiveSoft px-3 py-1 text-xs font-semibold text-positiveSoftInk">
               Live Canvas Active
             </span>
           </div>
@@ -399,29 +389,29 @@ export function SettingsWorkspace() {
                   type="button"
                   aria-pressed={isSelected}
                   onClick={() => handleArtMotifChange(motif.id)}
-                  className={`nb-crisp-card-lift text-left rounded-xl p-3.5 border transition flex flex-col justify-between ${
-                    isSelected
-                      ? "border-[#006838] bg-[#F4FBF7] ring-2 ring-[#006838]/30 shadow-sm"
-                      : "border-[#E5E5EA] bg-[#FAFAFC] hover:border-[#D1D1D6] hover:bg-white"
-                  }`}
+                  className={` text-left rounded-xl p-3.5 border transition flex flex-col justify-between ${
+ isSelected
+ ? "border-ink bg-positiveSoft ring-2 ring-ink/30 shadow-sm"
+ : "border-borderSubtle bg-surfaceAlt hover:border-borderInteractive hover:bg-surface"
+ }`}
                 >
                   <div>
                     <div className="flex items-center justify-between">
-                      <span className="font-bold text-xs text-[#1C1C1E]">{motif.name}</span>
+                      <span className="font-semibold text-xs text-ink">{motif.name}</span>
                       {isSelected && (
-                        <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#006838] text-white">
+                        <span className="flex h-4 w-4 items-center justify-center rounded-full bg-primary text-primary-foreground">
                           <Check className="h-2.5 w-2.5" />
                         </span>
                       )}
                     </div>
-                    <span className="block text-[10px] font-semibold text-[#006838] mt-0.5">
+                    <span className="block text-xs font-semibold text-positive mt-0.5">
                       {motif.region}
                     </span>
-                    <p className="text-[11px] text-[#5E5E64] mt-2 leading-snug">
+                    <p className="text-xs text-mutedInk mt-2 leading-snug">
                       {motif.description}
                     </p>
                   </div>
-                  <p className="text-[10px] text-[#006838]/80 mt-3 pt-2 border-t border-[#E5E5EA]/70 italic">
+                  <p className="text-xs text-positive/80 mt-3 pt-2 border-t border-borderSubtle/70 italic">
                     {motif.culturalSymbolism}
                   </p>
                 </button>
@@ -430,12 +420,12 @@ export function SettingsWorkspace() {
           </div>
 
           {/* Watermark Intensity Options */}
-          <div className="pt-2 border-t border-[#E5E5EA] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs">
+          <div className="pt-2 border-t border-borderSubtle flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs">
             <div>
-              <p className="font-bold text-[#1C1C1E]">Artwork Watermark Density</p>
-              <p className="text-[11px] text-[#5E5E64]">Fine-tuned for zero visual fatigue and razor-sharp financial figures</p>
+              <p className="font-semibold text-ink">Artwork Watermark Density</p>
+              <p className="text-xs text-mutedInk">Fine-tuned for zero visual fatigue and razor-sharp financial figures</p>
             </div>
-            <div className="inline-flex rounded-full border border-[#D1D1D6] bg-[#F2F2F7] p-1">
+            <div className="inline-flex rounded-full border border-borderInteractive bg-surfaceAlt p-1">
               {ART_INTENSITIES.map((intensity) => {
                 const isSelected = artTheme.intensity === intensity.id;
                 return (
@@ -444,11 +434,11 @@ export function SettingsWorkspace() {
                     type="button"
                     aria-pressed={isSelected}
                     onClick={() => handleArtIntensityChange(intensity.id)}
-                    className={`rounded-full px-3.5 py-1 text-xs font-bold transition ${
-                      isSelected
-                        ? "bg-white text-[#1C1C1E] shadow-sm"
-                        : "text-[#5E5E64] hover:text-[#1C1C1E]"
-                    }`}
+                    className={`rounded-full px-3.5 py-1 text-xs font-semibold transition ${
+ isSelected
+ ? "bg-surface text-ink shadow-sm"
+ : "text-mutedInk hover:text-ink"
+ }`}
                   >
                     {intensity.label.split(" ")[0]}
                   </button>

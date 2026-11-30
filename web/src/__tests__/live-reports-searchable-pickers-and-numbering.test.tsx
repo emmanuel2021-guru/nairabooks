@@ -279,9 +279,9 @@ describe("Live Reports, Searchable Pickers, and 1-Based Numbering Suite", () => 
       );
       const tablist = screen.getByRole("tablist", { name: /Admin Pillars/i });
       expect(tablist).toBeInTheDocument();
-      // Verifies container has dark mode classes to avoid washed out gray box in dark mode
-      expect(tablist.className).toContain("dark:!bg-[#18181A]");
-      expect(tablist.className).toContain("dark:border-[#2C2C2E]");
+      // Colours come from theme tokens (light & dark); the selected pillar is marked for AT
+      expect(tablist.className).not.toMatch(/#[0-9A-Fa-f]{6}/);
+      expect(screen.getAllByRole("tab", { selected: true }).length).toBeGreaterThanOrEqual(1);
 
       const stockTab = screen.getByRole("tab", { name: /Stock, Jobs & Assets/i });
       expect(stockTab).toBeInTheDocument();

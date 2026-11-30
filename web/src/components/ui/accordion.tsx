@@ -14,7 +14,7 @@ const AccordionItem = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <AccordionPrimitive.Item
     ref={ref}
-    className={cn("border-b border-[#E5E5EA] last:border-b-0", className)}
+    className={cn("border-b border-borderSubtle last:border-b-0", className)}
     {...props}
   />
 ))
@@ -28,13 +28,13 @@ const AccordionTrigger = React.forwardRef<
     <AccordionPrimitive.Trigger
       ref={ref}
       className={cn(
-        "flex min-h-[52px] flex-1 items-center justify-between gap-4 py-4 text-left text-[15px] font-semibold tracking-[-0.015em] text-[#1C1C1E] transition-colors hover:text-[#006838] [&[data-state=open]>svg]:rotate-180",
+        "flex min-h-[52px] flex-1 items-center justify-between gap-4 py-4 text-left text-[15px] font-semibold tracking-[-0.015em] text-ink transition-colors hover:text-positive [&[data-state=open]>svg]:rotate-180",
         className
       )}
       {...props}
     >
       {children}
-      <ChevronDown className="h-4 w-4 shrink-0 text-[#5E5E64] transition-transform duration-200" />
+      <ChevronDown className="h-4 w-4 shrink-0 text-mutedInk transition-transform duration-200" />
     </AccordionPrimitive.Trigger>
   </AccordionPrimitive.Header>
 ))

@@ -3,10 +3,7 @@
 import React, { useEffect, useState } from "react";
 import {
   motion,
-  useMotionValue,
   useReducedMotion,
-  useSpring,
-  useTransform,
 } from "framer-motion";
 import {
   ArrowDownLeft,
@@ -260,64 +257,21 @@ export function ProductPreviewWindow() {
   const [scenarioId, setScenarioId] = useState<ScenarioId>("shop");
   const [accountantMode, setAccountantMode] = useState(false);
 
-  const mouseX = useMotionValue(0);
-  const mouseY = useMotionValue(0);
-  const rotateX = useSpring(useTransform(mouseY, [-0.5, 0.5], [4.5, -4.5]), {
-    stiffness: 180,
-    damping: 22,
-  });
-  const rotateY = useSpring(useTransform(mouseX, [-0.5, 0.5], [-5.0, 5.0]), {
-    stiffness: 180,
-    damping: 22,
-  });
-
   const activeScenario =
     SCENARIOS.find((item) => item.id === scenarioId) ?? SCENARIOS[0];
 
-  const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (prefersReduced || event.pointerType === "touch") return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    mouseX.set((event.clientX - rect.left) / rect.width - 0.5);
-    mouseY.set((event.clientY - rect.top) / rect.height - 0.5);
-  };
-
-  const resetPointer = () => {
-    mouseX.set(0);
-    mouseY.set(0);
-  };
-
   return (
-    <div
-      className="relative"
-      style={{ perspective: 1200 }}
-      onPointerMove={handlePointerMove}
-      onPointerLeave={resetPointer}
-    >
-      {/* Layered Depth Stack Cards behind Window */}
-      <motion.div
-        aria-hidden="true"
-        animate={prefersReduced ? undefined : { y: [0, -6, 0] }}
-        transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
-        className="pointer-events-none absolute -inset-x-4 -bottom-4 top-6 rounded-[28px] border border-[#E5E5EA] bg-[#F2F2F7]/80"
-      />
-
-      <motion.div
-        style={
-          prefersReduced
-            ? undefined
-            : { rotateX, rotateY, transformStyle: "preserve-3d" }
-        }
-      >
+    <div className="relative">
+      <motion.div>
         <Card
           data-testid="product-preview-window"
-          className="relative overflow-hidden border-[#E5E5EA] bg-white shadow-[0_28px_70px_-20px_rgba(28,28,30,0.18)]"
+          className="relative overflow-hidden rounded-xl border-ink/10 bg-surface shadow-window"
         >
           {/* Apple iPadOS / macOS Toolbar Header */}
-          <CardHeader className="space-y-4 border-b border-[#E5E5EA] bg-[#F8F8FA] p-5">
+          <CardHeader className="space-y-4 border-b border-borderSubtle bg-surfaceAlt p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div className="relative inline-flex h-10 w-10 items-center justify-center rounded-[12px] bg-[#006838] text-white shadow-sm">
+                <div className="relative inline-flex h-10 w-10 items-center justify-center rounded-xl bg-night text-white shadow-sm">
                   <Wallet className="h-5 w-5" strokeWidth={2.1} aria-hidden="true" />
                   <motion.span
                     aria-hidden="true"
@@ -332,18 +286,18 @@ export function ProductPreviewWindow() {
                   <span className="absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-white bg-[#10B981]" />
                 </div>
                 <div>
-                  <CardTitle className="text-[15px] font-semibold tracking-[-0.02em] text-[#1C1C1E]">
+                  <CardTitle className="text-[15px] font-semibold tracking-[-0.02em] text-ink">
                     Live Books · Ikeja &amp; Wuse
                   </CardTitle>
-                  <CardDescription className="text-xs text-[#5E5E64]">
-                    Tilt cursor across card, switch shops, or view accounting lines
+                  <CardDescription className="text-xs text-mutedInk">
+                    Switch businesses, or view the accounting lines
                   </CardDescription>
                 </div>
               </div>
 
               {/* Apple UISegmentedControl Switcher */}
               <div
-                className="inline-flex items-center rounded-[12px] bg-[#E5E5EA]/90 p-1"
+                className="inline-flex items-center rounded-xl bg-surfaceSubtle/90 p-1"
                 role="group"
                 aria-label="Preview view style"
               >
@@ -353,8 +307,8 @@ export function ProductPreviewWindow() {
                   aria-pressed={!accountantMode}
                   className={`relative min-h-[36px] rounded-[9px] px-3 text-xs font-semibold transition-colors ${
                     !accountantMode
-                      ? "text-[#1C1C1E]"
-                      : "text-[#5E5E64] hover:text-[#1C1C1E]"
+                      ? "text-ink"
+                      : "text-mutedInk hover:text-ink"
                   }`}
                 >
                   {!accountantMode && (
@@ -375,8 +329,8 @@ export function ProductPreviewWindow() {
                   aria-pressed={accountantMode}
                   className={`relative min-h-[36px] rounded-[9px] px-3 text-xs font-semibold transition-colors ${
                     accountantMode
-                      ? "text-[#1C1C1E]"
-                      : "text-[#5E5E64] hover:text-[#1C1C1E]"
+                      ? "text-ink"
+                      : "text-mutedInk hover:text-ink"
                   }`}
                 >
                   {accountantMode && (
@@ -411,14 +365,14 @@ export function ProductPreviewWindow() {
                     className={`relative min-h-[38px] rounded-full px-4 text-xs font-semibold transition-colors ${
                       isActive
                         ? "text-white"
-                        : "border border-[#D1D1D6] bg-white text-[#5E5E64] hover:text-[#1C1C1E]"
+                        : "border border-borderInteractive bg-white text-mutedInk hover:text-ink"
                     }`}
                   >
                     {isActive && (
                       <motion.span
                         layoutId="scenario-pill"
                         transition={{ type: "spring", stiffness: 380, damping: 30 }}
-                        className="absolute inset-0 rounded-full bg-[#1C1C1E]"
+                        className="absolute inset-0 rounded-full bg-night"
                       />
                     )}
                     <span className="relative z-10">{item.label}</span>
@@ -430,13 +384,13 @@ export function ProductPreviewWindow() {
 
           <CardContent className="space-y-4 p-5">
             {/* iOS Wallet Summary Tile */}
-            <div className="rounded-[18px] border border-[#E5E5EA] bg-[#F2F2F7]/75 p-4">
+            <div className="rounded-2xl border border-borderSubtle bg-surfaceAlt/75 p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <p className="text-xs font-medium text-[#5E5E64]">
+                  <p className="text-xs font-medium text-mutedInk">
                     {activeScenario.bankLabel}
                   </p>
-                  <p className="mt-1 nb-money-cell text-left text-2xl font-bold tracking-tight text-[#1C1C1E] sm:text-3xl">
+                  <p className="mt-1 nb-money-cell text-left text-2xl font-semibold tracking-normal text-ink sm:text-3xl">
                     <AnimatedNairaNumber value={activeScenario.netCashNaira} />
                   </p>
                 </div>
@@ -445,9 +399,9 @@ export function ProductPreviewWindow() {
                   Balanced
                 </Badge>
               </div>
-              <p className="mt-2 text-xs text-[#5E5E64]">
+              <p className="mt-2 text-xs text-mutedInk">
                 {activeScenario.summaryText} ·{" "}
-                <span className="font-semibold text-[#1C1C1E]">
+                <span className="font-semibold text-ink">
                   {activeScenario.feeLabel}
                 </span>
               </p>
@@ -455,14 +409,14 @@ export function ProductPreviewWindow() {
 
             {/* iOS InsetGrouped Transaction List */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between px-1 text-xs font-semibold text-[#5E5E64]">
+              <div className="flex items-center justify-between px-1 text-xs font-semibold text-mutedInk">
                 <span>
                   {accountantMode ? "Journal Lines" : "Where the money went"}
                 </span>
                 <span className="font-mono">Amount (₦)</span>
               </div>
 
-              <ul className="divide-y divide-[#E5E5EA] overflow-hidden rounded-[18px] border border-[#E5E5EA] bg-white">
+              <ul className="divide-y divide-borderSubtle overflow-hidden rounded-2xl border border-borderSubtle bg-white">
                 {activeScenario.lines.map((line, index) => (
                   <motion.li
                     key={`${activeScenario.id}-${accountantMode ? "acc" : "plain"}-${line.id}`}
@@ -480,10 +434,10 @@ export function ProductPreviewWindow() {
                       <span
                         className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] ${
                           line.direction === "in"
-                            ? "bg-[#E6F5ED] text-[#006838]"
+                            ? "bg-positiveSoft text-positive"
                             : line.direction === "tax"
-                              ? "bg-[#FEF9E6] text-[#784507]"
-                              : "bg-[#E5E5EA] text-[#1C1C1E]"
+                              ? "bg-warningSoft text-warningSoftInk"
+                              : "bg-surfaceSubtle text-ink"
                         }`}
                       >
                         {accountantMode ? (
@@ -499,19 +453,19 @@ export function ProductPreviewWindow() {
                         )}
                       </span>
                       <div className="min-w-0">
-                        <p className="truncate font-semibold text-[#1C1C1E]">
+                        <p className="truncate font-semibold text-ink">
                           {accountantMode
                             ? `${line.side} ${line.accountCode}`
                             : line.plainLabel}
                         </p>
                         {accountantMode && (
-                          <p className="truncate text-xs text-[#5E5E64]">
+                          <p className="truncate text-xs text-mutedInk">
                             {line.plainLabel}
                           </p>
                         )}
                       </div>
                     </div>
-                    <span className="nb-money-cell shrink-0 whitespace-nowrap text-sm font-semibold text-[#1C1C1E]">
+                    <span className="nb-money-cell shrink-0 whitespace-nowrap text-sm font-semibold text-ink">
                       {formatNaira(line.amountNaira)}
                     </span>
                   </motion.li>
@@ -520,11 +474,11 @@ export function ProductPreviewWindow() {
             </div>
           </CardContent>
 
-          <Separator className="bg-[#E5E5EA]" />
+          <Separator className="bg-surfaceSubtle" />
 
           <CardFooter className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
-            <div className="flex items-center gap-2 text-xs text-[#5E5E64]">
-              <Building2 className="h-3.5 w-3.5 text-[#006838]" strokeWidth={2.2} aria-hidden="true" />
+            <div className="flex items-center gap-2 text-xs text-mutedInk">
+              <Building2 className="h-3.5 w-3.5 text-positive" strokeWidth={2.2} aria-hidden="true" />
               <span>Nigeria Tax Act 2025 ready</span>
             </div>
 
@@ -535,42 +489,42 @@ export function ProductPreviewWindow() {
                   See Sample Receipt
                 </Button>
               </DialogTrigger>
-              <DialogContent className="rounded-[24px] sm:max-w-md">
+              <DialogContent className="rounded-2xl sm:max-w-md">
                 <DialogHeader>
-                  <DialogTitle className="flex items-center gap-2 text-[#1C1C1E]">
-                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] bg-[#E6F5ED] text-[#006838]">
+                  <DialogTitle className="flex items-center gap-2 text-ink">
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] bg-positiveSoft text-positive">
                       <Lock className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
                     </span>
                     Saved Receipt Record
                   </DialogTitle>
-                  <DialogDescription className="text-[#5E5E64]">
+                  <DialogDescription className="text-mutedInk">
                     Every entry keeps a clear record showing who entered it, the
                     date, and the tax set aside.
                   </DialogDescription>
                 </DialogHeader>
 
-                <div className="space-y-3 rounded-[18px] border border-[#E5E5EA] bg-[#F2F2F7]/75 p-4 text-sm">
-                  <div className="flex items-center justify-between border-b border-[#E5E5EA] pb-2">
-                    <span className="text-[#5E5E64]">Receipt Number</span>
-                    <span className="font-mono font-semibold text-[#1C1C1E]">
+                <div className="space-y-3 rounded-2xl border border-borderSubtle bg-surfaceAlt/75 p-4 text-sm">
+                  <div className="flex items-center justify-between border-b border-borderSubtle pb-2">
+                    <span className="text-mutedInk">Receipt Number</span>
+                    <span className="font-mono font-semibold text-ink">
                       {activeScenario.receiptNumber}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between border-b border-[#E5E5EA] pb-2">
-                    <span className="text-[#5E5E64]">Customer / Batch</span>
-                    <span className="font-semibold text-[#1C1C1E]">
+                  <div className="flex items-center justify-between border-b border-borderSubtle pb-2">
+                    <span className="text-mutedInk">Customer / Batch</span>
+                    <span className="font-semibold text-ink">
                       {activeScenario.customerName}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between border-b border-[#E5E5EA] pb-2">
-                    <span className="text-[#5E5E64]">Total Received</span>
-                    <span className="nb-money-cell font-semibold text-[#1C1C1E]">
+                  <div className="flex items-center justify-between border-b border-borderSubtle pb-2">
+                    <span className="text-mutedInk">Total Received</span>
+                    <span className="nb-money-cell font-semibold text-ink">
                       {formatNaira(activeScenario.netCashNaira)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-[#5E5E64]">7.5% VAT Pot</span>
-                    <span className="nb-money-cell font-semibold text-[#006838]">
+                    <span className="text-mutedInk">7.5% VAT Pot</span>
+                    <span className="nb-money-cell font-semibold text-positive">
                       {formatNaira(activeScenario.taxPotNaira)}
                     </span>
                   </div>

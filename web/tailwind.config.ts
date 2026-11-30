@@ -10,6 +10,22 @@ const config: Config = {
   			canvas: 'rgb(var(--nb-background) / <alpha-value>)',
   			surface: 'rgb(var(--nb-surface) / <alpha-value>)',
   			surfaceAlt: 'rgb(var(--nb-surface-muted) / <alpha-value>)',
+  			surfaceSubtle: 'rgb(var(--nb-surface-subtle) / <alpha-value>)',
+  			inkBody: 'rgb(var(--nb-ink-body) / <alpha-value>)',
+  			positive: 'rgb(var(--nb-positive) / <alpha-value>)',
+  			positiveSoft: 'rgb(var(--nb-positive-soft-bg) / <alpha-value>)',
+  			positiveSoftInk: 'rgb(var(--nb-positive-soft-foreground) / <alpha-value>)',
+  			brand: 'rgb(var(--nb-brand) / <alpha-value>)',
+  			night: 'rgb(var(--nb-night) / <alpha-value>)',
+  			sidebar: 'rgb(var(--nb-sidebar) / <alpha-value>)',
+  			highlight: 'rgb(var(--nb-highlight) / <alpha-value>)',
+  			violetSoft: 'rgb(var(--nb-violet-soft-bg) / <alpha-value>)',
+  			peachSoft: 'rgb(var(--nb-peach-soft-bg) / <alpha-value>)',
+  			accentGreen: 'rgb(var(--nb-accent-green) / <alpha-value>)',
+  			accentRed: 'rgb(var(--nb-accent-red) / <alpha-value>)',
+  			accentBlue: 'rgb(var(--nb-accent-blue) / <alpha-value>)',
+  			accentYellow: 'rgb(var(--nb-accent-yellow) / <alpha-value>)',
+  			accentSand: 'rgb(var(--nb-accent-sand) / <alpha-value>)',
   			ink: 'rgb(var(--nb-ink) / <alpha-value>)',
   			mutedInk: 'rgb(var(--nb-ink-muted) / <alpha-value>)',
   			borderSubtle: 'rgb(var(--nb-border) / <alpha-value>)',
@@ -58,6 +74,19 @@ const config: Config = {
   			input: 'hsl(var(--input))',
   			ring: 'hsl(var(--ring))'
   		},
+  		boxShadow: {
+  			window: 'var(--nb-shadow-window)',
+  			card: 'var(--nb-shadow-card)'
+  		},
+  		transitionTimingFunction: {
+  			'nb-standard': 'var(--nb-ease-standard)',
+  			'nb-out': 'var(--nb-ease-out)',
+  			'nb-in-out': 'var(--nb-ease-in-out)'
+  		},
+  		transitionDuration: {
+  			'nb-fast': 'var(--nb-duration-fast)',
+  			'nb-base': 'var(--nb-duration-base)'
+  		},
   		borderRadius: {
   			lg: 'var(--radius)',
   			md: 'calc(var(--radius) - 2px)',
@@ -66,26 +95,20 @@ const config: Config = {
   		fontFamily: {
   			heading: [
   				'NairaGlyphFallback',
+  				'var(--font-ios-sans)',
   				'-apple-system',
   				'BlinkMacSystemFont',
-  				'"SF Pro Display"',
-  				'"SF Pro Text"',
-  				'var(--font-ios-sans)',
   				'system-ui',
   				'Roboto',
-  				'"Samsung Sans"',
   				'sans-serif'
   			],
   			sans: [
   				'NairaGlyphFallback',
+  				'var(--font-ios-sans)',
   				'-apple-system',
   				'BlinkMacSystemFont',
-  				'"SF Pro Text"',
-  				'"SF Pro Display"',
-  				'var(--font-ios-sans)',
   				'system-ui',
   				'Roboto',
-  				'"Samsung Sans"',
   				'sans-serif'
   			],
   			mono: [
@@ -115,11 +138,56 @@ const config: Config = {
   				to: {
   					height: '0'
   				}
+  			},
+  			'nb-float': {
+  				from: { transform: 'translateY(-4px)' },
+  				to: { transform: 'translateY(4px)' }
+  			},
+  			'nb-rock': {
+  				from: { transform: 'rotate(-6deg)' },
+  				to: { transform: 'rotate(6deg)' }
+  			},
+  			'nb-drift': {
+  				from: { transform: 'translateY(0)' },
+  				to: { transform: 'translateY(6px)' }
+  			},
+  			'nb-tilt': {
+  				from: { transform: 'rotate(0deg)' },
+  				to: { transform: 'rotate(6deg)' }
+  			},
+  			'nb-appear': {
+  				from: { opacity: '0', transform: 'scale(0.8)' },
+  				to: { opacity: '1', transform: 'scale(1)' }
+  			},
+  			'nb-rise': {
+  				from: { opacity: '0', transform: 'translateY(8px)' },
+  				to: { opacity: '1', transform: 'translateY(0)' }
+  			},
+  			'nb-drop': {
+  				from: { opacity: '0', transform: 'translateY(-10px)' },
+  				to: { opacity: '1', transform: 'translateY(0)' }
+  			},
+  			'nb-grow-y': {
+  				from: { transform: 'scaleY(0)' },
+  				to: { transform: 'scaleY(1)' }
+  			},
+  			'nb-grow-x': {
+  				from: { transform: 'scaleX(0)' },
+  				to: { transform: 'scaleX(1)' }
   			}
   		},
   		animation: {
   			'accordion-down': 'accordion-down 0.22s ease-out',
-  			'accordion-up': 'accordion-up 0.22s ease-out'
+  			'accordion-up': 'accordion-up 0.22s ease-out',
+  			'nb-float': 'nb-float var(--nb-duration-float) ease infinite alternate',
+  			'nb-rock': 'nb-rock var(--nb-duration-float) ease infinite alternate',
+  			'nb-drift': 'nb-drift var(--nb-duration-float) ease infinite alternate',
+  			'nb-tilt': 'nb-tilt var(--nb-duration-float) ease infinite alternate',
+  			'nb-appear': 'nb-appear var(--nb-duration-base) ease-in var(--nb-delay-appear) both',
+  			'nb-rise': 'nb-rise var(--nb-duration-base) var(--nb-ease-out) both',
+  			'nb-drop': 'nb-drop var(--nb-duration-base) var(--nb-ease-out) both',
+  			'nb-grow-y': 'nb-grow-y var(--nb-duration-grow) var(--nb-ease-out) both',
+  			'nb-grow-x': 'nb-grow-x var(--nb-duration-grow) var(--nb-ease-out) both'
   		}
   	}
   },

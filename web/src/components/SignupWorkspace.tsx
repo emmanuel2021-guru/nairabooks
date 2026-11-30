@@ -1,30 +1,68 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { MotionConfig, motion, useReducedMotion } from "framer-motion";
-import { ArrowLeft, ArrowRight, Check } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { NairaBooksLoader } from "@/components/NairaBooksLoader";
 import { Button } from "@/components/ui/button";
-import { CompanyWizardStepOne } from "@/components/onboarding/CompanyWizardStepOne";
+import {
+  AuthSplitCard,
+  onboardItem,
+  type PanelTone,
+  PreviewWindow,
+  StepCounter,
+} from "@/components/onboarding/AuthSplitCard";
+import {
+  CompanyWizardStepOne,
+  CompanyWizardStepOnePreview,
+} from "@/components/onboarding/CompanyWizardStepOne";
 import {
   CompanyWizardStepFour,
+  CompanyWizardStepFourPreview,
   CompanyWizardStepThree,
+  CompanyWizardStepThreePreview,
   CompanyWizardStepTwo,
+  CompanyWizardStepTwoPreview,
   type WizardFormState,
 } from "@/components/onboarding/CompanyWizardStepsTwoThreeFour";
 
-const WIZARD_STEPS = [
-  { id: 1 as const, label: "1. Business" },
-  { id: 2 as const, label: "2. Company" },
-  { id: 3 as const, label: "3. Rules & Tax" },
-  { id: 4 as const, label: "4. Launch" },
-];
+const STEP_COUNT = 4;
+
+/** Per-step copy, preview tint and preview window title (tints follow the reference: blue, violet, peach). */
+const STEP_META: Record<1 | 2 | 3 | 4, { tone: PanelTone; window: string; description: string }> = {
+  1: {
+    tone: "blue",
+    window: "Chart of Accounts",
+    description: "Pick a setup and watch your Nigerian IFRS Chart of Accounts build itself on the right.",
+  },
+  2: {
+    tone: "violet",
+    window: "Company profile",
+    description: "Built around Nigerian business records. You can update addresses or RC/TIN details anytime later.",
+  },
+  3: {
+    tone: "peach",
+    window: "Books & tax",
+    description: "Four core accounting rules in one place, with your Nigeria Tax Act 2025 tier worked out live.",
+  },
+  4: {
+    tone: "green",
+    window: "Overview",
+    description: "Review your setup or edit any part. Launching creates your ledger and signs you in as Managing Director.",
+  },
+};
 
 export function SignupWorkspace() {
-  const prefersReduced = useReducedMotion();
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
-  const [direction, setDirection] = useState<1 | -1>(1);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const shownStep = useRef(step);
+
+  // Move focus to the new step's heading after a step change (not on first load).
+  useEffect(() => {
+    if (shownStep.current === step) return;
+    shownStep.current = step;
+    headingRef.current?.focus();
+  }, [step]);
   const [showGlCodes, setShowGlCodes] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -112,13 +150,11 @@ export function SignupWorkspace() {
     if (target === 4 && (formState.workspaceName.trim().length < 2 || formState.password.length < 8)) {
       const issue = validateStepTwo();
       if (issue) {
-        setDirection(1);
         setStep(2);
         setErrorMessage(issue);
         return;
       }
     }
-    setDirection(target >= step ? 1 : -1);
     setStep(target);
   }
 
@@ -134,7 +170,6 @@ export function SignupWorkspace() {
 
   function handleBack() {
     setErrorMessage(null);
-    setDirection(-1);
     if (step === 4) setStep(3);
     else if (step === 3) setStep(2);
     else if (step === 2) setStep(1);
@@ -144,7 +179,6 @@ export function SignupWorkspace() {
     e.preventDefault();
     const stepTwoIssue = validateStepTwo();
     if (stepTwoIssue) {
-      setDirection(-1);
       setStep(2);
       setErrorMessage(stepTwoIssue);
       return;
@@ -190,7 +224,6 @@ export function SignupWorkspace() {
         setErrorMessage(body.message ?? "Unable to create business account.");
         if (body.field === "email" || body.field === "password" || body.field === "fullName") {
           // Show the owner details step, where the email and password can be fixed.
-          setDirection(-1);
           setStep(2);
         }
         return;
@@ -232,184 +265,156 @@ export function SignupWorkspace() {
     }
   }
 
-  return (
-    <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-transparent text-[#1C1C1E]">
-        {/* iOS Vibrancy Translucent Wizard Header */}
-        <header className="nb-ios-glass sticky top-0 z-30 border-b border-[#E5E5EA]">
-          <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-4 px-4 sm:px-6">
-            <Link
-              href="/"
-              className="inline-flex min-h-[44px] items-center gap-2 text-base font-bold tracking-[-0.03em] text-[#1C1C1E]"
-            >
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] bg-[#006838] font-mono text-xs font-extrabold text-white shadow-sm">
-                ₦
-              </span>
-              <span>nairabooks</span>
-            </Link>
+  function handleFormSubmit(e: React.FormEvent) {
+    if (step < STEP_COUNT) {
+      e.preventDefault();
+      handleNext();
+      return;
+    }
+    void handleLaunchCompany(e);
+  }
 
-            <nav
-              aria-label="Company creation steps"
-              className="hidden items-center gap-1 rounded-full bg-[#E5E5EA]/85 p-1 md:flex"
-            >
-              {WIZARD_STEPS.map((item) => {
-                const isActive = step === item.id;
-                const isCompleted = step > item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => goToStep(item.id)}
-                    aria-current={isActive ? "step" : undefined}
-                    className={`relative inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-semibold transition-colors ${
-                      isActive
-                        ? "text-[#1C1C1E]"
-                        : isCompleted
-                          ? "text-[#006838]"
-                          : "text-[#5E5E64] hover:text-[#1C1C1E]"
-                    }`}
-                  >
-                    {isActive && (
-                      <motion.span
-                        layoutId="wizard-active-step-pill"
-                        transition={{ type: "spring", stiffness: 360, damping: 28 }}
-                        className="absolute inset-0 rounded-full bg-white shadow-sm"
-                      />
-                    )}
-                    {isCompleted && (
-                      <Check className="relative z-10 h-3 w-3 text-[#006838]" strokeWidth={2.5} aria-hidden="true" />
-                    )}
-                    <span className="relative z-10">{item.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
+  const meta = STEP_META[step];
+  const heading =
+    step === 1
+      ? "What kind of business do you run?"
+      : step === 2
+        ? "Tell us about your company and owner login."
+        : step === 3
+          ? "Set how your books record money and year-end dates."
+          : `Everything is lined up. Ready to launch ${formState.workspaceName || "your company"}?`;
 
-            <Button variant="outline" size="sm" asChild className="rounded-full">
-              <Link href="/login">Sign In</Link>
-            </Button>
-          </div>
+  const preview =
+    step === 1 ? (
+      <CompanyWizardStepOnePreview
+        setupMethod={formState.setupMethod}
+        selectedSector={formState.businessType}
+        selectedModules={formState.customModules}
+        showGlCodes={showGlCodes}
+        onToggleGlCodes={setShowGlCodes}
+      />
+    ) : step === 2 ? (
+      <CompanyWizardStepTwoPreview state={formState} />
+    ) : step === 3 ? (
+      <CompanyWizardStepThreePreview state={formState} />
+    ) : (
+      <CompanyWizardStepFourPreview state={formState} />
+    );
 
-          {/* Animated Step Progress Hairline */}
-          <div className="h-[3px] w-full bg-[#E5E5EA]" aria-hidden="true">
-            <motion.div
-              animate={{ width: `${(step / 4) * 100}%` }}
-              transition={prefersReduced ? { duration: 0 } : { type: "spring", stiffness: 260, damping: 26 }}
-              className="h-full bg-[#006838]"
-            />
-          </div>
-        </header>
-
-        <main id="main-content" className="mx-auto max-w-5xl px-4 py-8 pb-sticky-clearance sm:px-6 sm:py-10">
-          {errorMessage ? (
-            <div
-              role="alert"
-              aria-live="assertive"
-              className="mb-6 rounded-[16px] border border-[#DC2626]/35 bg-[#FEF2F2] px-4 py-3 text-sm font-medium text-[#B91C1C]"
-            >
-              {errorMessage}
-            </div>
-          ) : null}
-
-          {statusMessage ? (
-            <div
-              role="status"
-              aria-live="polite"
-              className="mb-6 rounded-[16px] border border-[#006838]/35 bg-[#E6F5ED] px-4 py-3 text-sm font-medium text-[#00582E]"
-            >
-              {statusMessage}
-            </div>
-          ) : null}
-
-          <form onSubmit={handleLaunchCompany} className="space-y-8">
-            {submitting ? (
-              <div className="fixed inset-0 z-50 overflow-y-auto bg-[#F2F2F7]">
-                <NairaBooksLoader
-                  heading={`Launching ${formState.workspaceName || "your Nigerian company"}...`}
-                />
-              </div>
-            ) : (
-            <motion.div
-              key={step}
-              initial={
-                prefersReduced
-                  ? false
-                  : { x: direction > 0 ? 34 : -34, y: 4 }
-              }
-              animate={{ x: 0, y: 0 }}
-              transition={{ type: "spring", stiffness: 320, damping: 28 }}
-            >
-              {step === 1 && (
-                <CompanyWizardStepOne
-                  setupMethod={formState.setupMethod}
-                  onSetupMethodChange={(m) => updateField("setupMethod", m)}
-                  selectedSector={formState.businessType}
-                  onSelectSector={(s) => updateField("businessType", s)}
-                  selectedModules={formState.customModules}
-                  onToggleModule={handleToggleModule}
-                  showGlCodes={showGlCodes}
-                  onToggleGlCodes={setShowGlCodes}
-                />
-              )}
-
-              {step === 2 && (
-                <CompanyWizardStepTwo
-                  state={formState}
-                  onChange={updateField}
-                  onFillDemo={handleFillDemo}
-                />
-              )}
-
-              {step === 3 && (
-                <CompanyWizardStepThree state={formState} onChange={updateField} />
-              )}
-
-              {step === 4 && (
-                <CompanyWizardStepFour state={formState} onJumpToStep={goToStep} />
-              )}
-            </motion.div>
-            )}
-
-            {/* Clean Natural-Flow Wizard Footer Controls */}
-            <div className="flex flex-col-reverse items-stretch justify-between gap-3 rounded-[20px] border border-[#E5E5EA] bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:px-6">
-              <div className="flex items-center justify-between gap-3 sm:justify-start">
-                {step > 1 ? (
-                  <Button type="button" variant="outline" onClick={handleBack}>
-                    <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                    Back
-                  </Button>
-                ) : (
-                  <Link
-                    href="/login"
-                    className="inline-flex min-h-[44px] items-center text-xs font-semibold text-[#5E5E64] hover:text-[#1C1C1E]"
-                  >
-                    Already registered? Sign in instead
-                  </Link>
-                )}
-                <span className="font-mono text-xs font-medium text-[#5E5E64]">
-                  Step {step} of 4
-                </span>
-              </div>
-
-              {step < 4 ? (
-                <Button type="button" variant="emerald" size="lg" onClick={handleNext}>
-                  <span>Continue to Step {step + 1}</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </Button>
-              ) : (
-                <Button type="submit" variant="emerald" size="lg" disabled={submitting}>
-                  <span>
-                    {submitting
-                      ? "Creating Nigerian Company..."
-                      : "Create Company & Launch Workspace"}
-                  </span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </Button>
-              )}
-            </div>
-          </form>
-        </main>
+  const form = (
+    <form onSubmit={handleFormSubmit} noValidate className="flex flex-1 flex-col gap-5">
+      <div {...onboardItem(0)}>
+        <StepCounter step={step} total={STEP_COUNT} />
       </div>
-    </MotionConfig>
+
+      <div {...onboardItem(1, "space-y-1.5")}>
+        <h1
+          ref={headingRef}
+          tabIndex={-1}
+          className="font-heading text-2xl font-semibold tracking-tight text-ink focus:outline-none focus-visible:rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        >
+          {heading}
+        </h1>
+        <p className="text-sm leading-relaxed text-mutedInk">{meta.description}</p>
+      </div>
+
+      {errorMessage ? (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="rounded-xl border border-destructive/35 bg-destructiveSoft px-4 py-3 text-sm font-medium text-destructiveSoftInk"
+        >
+          {errorMessage}
+        </div>
+      ) : null}
+
+      {statusMessage ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-xl border border-ink/25 bg-positiveSoft px-4 py-3 text-sm font-medium text-positiveSoftInk"
+        >
+          {statusMessage}
+        </div>
+      ) : null}
+
+      {step === 1 && (
+        <div {...onboardItem(2)}>
+          <CompanyWizardStepOne
+            setupMethod={formState.setupMethod}
+            onSetupMethodChange={(m) => updateField("setupMethod", m)}
+            selectedSector={formState.businessType}
+            onSelectSector={(s) => updateField("businessType", s)}
+            selectedModules={formState.customModules}
+            onToggleModule={handleToggleModule}
+          />
+        </div>
+      )}
+      {step === 2 && <CompanyWizardStepTwo state={formState} onChange={updateField} onFillDemo={handleFillDemo} />}
+      {step === 3 && <CompanyWizardStepThree state={formState} onChange={updateField} />}
+      {step === 4 && <CompanyWizardStepFour state={formState} onJumpToStep={goToStep} />}
+
+      <div {...onboardItem(6, "mt-auto flex flex-wrap items-center gap-3 pt-2")}>
+        {step > 1 ? (
+          <Button type="button" variant="outline" onClick={handleBack} disabled={submitting}>
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            Back
+          </Button>
+        ) : null}
+        <Button type="submit" variant="emerald" className="min-w-[12rem] flex-1" disabled={submitting}>
+          <span>
+            {step < STEP_COUNT
+              ? `Continue to Step ${step + 1}`
+              : submitting
+                ? "Creating Nigerian Company..."
+                : "Create Company & Launch Workspace"}
+          </span>
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </Button>
+      </div>
+
+      {step === 1 ? (
+        <p className="text-xs text-mutedInk">
+          Already registered?{" "}
+          <Link href="/login" className="font-semibold text-ink underline-offset-4 hover:underline">
+            Sign in instead
+          </Link>
+        </p>
+      ) : null}
+    </form>
+  );
+
+  return (
+    <div className="min-h-screen bg-surfaceAlt text-ink">
+      <header className="nb-ios-glass sticky top-0 z-30 border-b border-borderSubtle">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+          <Link href="/" className="inline-flex min-h-[44px] items-center gap-2 text-[15px] font-semibold text-ink">
+            <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-brand text-xs font-semibold text-white">
+              ₦
+            </span>
+            <span>nairabooks</span>
+          </Link>
+          <Button variant="outline" size="sm" asChild>
+            <Link href="/login">Sign In</Link>
+          </Button>
+        </div>
+      </header>
+
+      {submitting ? (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-surfaceAlt">
+          <NairaBooksLoader heading={`Launching ${formState.workspaceName || "your Nigerian company"}...`} />
+        </div>
+      ) : null}
+
+      <main id="main-content" className="mx-auto max-w-6xl px-4 py-8 pb-sticky-clearance sm:px-6 sm:py-12">
+        <AuthSplitCard
+          stepKey={step}
+          tone={meta.tone}
+          form={form}
+          previewLabel={step === 1 ? "Live chart of accounts preview" : undefined}
+          preview={<PreviewWindow title={meta.window}>{preview}</PreviewWindow>}
+        />
+      </main>
+    </div>
   );
 }

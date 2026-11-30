@@ -2,123 +2,202 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Design tokens — "Magic Beans" direction (calm white canvas, warm near-black ink,
+ * warm off-white panels, black pill actions, playful outline accents, soft layered shadow).
+ * Previous design: git branch design/backup-before-magicbeans (and design/backup-before-select).
+ */
 :root {
-  --nb-background: 242 242 247;
+  /* Surfaces */
+  --nb-background: 255 255 255;
   --nb-surface: 255 255 255;
-  --nb-surface-muted: 229 229 234;
-  --nb-ink: 28 28 30;
-  --nb-ink-muted: 94 94 100;
-  --nb-border: 229 229 234;
-  --nb-border-interactive: 174 174 178;
-  --nb-primary: 0 104 56;
-  --nb-primary-hover: 0 85 45;
-  --nb-primary-soft-bg: 230 245 237;
-  --nb-primary-soft-foreground: 0 88 46;
-  --nb-secondary: 15 76 129;
-  --nb-secondary-soft-bg: 234 243 252;
-  --nb-secondary-soft-foreground: 15 76 129;
+  --nb-surface-muted: 250 249 247;      /* warm off-white panel (#FAF9F7) */
+  --nb-surface-subtle: 240 240 240;     /* tag / pill fill (#F0F0F0) */
+
+  /* Ink */
+  --nb-ink: 26 26 25;                   /* #1A1A19 headings & primary text */
+  --nb-ink-body: 51 51 49;              /* #333331 paragraph copy */
+  --nb-ink-muted: 112 111 107;          /* #706F6B helper text (4.9:1 on white) */
+
+  /* Lines */
+  --nb-border: 240 240 240;             /* #F0F0F0 */
+  --nb-border-interactive: 210 210 210; /* #D2D2D2 */
+
+  /* Actions: black pill */
+  --nb-primary: 26 26 25;
+  --nb-primary-hover: 61 61 61;
+  --nb-primary-soft-bg: 250 249 247;
+  --nb-primary-soft-foreground: 26 26 25;
+
+  /* Informational blue */
+  --nb-secondary: 36 120 239;
+  --nb-secondary-soft-bg: 233 241 253;
+  --nb-secondary-soft-foreground: 29 90 190;
+
+  /* Money in / success */
+  --nb-positive: 22 128 74;
+  --nb-positive-soft-bg: 232 246 237;
+  --nb-positive-soft-foreground: 21 110 64;
+
   --nb-warning: 161 98 7;
   --nb-warning-soft-bg: 254 249 230;
   --nb-warning-soft-foreground: 120 69 7;
   --nb-destructive: 215 0 21;
   --nb-destructive-soft-bg: 254 242 242;
   --nb-destructive-soft-foreground: 185 28 28;
-  --nb-focus-ring: 0 104 56;
+  --nb-focus-ring: 26 26 25;
 
-  /* iOS 18 Cupertino Grouped System + Nigerian Emerald Accent */
-  --background: 240 16% 96%;
-  --foreground: 240 3.4% 11.4%;
+  /* Decorative outline accents (illustration strokes only, never text) */
+  --nb-accent-green: 85 184 122;
+  --nb-accent-red: 240 82 36;
+  --nb-accent-blue: 32 136 232;
+  --nb-accent-yellow: 248 208 60;
+  --nb-accent-sand: 227 226 224;
+
+  /* Workspace shell (CRM-dashboard layout) */
+  --nb-sidebar: 250 249 247;            /* side panel, a step off the canvas */
+  --nb-highlight: 242 107 42;           /* active tab underline, primary chart series */
+  /* Onboarding flow preview panels (step 1 uses --nb-secondary-soft-bg) */
+  --nb-violet-soft-bg: 236 228 255;     /* #ECE4FF step 2 panel */
+  --nb-peach-soft-bg: 255 228 214;      /* #FFE4D6 step 3 panel */
+
+  /* Brand mark (Naira green) — logo only */
+  --nb-brand: 0 104 56;
+  /* Always-black pill (same in both themes; carries white text) */
+  --nb-night: 26 26 25;
+
+  /* Elevation */
+  --nb-shadow-window: 0 94px 38px rgba(0, 0, 0, 0.01), 0 53px 32px rgba(0, 0, 0, 0.02),
+    0 24px 24px rgba(0, 0, 0, 0.03), 0 6px 13px rgba(0, 0, 0, 0.04);
+  --nb-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.03);
+
+  /* Motion (shared with src/lib/motion.ts) */
+  --nb-ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --nb-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --nb-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --nb-duration-fast: 150ms;
+  --nb-duration-base: 300ms;
+  --nb-duration-float: 1000ms;
+  --nb-delay-appear: 200ms;
+  --nb-duration-grow: 500ms;          /* chart bars */
+  --nb-stagger-card: 40ms;
+  /* Depth Orbs loader (timings measured from the reference at 30fps) */
+  --nb-orbs-orbit: 3000ms;            /* pair & trio: one full turn, linear */
+  --nb-orbs-swap: 2800ms;             /* two swaps: 1.1s hold + 0.3s move each */
+  --nb-orbs-grid: 4000ms;             /* four hops: 0.7s hold + 0.3s move each */
+  --nb-orbs-swap-ease: cubic-bezier(0.65, 0, 0.35, 1);
+  /* Onboarding flow step entrance (measured from the reference at 30fps):
+     old step cuts out instantly, preview rises first, form items follow staggered. */
+  --nb-onboard-rise-preview: 12px;
+  --nb-onboard-rise-item: 8px;
+  --nb-onboard-item-delay: 120ms;     /* form starts this long after the preview */
+  --nb-onboard-stagger: 60ms;         /* between form items */
+
+  /* shadcn HSL tokens */
+  --background: 0 0% 100%;
+  --foreground: 60 2% 10%;
   --card: 0 0% 100%;
-  --card-foreground: 240 3.4% 11.4%;
+  --card-foreground: 60 2% 10%;
   --popover: 0 0% 100%;
-  --popover-foreground: 240 3.4% 11.4%;
-  --primary: 152 100% 20.4%;
+  --popover-foreground: 60 2% 10%;
+  --primary: 60 2% 10%;
   --primary-foreground: 0 0% 100%;
-  --secondary: 240 14% 92%;
-  --secondary-foreground: 240 3.4% 11.4%;
-  --muted: 240 14% 92%;
-  --muted-foreground: 240 3.2% 38%;
-  --accent: 240 14% 92%;
-  --accent-foreground: 240 3.4% 11.4%;
+  --secondary: 40 20% 98%;
+  --secondary-foreground: 60 2% 10%;
+  --muted: 40 20% 98%;
+  --muted-foreground: 45 2% 43%;
+  --accent: 40 20% 97%;
+  --accent-foreground: 60 2% 10%;
   --destructive: 0 84% 46%;
   --destructive-foreground: 0 0% 100%;
-  --border: 240 12% 90%;
-  --input: 240 8% 82%;
-  --ring: 152 100% 20.4%;
-  --radius: 0.875rem;
+  --border: 0 0% 94%;
+  --input: 0 0% 82%;
+  --ring: 60 2% 10%;
+  --radius: 0.75rem;
 
-  --nb-art-bg-base: #F2F2F7;
-  --nb-art-gradient: radial-gradient(circle 800px at 50% -100px, rgba(230, 245, 237, 0.85) 0%, rgba(242, 242, 247, 0.4) 65%, #F2F2F7 100%);
+  --nb-art-bg-base: #FFFFFF;
+  --nb-art-gradient: linear-gradient(#FFFFFF, #FFFFFF);
 }
 
 .dark {
-  --nb-background: 20 20 22;
-  --nb-surface: 28 28 30;
-  --nb-surface-muted: 44 44 46;
-  --nb-ink: 242 242 247;
-  --nb-ink-muted: 152 152 157;
-  --nb-border: 44 44 46;
-  --nb-border-interactive: 72 72 74;
-  --nb-primary: 52 199 89;
-  --nb-primary-hover: 48 180 80;
-  --nb-primary-soft-bg: 20 50 32;
-  --nb-primary-soft-foreground: 120 230 150;
-  --nb-secondary: 90 160 230;
-  --nb-secondary-soft-bg: 25 45 70;
-  --nb-secondary-soft-foreground: 140 195 255;
+  --nb-background: 20 20 19;
+  --nb-surface: 28 28 27;
+  --nb-surface-muted: 36 36 34;
+  --nb-surface-subtle: 46 46 44;
+  --nb-ink: 245 244 240;
+  --nb-ink-body: 214 213 208;
+  --nb-ink-muted: 163 162 157;
+  --nb-border: 46 46 44;
+  --nb-border-interactive: 74 74 71;
+  --nb-primary: 245 244 240;
+  --nb-primary-hover: 214 213 208;
+  --nb-primary-soft-bg: 36 36 34;
+  --nb-primary-soft-foreground: 245 244 240;
+  --nb-secondary: 96 165 250;
+  --nb-secondary-soft-bg: 25 45 75;
+  --nb-secondary-soft-foreground: 147 197 253;
+  --nb-positive: 74 222 128;
+  --nb-positive-soft-bg: 20 50 32;
+  --nb-positive-soft-foreground: 134 239 172;
   --nb-warning: 255 214 10;
   --nb-warning-soft-bg: 60 50 15;
   --nb-warning-soft-foreground: 255 225 100;
   --nb-destructive: 255 69 58;
   --nb-destructive-soft-bg: 65 22 22;
   --nb-destructive-soft-foreground: 255 120 110;
-  --nb-focus-ring: 52 199 89;
+  --nb-focus-ring: 245 244 240;
+  --nb-sidebar: 26 26 25;
+  --nb-highlight: 246 124 66;
+  --nb-violet-soft-bg: 44 36 70;
+  --nb-peach-soft-bg: 70 42 30;
 
-  /* HSL dark tokens */
-  --background: 240 5% 8%;
-  --foreground: 240 5% 96%;
-  --card: 240 4% 12%;
-  --card-foreground: 240 5% 96%;
-  --popover: 240 4% 12%;
-  --popover-foreground: 240 5% 96%;
-  --primary: 142 65% 48%;
-  --primary-foreground: 0 0% 100%;
-  --secondary: 240 4% 18%;
-  --secondary-foreground: 240 5% 96%;
-  --muted: 240 4% 18%;
-  --muted-foreground: 240 5% 65%;
-  --accent: 240 4% 20%;
-  --accent-foreground: 240 5% 96%;
+  --nb-shadow-window: 0 24px 48px rgba(0, 0, 0, 0.45), 0 6px 13px rgba(0, 0, 0, 0.3);
+  --nb-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3);
+
+  --background: 60 2% 8%;
+  --foreground: 50 10% 95%;
+  --card: 60 2% 11%;
+  --card-foreground: 50 10% 95%;
+  --popover: 60 2% 11%;
+  --popover-foreground: 50 10% 95%;
+  --primary: 50 10% 95%;
+  --primary-foreground: 60 2% 10%;
+  --secondary: 60 2% 15%;
+  --secondary-foreground: 50 10% 95%;
+  --muted: 60 2% 15%;
+  --muted-foreground: 50 3% 63%;
+  --accent: 60 2% 16%;
+  --accent-foreground: 50 10% 95%;
   --destructive: 0 75% 55%;
   --destructive-foreground: 0 0% 100%;
-  --border: 240 4% 20%;
-  --input: 240 4% 24%;
-  --ring: 142 65% 48%;
+  --border: 60 2% 18%;
+  --input: 60 2% 24%;
+  --ring: 50 10% 95%;
 
-  --nb-art-bg-base: #121214;
-  --nb-art-gradient: radial-gradient(circle 800px at 50% -100px, rgba(16, 50, 30, 0.5) 0%, rgba(18, 18, 20, 0.7) 65%, #121214 100%);
+  --nb-art-bg-base: #141413;
+  --nb-art-gradient: linear-gradient(#141413, #141413);
 }
 
 .dark body {
-  background-color: #121214;
-  color: #f2f2f7;
+  background-color: rgb(var(--nb-background));
+  color: rgb(var(--nb-ink));
 }
 
 .dark .nb-ios-glass {
-  background-color: rgba(28, 28, 30, 0.85);
+  background-color: rgba(28, 28, 27, 0.85);
 }
 
 /* ════════════════════════════════════════════════════════════════════
    UNIVERSAL DARK THEME CONTRAST & LEGIBILITY ENFORCEMENT
    Guarantees zero illegible dark headings, cards, or borders in dark mode
    ════════════════════════════════════════════════════════════════════ */
-.dark h1,
-.dark h2,
+.dark h1:not(.nb-summary-heading),
+.dark h2:not(.nb-summary-heading),
 .dark h3,
 .dark h4,
 .dark h5,
 .dark h6 {
-  color: #F2F2F7 !important;
+  color: rgb(var(--nb-ink)) !important;
 }
 
 .dark .text-\[\#1C1C1E\],
@@ -225,8 +304,8 @@ html {
 }
 
 body {
-  background-color: #f2f2f7;
-  color: #1c1c1e;
+  background-color: rgb(var(--nb-background));
+  color: rgb(var(--nb-ink));
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -243,8 +322,8 @@ body {
   left: -9999px;
   top: 0;
   z-index: 60;
-  background-color: #1c1c1e;
-  color: #ffffff;
+  background-color: rgb(var(--nb-primary));
+  color: rgb(var(--nb-background));
   padding: 0.625rem 1.25rem;
   border-radius: 9999px;
   font-weight: 600;
@@ -259,16 +338,20 @@ body {
   right: 0;
   z-index: 50;
 }
-@media (min-width: 768px) {
+@media (min-width: 1024px) {
   .nb-mobile-bottom-nav {
     display: none !important;
+  }
+  /* Workspace shell: make room for the fixed sidebar */
+  body:has(#nb-workspace-sidebar) {
+    padding-left: 16rem;
   }
 }
 
 .nb-skip-link:focus {
   left: 1rem;
   top: 1rem;
-  outline: 2px solid #006838;
+  outline: 2px solid rgb(var(--nb-focus-ring));
   outline-offset: 2px;
 }
 
@@ -280,9 +363,9 @@ body {
   font-display: swap;
 }
 
-/* Monetary cells strictly right-aligned tabular figures using Apple SF Mono / Geist Mono */
+/* Monetary cells: right-aligned tabular figures in the UI sans (dashboard style, no monospace) */
 .nb-money-cell {
-  font-family: "NairaGlyphFallback", "SF Mono", ui-monospace, SFMono-Regular, var(--font-ios-mono), Roboto, "Samsung Sans", monospace;
+  font-family: "NairaGlyphFallback", var(--font-ios-sans), -apple-system, BlinkMacSystemFont, system-ui, Roboto, "Samsung Sans", sans-serif;
   font-variant-numeric: tabular-nums;
   -webkit-font-feature-settings: "tnum";
   font-feature-settings: "tnum";
@@ -517,3 +600,172 @@ body {
   }
 }
 
+
+
+/* ── Depth Orbs loader (generated: orbit paths & depth = scale/opacity/blur) ── */
+
+@keyframes nb-orbs-pair {
+  0.00% { transform: translate(calc(var(--nb-orb) * 0.509), calc(var(--nb-orb) * -0.318)) scale(0.860); opacity: 0.640; filter: blur(0.75px); }
+  4.17% { transform: translate(calc(var(--nb-orb) * 0.530), calc(var(--nb-orb) * -0.246)) scale(0.896); opacity: 0.733; filter: blur(0.56px); }
+  8.33% { transform: translate(calc(var(--nb-orb) * 0.515), calc(var(--nb-orb) * -0.157)) scale(0.930); opacity: 0.820; filter: blur(0.38px); }
+  12.50% { transform: translate(calc(var(--nb-orb) * 0.465), calc(var(--nb-orb) * -0.057)) scale(0.959); opacity: 0.895; filter: blur(0.22px); }
+  16.67% { transform: translate(calc(var(--nb-orb) * 0.383), calc(var(--nb-orb) * 0.047)) scale(0.981); opacity: 0.952; filter: blur(0.10px); }
+  20.83% { transform: translate(calc(var(--nb-orb) * 0.275), calc(var(--nb-orb) * 0.147)) scale(0.995); opacity: 0.988; filter: blur(0.03px); }
+  25.00% { transform: translate(calc(var(--nb-orb) * 0.148), calc(var(--nb-orb) * 0.237)) scale(1.000); opacity: 1.000; filter: blur(0.00px); }
+  29.17% { transform: translate(calc(var(--nb-orb) * 0.012), calc(var(--nb-orb) * 0.312)) scale(0.995); opacity: 0.988; filter: blur(0.03px); }
+  33.33% { transform: translate(calc(var(--nb-orb) * -0.126), calc(var(--nb-orb) * 0.365)) scale(0.981); opacity: 0.952; filter: blur(0.10px); }
+  37.50% { transform: translate(calc(var(--nb-orb) * -0.255), calc(var(--nb-orb) * 0.393)) scale(0.959); opacity: 0.895; filter: blur(0.22px); }
+  41.67% { transform: translate(calc(var(--nb-orb) * -0.366), calc(var(--nb-orb) * 0.394)) scale(0.930); opacity: 0.820; filter: blur(0.38px); }
+  45.83% { transform: translate(calc(var(--nb-orb) * -0.453), calc(var(--nb-orb) * 0.369)) scale(0.896); opacity: 0.733; filter: blur(0.56px); }
+  50.00% { transform: translate(calc(var(--nb-orb) * -0.509), calc(var(--nb-orb) * 0.318)) scale(0.860); opacity: 0.640; filter: blur(0.75px); }
+  54.17% { transform: translate(calc(var(--nb-orb) * -0.530), calc(var(--nb-orb) * 0.246)) scale(0.824); opacity: 0.547; filter: blur(0.94px); }
+  58.33% { transform: translate(calc(var(--nb-orb) * -0.515), calc(var(--nb-orb) * 0.157)) scale(0.790); opacity: 0.460; filter: blur(1.12px); }
+  62.50% { transform: translate(calc(var(--nb-orb) * -0.465), calc(var(--nb-orb) * 0.057)) scale(0.761); opacity: 0.385; filter: blur(1.28px); }
+  66.67% { transform: translate(calc(var(--nb-orb) * -0.383), calc(var(--nb-orb) * -0.047)) scale(0.739); opacity: 0.328; filter: blur(1.40px); }
+  70.83% { transform: translate(calc(var(--nb-orb) * -0.275), calc(var(--nb-orb) * -0.147)) scale(0.725); opacity: 0.292; filter: blur(1.47px); }
+  75.00% { transform: translate(calc(var(--nb-orb) * -0.148), calc(var(--nb-orb) * -0.237)) scale(0.720); opacity: 0.280; filter: blur(1.50px); }
+  79.17% { transform: translate(calc(var(--nb-orb) * -0.012), calc(var(--nb-orb) * -0.312)) scale(0.725); opacity: 0.292; filter: blur(1.47px); }
+  83.33% { transform: translate(calc(var(--nb-orb) * 0.126), calc(var(--nb-orb) * -0.365)) scale(0.739); opacity: 0.328; filter: blur(1.40px); }
+  87.50% { transform: translate(calc(var(--nb-orb) * 0.255), calc(var(--nb-orb) * -0.393)) scale(0.761); opacity: 0.385; filter: blur(1.28px); }
+  91.67% { transform: translate(calc(var(--nb-orb) * 0.366), calc(var(--nb-orb) * -0.394)) scale(0.790); opacity: 0.460; filter: blur(1.13px); }
+  95.83% { transform: translate(calc(var(--nb-orb) * 0.453), calc(var(--nb-orb) * -0.369)) scale(0.824); opacity: 0.547; filter: blur(0.94px); }
+  100.00% { transform: translate(calc(var(--nb-orb) * 0.509), calc(var(--nb-orb) * -0.318)) scale(0.860); opacity: 0.640; filter: blur(0.75px); }
+}
+
+@keyframes nb-orbs-trio {
+  0.00% { transform: translate(calc(var(--nb-orb) * 0.720), calc(var(--nb-orb) * 0.000)) scale(0.860); opacity: 0.640; filter: blur(0.75px); }
+  4.17% { transform: translate(calc(var(--nb-orb) * 0.695), calc(var(--nb-orb) * 0.119)) scale(0.896); opacity: 0.733; filter: blur(0.56px); }
+  8.33% { transform: translate(calc(var(--nb-orb) * 0.624), calc(var(--nb-orb) * 0.230)) scale(0.930); opacity: 0.820; filter: blur(0.38px); }
+  12.50% { transform: translate(calc(var(--nb-orb) * 0.509), calc(var(--nb-orb) * 0.325)) scale(0.959); opacity: 0.895; filter: blur(0.22px); }
+  16.67% { transform: translate(calc(var(--nb-orb) * 0.360), calc(var(--nb-orb) * 0.398)) scale(0.981); opacity: 0.952; filter: blur(0.10px); }
+  20.83% { transform: translate(calc(var(--nb-orb) * 0.186), calc(var(--nb-orb) * 0.444)) scale(0.995); opacity: 0.988; filter: blur(0.03px); }
+  25.00% { transform: translate(calc(var(--nb-orb) * 0.000), calc(var(--nb-orb) * 0.460)) scale(1.000); opacity: 1.000; filter: blur(0.00px); }
+  29.17% { transform: translate(calc(var(--nb-orb) * -0.186), calc(var(--nb-orb) * 0.444)) scale(0.995); opacity: 0.988; filter: blur(0.03px); }
+  33.33% { transform: translate(calc(var(--nb-orb) * -0.360), calc(var(--nb-orb) * 0.398)) scale(0.981); opacity: 0.952; filter: blur(0.10px); }
+  37.50% { transform: translate(calc(var(--nb-orb) * -0.509), calc(var(--nb-orb) * 0.325)) scale(0.959); opacity: 0.895; filter: blur(0.22px); }
+  41.67% { transform: translate(calc(var(--nb-orb) * -0.624), calc(var(--nb-orb) * 0.230)) scale(0.930); opacity: 0.820; filter: blur(0.38px); }
+  45.83% { transform: translate(calc(var(--nb-orb) * -0.695), calc(var(--nb-orb) * 0.119)) scale(0.896); opacity: 0.733; filter: blur(0.56px); }
+  50.00% { transform: translate(calc(var(--nb-orb) * -0.720), calc(var(--nb-orb) * 0.000)) scale(0.860); opacity: 0.640; filter: blur(0.75px); }
+  54.17% { transform: translate(calc(var(--nb-orb) * -0.695), calc(var(--nb-orb) * -0.119)) scale(0.824); opacity: 0.547; filter: blur(0.94px); }
+  58.33% { transform: translate(calc(var(--nb-orb) * -0.624), calc(var(--nb-orb) * -0.230)) scale(0.790); opacity: 0.460; filter: blur(1.12px); }
+  62.50% { transform: translate(calc(var(--nb-orb) * -0.509), calc(var(--nb-orb) * -0.325)) scale(0.761); opacity: 0.385; filter: blur(1.28px); }
+  66.67% { transform: translate(calc(var(--nb-orb) * -0.360), calc(var(--nb-orb) * -0.398)) scale(0.739); opacity: 0.328; filter: blur(1.40px); }
+  70.83% { transform: translate(calc(var(--nb-orb) * -0.186), calc(var(--nb-orb) * -0.444)) scale(0.725); opacity: 0.292; filter: blur(1.47px); }
+  75.00% { transform: translate(calc(var(--nb-orb) * -0.000), calc(var(--nb-orb) * -0.460)) scale(0.720); opacity: 0.280; filter: blur(1.50px); }
+  79.17% { transform: translate(calc(var(--nb-orb) * 0.186), calc(var(--nb-orb) * -0.444)) scale(0.725); opacity: 0.292; filter: blur(1.47px); }
+  83.33% { transform: translate(calc(var(--nb-orb) * 0.360), calc(var(--nb-orb) * -0.398)) scale(0.739); opacity: 0.328; filter: blur(1.40px); }
+  87.50% { transform: translate(calc(var(--nb-orb) * 0.509), calc(var(--nb-orb) * -0.325)) scale(0.761); opacity: 0.385; filter: blur(1.28px); }
+  91.67% { transform: translate(calc(var(--nb-orb) * 0.624), calc(var(--nb-orb) * -0.230)) scale(0.790); opacity: 0.460; filter: blur(1.13px); }
+  95.83% { transform: translate(calc(var(--nb-orb) * 0.695), calc(var(--nb-orb) * -0.119)) scale(0.824); opacity: 0.547; filter: blur(0.94px); }
+  100.00% { transform: translate(calc(var(--nb-orb) * 0.720), calc(var(--nb-orb) * -0.000)) scale(0.860); opacity: 0.640; filter: blur(0.75px); }
+}
+
+@keyframes nb-orbs-swap {
+  0.00% { transform: translate(calc(var(--nb-orb) * 0.000), calc(var(--nb-orb) * 0.000)) scale(1.000); opacity: 1.000; filter: blur(0.00px); animation-timing-function: var(--nb-orbs-swap-ease); }
+  39.29% { transform: translate(calc(var(--nb-orb) * 0.000), calc(var(--nb-orb) * 0.000)) scale(1.000); opacity: 1.000; filter: blur(0.00px); animation-timing-function: var(--nb-orbs-swap-ease); }
+  44.64% { transform: translate(calc(var(--nb-orb) * -0.750), calc(var(--nb-orb) * 0.000)) scale(0.860); opacity: 0.640; filter: blur(0.75px); animation-timing-function: var(--nb-orbs-swap-ease); }
+  50.00% { transform: translate(calc(var(--nb-orb) * 0.000), calc(var(--nb-orb) * 0.000)) scale(0.720); opacity: 0.280; filter: blur(1.50px); animation-timing-function: var(--nb-orbs-swap-ease); }
+  89.29% { transform: translate(calc(var(--nb-orb) * 0.000), calc(var(--nb-orb) * 0.000)) scale(0.720); opacity: 0.280; filter: blur(1.50px); animation-timing-function: var(--nb-orbs-swap-ease); }
+  94.64% { transform: translate(calc(var(--nb-orb) * 0.750), calc(var(--nb-orb) * 0.000)) scale(0.860); opacity: 0.640; filter: blur(0.75px); animation-timing-function: var(--nb-orbs-swap-ease); }
+  100.00% { transform: translate(calc(var(--nb-orb) * 0.000), calc(var(--nb-orb) * 0.000)) scale(1.000); opacity: 1.000; filter: blur(0.00px); }
+}
+
+@keyframes nb-orbs-grid-lead {
+  0.00% { transform: translate(calc(var(--nb-orb) * 0.600), calc(var(--nb-orb) * 0.600)) scale(1.000); opacity: 1.000; filter: blur(0.00px); animation-timing-function: var(--nb-orbs-swap-ease); }
+  17.50% { transform: translate(calc(var(--nb-orb) * 0.600), calc(var(--nb-orb) * 0.600)) scale(1.000); opacity: 1.000; filter: blur(0.00px); animation-timing-function: var(--nb-orbs-swap-ease); }
+  21.25% { transform: translate(calc(var(--nb-orb) * 0.000), calc(var(--nb-orb) * 0.600)) scale(0.937); opacity: 0.838; filter: blur(0.34px); animation-timing-function: var(--nb-orbs-swap-ease); }
+  25.00% { transform: translate(calc(var(--nb-orb) * -0.600), calc(var(--nb-orb) * 0.600)) scale(1.000); opacity: 1.000; filter: blur(0.00px); animation-timing-function: var(--nb-orbs-swap-ease); }
+  42.50% { transform: translate(calc(var(--nb-orb) * -0.600), calc(var(--nb-orb) * 0.600)) scale(1.000); opacity: 1.000; filter: blur(0.00px); animation-timing-function: var(--nb-orbs-swap-ease); }
+  46.25% { transform: translate(calc(var(--nb-orb) * -0.600), calc(var(--nb-orb) * 0.000)) scale(0.937); opacity: 0.838; filter: blur(0.34px); animation-timing-function: var(--nb-orbs-swap-ease); }
+  50.00% { transform: translate(calc(var(--nb-orb) * -0.600), calc(var(--nb-orb) * -0.600)) scale(1.000); opacity: 1.000; filter: blur(0.00px); animation-timing-function: var(--nb-orbs-swap-ease); }
+  67.50% { transform: translate(calc(var(--nb-orb) * -0.600), calc(var(--nb-orb) * -0.600)) scale(1.000); opacity: 1.000; filter: blur(0.00px); animation-timing-function: var(--nb-orbs-swap-ease); }
+  71.25% { transform: translate(calc(var(--nb-orb) * 0.000), calc(var(--nb-orb) * -0.600)) scale(0.937); opacity: 0.838; filter: blur(0.34px); animation-timing-function: var(--nb-orbs-swap-ease); }
+  75.00% { transform: translate(calc(var(--nb-orb) * 0.600), calc(var(--nb-orb) * -0.600)) scale(1.000); opacity: 1.000; filter: blur(0.00px); animation-timing-function: var(--nb-orbs-swap-ease); }
+  92.50% { transform: translate(calc(var(--nb-orb) * 0.600), calc(var(--nb-orb) * -0.600)) scale(1.000); opacity: 1.000; filter: blur(0.00px); animation-timing-function: var(--nb-orbs-swap-ease); }
+  96.25% { transform: translate(calc(var(--nb-orb) * 0.600), calc(var(--nb-orb) * 0.000)) scale(0.937); opacity: 0.838; filter: blur(0.34px); animation-timing-function: var(--nb-orbs-swap-ease); }
+  100.00% { transform: translate(calc(var(--nb-orb) * 0.600), calc(var(--nb-orb) * 0.600)) scale(1.000); opacity: 1.000; filter: blur(0.00px); }
+}
+@keyframes nb-orbs-grid-trail {
+  0%, 17.5% { opacity: 0; }
+  25% { opacity: 0.38; }
+  50% { opacity: 0.16; }
+  75%, 100% { opacity: 0.08; }
+}
+
+
+.nb-orbs {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  width: calc(var(--nb-orb) * 3.4);
+  height: calc(var(--nb-orb) * 3.4);
+  color: currentColor;
+}
+
+.nb-orb {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--nb-orb);
+  height: var(--nb-orb);
+  margin: calc(var(--nb-orb) / -2);
+  border-radius: 9999px;
+  background: currentColor;
+  /* Still pose (used when paused and for reduced motion) */
+  transform: var(--nb-orb-rest, none);
+  opacity: var(--nb-orb-rest-opacity, 1);
+  filter: blur(var(--nb-orb-rest-blur, 0px));
+}
+
+.nb-orbs[data-active="true"][data-variant="pair"] .nb-orb {
+  animation: nb-orbs-pair var(--nb-orbs-orbit) linear infinite;
+}
+.nb-orbs[data-active="true"][data-variant="trio"] .nb-orb {
+  animation: nb-orbs-trio var(--nb-orbs-orbit) linear infinite;
+}
+.nb-orbs[data-active="true"][data-variant="swap"] .nb-orb {
+  animation: nb-orbs-swap var(--nb-orbs-swap) infinite;
+}
+.nb-orbs[data-active="true"][data-variant="grid"] .nb-orb[data-role="lead"] {
+  animation: nb-orbs-grid-lead var(--nb-orbs-grid) infinite;
+}
+.nb-orbs[data-active="true"][data-variant="grid"] .nb-orb[data-role="trail"] {
+  animation: nb-orbs-grid-trail var(--nb-orbs-grid) linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nb-orbs .nb-orb {
+    animation: none !important;
+  }
+}
+
+/* ── Onboarding flow step entrance ───────────────────────────────────────────────────
+   Pure CSS so it also plays without JavaScript; each step remounts (React key) and
+   replays once. Index --nb-onboard-i sets each form item's place in the stagger. */
+@keyframes nb-onboard-rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--nb-onboard-rise, var(--nb-onboard-rise-item)));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.nb-onboard-preview {
+  --nb-onboard-rise: var(--nb-onboard-rise-preview);
+  animation: nb-onboard-rise var(--nb-duration-base) var(--nb-ease-out) both;
+}
+
+.nb-onboard-item {
+  animation: nb-onboard-rise var(--nb-duration-base) var(--nb-ease-out) both;
+  animation-delay: calc(var(--nb-onboard-item-delay) + var(--nb-onboard-i, 0) * var(--nb-onboard-stagger));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nb-onboard-preview,
+  .nb-onboard-item {
+    animation: none;
+  }
+}

@@ -17,7 +17,7 @@ describe("Overview dashboard for a real company", () => {
 
     const invoiceOld = { id: "i1", typeId: "sales-invoicing", reference: "INV-1", date: "2026-11-02", dueDate: "2026-11-10", amountNgn: 80_000, lineItems: [line(80_000)] };
     const invoiceNew = { id: "i2", typeId: "sales-invoicing", reference: "INV-2", date: "2026-11-20", dueDate: "2026-12-20", amountNgn: 20_000, lineItems: [line(20_000)] };
-    const receipt = { id: "r1", typeId: "receive-money", reference: "RCT-1", date: "2026-11-21", amountNgn: 30_000, lineItems: [line(30_000, { entryKind: "manual-item" })] };
+    const receipt = { id: "r1", typeId: "receive-money", reference: "RCT-1", date: "2026-11-21", amountNgn: 30_000, lineItems: [line(30_000, { entryKind: "invoice-link" })] };
     const bill = { id: "b1", typeId: "write-checks", reference: "CHQ-1", counterparty: "Landlord", date: "2026-11-05", amountNgn: 15_000, lineItems: [line(15_000, { accountCode: "6120" })] };
     for (const tx of [invoiceOld, invoiceNew, receipt, bill]) expect((await post(tx)).status).toBe(201);
     await writeRecordCollection("transactions", ws, JSON.stringify([invoiceOld, invoiceNew, receipt, bill].map((t) => ({ status: "Posted", counterparty: "Chika", whtAmountNgn: 0, ...t }))));

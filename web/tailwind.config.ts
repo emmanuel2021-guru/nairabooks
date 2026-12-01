@@ -21,6 +21,9 @@ const config: Config = {
   			highlight: 'rgb(var(--nb-highlight) / <alpha-value>)',
   			violetSoft: 'rgb(var(--nb-violet-soft-bg) / <alpha-value>)',
   			peachSoft: 'rgb(var(--nb-peach-soft-bg) / <alpha-value>)',
+  			moneyOut: 'rgb(var(--nb-money-out) / <alpha-value>)',
+  			moneyOutSoft: 'rgb(var(--nb-money-out-soft-bg) / <alpha-value>)',
+  			moneyOutInk: 'rgb(var(--nb-money-out-ink) / <alpha-value>)',
   			accentGreen: 'rgb(var(--nb-accent-green) / <alpha-value>)',
   			accentRed: 'rgb(var(--nb-accent-red) / <alpha-value>)',
   			accentBlue: 'rgb(var(--nb-accent-blue) / <alpha-value>)',
@@ -94,8 +97,9 @@ const config: Config = {
   		},
   		fontFamily: {
   			heading: [
-  				'NairaGlyphFallback',
+  				'var(--font-naira)',
   				'var(--font-ios-sans)',
+  				'NairaGlyphFallback',
   				'-apple-system',
   				'BlinkMacSystemFont',
   				'system-ui',
@@ -103,8 +107,9 @@ const config: Config = {
   				'sans-serif'
   			],
   			sans: [
-  				'NairaGlyphFallback',
+  				'var(--font-naira)',
   				'var(--font-ios-sans)',
+  				'NairaGlyphFallback',
   				'-apple-system',
   				'BlinkMacSystemFont',
   				'system-ui',
@@ -112,6 +117,7 @@ const config: Config = {
   				'sans-serif'
   			],
   			mono: [
+  				'var(--font-naira)',
   				'NairaGlyphFallback',
   				'"SF Mono"',
   				'ui-monospace',

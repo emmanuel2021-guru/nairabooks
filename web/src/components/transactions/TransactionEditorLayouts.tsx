@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import type { OpenDocument } from "@/components/reports/ledger-report-rows";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Check, Plus, Scale, Trash2 } from "lucide-react";
 import {
@@ -72,6 +73,10 @@ interface LayoutCanvasProps {
   readonly vatEnabled: boolean;
   readonly memo: string;
   readonly onMemoChange: (value: string) => void;
+  /** Receipts / payments: the party's unpaid invoices or bills, to tick off. */
+  readonly openDocuments?: readonly OpenDocument[];
+  readonly counterparty?: string;
+  readonly onLinkDocument?: (doc: OpenDocument) => void;
 }
 
 interface IndexedLineRow {
@@ -312,6 +317,9 @@ export function TransactionLayoutCanvas({
   vatEnabled,
   memo,
   onMemoChange,
+  openDocuments = [],
+  counterparty = "",
+  onLinkDocument,
 }: LayoutCanvasProps) {
   const prefersReduced = useReducedMotion();
 
@@ -596,18 +604,68 @@ export function TransactionLayoutCanvas({
               onClick={() =>
                 onAddLine(supportsDirectManualItems ? "invoice-link" : undefined)
               }
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-borderInteractive bg-surface px-3.5 text-sm font-medium text-ink hover:bg-surfaceAlt"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-borderInteractive bg-surface px-3.5 text-sm font-medium text-ink hover:bg-surfaceAlt"
             >
               <Plus className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
               <span>
                 {supportsDirectManualItems
                   ? isReceipt
-                    ? "Link Open Invoice"
-                    : "Link Open Bill"
+                    ? "Enter Invoice Manually"
+                    : "Enter Bill Manually"
                   : "Add Item"}
               </span>
             </button>
           </div>
+
+          {supportsDirectManualItems && (() => {
+            const unlinked = openDocuments.filter((d) => !lineItems.some((l) => l.linkedTxId === d.txId));
+            const docWord = isReceipt ? "invoice" : "bill";
+            if (!counterparty.trim()) {
+              return (
+                <p className="text-xs text-mutedInk">
+                  Choose the {isReceipt ? "customer" : "supplier"} above to see their unpaid {docWord}s.
+                </p>
+              );
+            }
+            if (unlinked.length === 0) {
+              return openDocuments.length === 0 ? (
+                <p className="text-xs text-mutedInk">
+                  {counterparty.trim()} has no unpaid {docWord}s.
+                </p>
+              ) : null;
+            }
+            return (
+              <ul aria-label={`Unpaid ${docWord}s for ${counterparty.trim()}`} className="space-y-2">
+                {unlinked.map((doc) => (
+                  <li key={doc.txId}>
+                    <button
+                      type="button"
+                      onClick={() => onLinkDocument?.(doc)}
+                      aria-label={`Pay ${docWord} ${doc.reference}, ${formatNaira(doc.outstandingNgn)} owed`}
+                      className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-2xl border border-borderInteractive bg-surface px-4 py-2.5 text-left transition-colors duration-nb-fast hover:bg-surfaceAlt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <Plus className="h-4 w-4 shrink-0 text-mutedInk" aria-hidden="true" />
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-semibold text-ink">{doc.reference}</span>
+                          <span className="block text-xs text-mutedInk">
+                            Issued {doc.date} · due {doc.dueDate}
+                            {doc.outstandingNgn < doc.totalNgn ? ` · part-paid of ${formatNaira(doc.totalNgn)}` : ""}
+                          </span>
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-right">
+                        <span className="block tabular-nums text-sm font-semibold text-ink">
+                          {formatNaira(doc.outstandingNgn)}
+                        </span>
+                        <span className="block text-xs text-mutedInk">owed</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            );
+          })()}
 
           {settlementRows.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-borderInteractive bg-surfaceAlt px-4 py-3 text-xs font-medium text-mutedInk">

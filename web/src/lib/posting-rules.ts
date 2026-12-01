@@ -24,6 +24,8 @@ export interface PostingLineInput {
   readonly entryKind?: string;
   /** Inventory item record id when the line was picked from the stock list. */
   readonly itemId?: string;
+  /** Receipts / payments: the invoice or bill record this line pays off. */
+  readonly linkedTxId?: string;
 }
 
 export interface PostingTransactionInput {
@@ -268,6 +270,8 @@ export function computeStockOnHand(
 /** +1 when the line brings stock in, -1 when it sends stock out. */
 const STOCK_DIRECTION: Readonly<Record<string, 1 | -1>> = {
   "sales-invoicing": -1,
+  "receive-money": -1,
+  payments: 1,
   "credit-memos": 1,
   "purchases-receive-inventory": 1,
   bills: 1,
@@ -534,6 +538,23 @@ const SETTLEMENT_TYPES: ReadonlySet<string> = new Set([
   "select-for-payroll",
 ]);
 
+/** Receipts and payments can carry direct items (a cash sale / purchase, no invoice). */
+const DIRECT_ITEM_TYPES: ReadonlySet<string> = new Set(["receive-money", "payments"]);
+
+function isDirectItem(tx: Pick<PostingTransactionInput, "typeId">, line: PostingLineInput): boolean {
+  return DIRECT_ITEM_TYPES.has(tx.typeId) && line.entryKind === "manual-item";
+}
+
+/**
+ * How much of a receipt / payment settles invoices or bills (naira). Direct items are
+ * cash sales / purchases and never touch receivables or payables.
+ */
+export function settledDocumentsAmount(tx: PostingTransactionInput): number {
+  let kobo = 0;
+  for (const line of activeLines(tx)) if (!isDirectItem(tx, line)) kobo += lineBaseKobo(line);
+  return kobo / 100;
+}
+
 /** Lines that count: settlement screens only count ticked or manually added lines. */
 function activeLines(tx: PostingTransactionInput): PostingLineInput[] {
   let lines = tx.lineItems ?? [];
@@ -555,25 +576,105 @@ function vatEnabled(tx: PostingTransactionInput): boolean {
   return toAmount(tx.vatAmountNgn ?? 0) > 0;
 }
 
+/**
+ * Types whose documents carry 7.5% VAT. On receipts and payments VAT applies to direct
+ * items only: linked invoices / bills already carried theirs. Must match `supportsVat` in
+ * transaction-editor-schemas.ts (a test checks this).
+ */
+export const VAT_TYPES: ReadonlySet<string> = new Set([
+  "quotes-sales-orders",
+  "sales-invoicing",
+  "invoice-time-expenses",
+  "receive-money",
+  "payments",
+  "credit-memos",
+  "purchase-orders",
+  "purchases-receive-inventory",
+  "bills",
+  "write-checks",
+  "vendor-credit-memos",
+]);
+
+/**
+ * Types where withholding tax can be deducted: on the document (invoice / bill / cheque)
+ * or when the money changes hands (receipt / payment). Must match `supportsWht` in
+ * transaction-editor-schemas.ts (a test checks this).
+ */
+export const WHT_TYPES: ReadonlySet<string> = new Set([
+  "sales-invoicing",
+  "invoice-time-expenses",
+  "receive-money",
+  "purchases-receive-inventory",
+  "bills",
+  "payments",
+  "write-checks",
+]);
+
 interface LineTotals {
   readonly subtotal: number;
   readonly vat: number;
   readonly wht: number;
 }
 
-function lineTotals(tx: PostingTransactionInput, lines: readonly PostingLineInput[], withWht: boolean): LineTotals {
+/** Subtotal, VAT and WHT in kobo, with the same rules the editor shows the user. */
+function lineTotals(tx: PostingTransactionInput, lines: readonly PostingLineInput[]): LineTotals {
   let subtotal = 0;
   let taxable = 0;
-  const vatOn = vatEnabled(tx);
+  const vatOn = VAT_TYPES.has(tx.typeId) && vatEnabled(tx);
   for (const line of lines) {
     const base = lineBaseKobo(line);
     subtotal += base;
-    if (vatOn && line.vatApplicable !== false) taxable += base;
+    // Linked invoices / bills already carried their VAT; only direct items add VAT here.
+    const settlesDocument = SETTLEMENT_TYPES.has(tx.typeId) && !isDirectItem(tx, line);
+    if (vatOn && line.vatApplicable !== false && !settlesDocument) taxable += base;
   }
   const vat = Math.round(taxable * 0.075);
-  const rate = withWht ? toAmount(tx.whtRatePct ?? 0) : 0;
+  const rate = WHT_TYPES.has(tx.typeId) ? toAmount(tx.whtRatePct ?? 0) : 0;
   const wht = rate > 0 ? Math.round(subtotal * (rate / 100)) : 0;
   return { subtotal, vat, wht };
+}
+
+export interface RecordTotals {
+  readonly subtotal: number;
+  readonly vatAmount: number;
+  readonly whtAmount: number;
+  /** What the record is worth: subtotal + VAT (WHT is shown separately). */
+  readonly grandTotal: number;
+  /** General journals only: debits equal credits and are above zero. */
+  readonly isBalanced: boolean;
+}
+
+/**
+ * The totals a Transactions Hub record shows in the editor and saves as `amountNgn` /
+ * `vatAmountNgn` / `whtAmountNgn`. The ledger posts from the same rules, so the reports
+ * that read saved records agree with the books.
+ */
+export function computeRecordTotals(tx: PostingTransactionInput): RecordTotals {
+  if (tx.typeId === "payroll-entry") {
+    const { gross } = computePayslip(tx.details);
+    return { subtotal: gross, vatAmount: 0, whtAmount: 0, grandTotal: gross, isBalanced: true };
+  }
+  if (tx.typeId === "inventory-adjustments" || tx.typeId === "assemblies") {
+    const { value } = computeStockCount(tx.typeId, tx.details);
+    return { subtotal: value, vatAmount: 0, whtAmount: 0, grandTotal: value, isBalanced: true };
+  }
+  if (tx.typeId === "general-journal") {
+    let dr = 0;
+    let cr = 0;
+    for (const l of tx.lineItems ?? []) {
+      dr += toKobo(toAmount(l.debitNgn ?? 0));
+      cr += toKobo(toAmount(l.creditNgn ?? 0));
+    }
+    return { subtotal: dr / 100, vatAmount: 0, whtAmount: 0, grandTotal: dr / 100, isBalanced: dr === cr && dr > 0 };
+  }
+  const t = lineTotals(tx, activeLines({ ...tx, amountNgn: 0 }));
+  return {
+    subtotal: t.subtotal / 100,
+    vatAmount: t.vat / 100,
+    whtAmount: t.wht / 100,
+    grandTotal: (t.subtotal + t.vat) / 100,
+    isBalanced: true,
+  };
 }
 
 export interface BuildPostingOptions {
@@ -615,7 +716,7 @@ export function buildPostingPlan(tx: PostingTransactionInput, options: BuildPost
     case "sales-invoicing":
     case "invoice-time-expenses":
     case "finance-charge": {
-      const t = lineTotals(tx, lines, true);
+      const t = lineTotals(tx, lines);
       const defaultRole: Role = tx.typeId === "finance-charge" ? "financeIncome" : "revenue";
       for (const line of lines) {
         j.credit(acc.lineOr(line, defaultRole, ["REVENUE"]), lineBaseKobo(line), `Sales - ${ref} (${party})`);
@@ -632,13 +733,30 @@ export function buildPostingPlan(tx: PostingTransactionInput, options: BuildPost
       break;
     }
     case "receive-money": {
-      const t = lineTotals(tx, lines, false);
-      j.debit(acc.role("bank"), t.subtotal, `Receipt - ${ref} from ${party}`);
-      j.credit(acc.role("receivable"), t.subtotal, `Customer payment - ${ref} (${party})`);
+      // Linked invoices settle the receivable. Direct items ("no invoice needed") are a
+      // cash sale: revenue, output VAT and, for stock items, cost of sales. The customer
+      // may withhold tax: less cash arrives and the WHT certificate is a tax credit.
+      const t = lineTotals(tx, lines);
+      for (const line of lines) {
+        if (!isDirectItem(tx, line)) {
+          j.credit(acc.role("receivable"), lineBaseKobo(line), `Customer payment - ${ref} (${party})`);
+          continue;
+        }
+        j.credit(acc.lineOr(line, "revenue", ["REVENUE"]), lineBaseKobo(line), `Cash sale - ${ref} (${party})`);
+        const item = stockItemFor(line);
+        const cost = item ? toKobo(lineQty(line) * stockItemUnitCost(item)) : 0;
+        if (item && cost > 0) {
+          j.debit(itemAccount(item, "glCogsAcct", "cogs"), cost, `Cost of sales - ${item.name} (${ref})`);
+          j.credit(itemAccount(item, "glInventoryAcct", "inventory"), cost, `Stock issued - ${item.name} (${ref})`);
+        }
+      }
+      j.credit(acc.role("outputVat"), t.vat, `Output VAT 7.5% - ${ref}`);
+      j.debit(acc.role("bank"), t.subtotal + t.vat - t.wht, `Receipt - ${ref} from ${party}`);
+      j.debit(acc.role("whtReceivable"), t.wht, `WHT deducted by customer - ${ref}`);
       break;
     }
     case "credit-memos": {
-      const t = lineTotals(tx, lines, false);
+      const t = lineTotals(tx, lines);
       for (const line of lines) {
         j.debit(acc.lineOr(line, "salesReturns", ["REVENUE"]), lineBaseKobo(line), `Sales return - ${ref} (${party})`);
         const item = stockItemFor(line);
@@ -657,7 +775,7 @@ export function buildPostingPlan(tx: PostingTransactionInput, options: BuildPost
     case "purchases-receive-inventory":
     case "bills":
     case "write-checks": {
-      const t = lineTotals(tx, lines, true);
+      const t = lineTotals(tx, lines);
       for (const line of lines) {
         const item = stockItemFor(line);
         const code =
@@ -678,13 +796,28 @@ export function buildPostingPlan(tx: PostingTransactionInput, options: BuildPost
     }
     case "payments":
     case "select-for-payment": {
-      const t = lineTotals(tx, lines, false);
-      j.debit(acc.role("payable"), t.subtotal, `Supplier payment - ${ref} to ${party}`);
-      j.credit(acc.role("bank"), t.subtotal, `Bank payment - ${ref} to ${party}`);
+      // Linked bills settle the payable. Direct items ("no bill needed") are a cash
+      // purchase: the expense or stock account, plus recoverable input VAT. WHT withheld
+      // at payment: the supplier is paid less and we owe the difference to NRS.
+      const t = lineTotals(tx, lines);
+      for (const line of lines) {
+        if (!isDirectItem(tx, line)) {
+          j.debit(acc.role("payable"), lineBaseKobo(line), `Supplier payment - ${ref} to ${party}`);
+          continue;
+        }
+        const item = stockItemFor(line);
+        const code = item
+          ? itemAccount(item, "glInventoryAcct", "inventory")
+          : acc.lineOr(line, "expense", ["EXPENSE", "ASSET"]);
+        j.debit(code, lineBaseKobo(line), `Cash purchase - ${ref} from ${party}`);
+      }
+      j.debit(acc.role("inputVat"), t.vat, `Input VAT 7.5% - ${ref}`);
+      j.credit(acc.role("bank"), t.subtotal + t.vat - t.wht, `Bank payment - ${ref} to ${party}`);
+      j.credit(acc.role("whtPayable"), t.wht, `WHT withheld - ${ref}`);
       break;
     }
     case "vendor-credit-memos": {
-      const t = lineTotals(tx, lines, false);
+      const t = lineTotals(tx, lines);
       for (const line of lines) {
         const item = stockItemFor(line);
         const code = item
@@ -717,7 +850,7 @@ export function buildPostingPlan(tx: PostingTransactionInput, options: BuildPost
       break;
     }
     case "void-checks": {
-      const t = lineTotals(tx, lines, false);
+      const t = lineTotals(tx, lines);
       j.debit(acc.role("bank"), t.subtotal, `Voided cheque - ${ref} (${party})`);
       j.credit(acc.role("payable"), t.subtotal, `Voided cheque reinstates payable - ${ref}`);
       break;
@@ -725,7 +858,7 @@ export function buildPostingPlan(tx: PostingTransactionInput, options: BuildPost
 
     // ---- Time & payroll ------------------------------------------------------------
     case "time-expense": {
-      const t = lineTotals(tx, lines, false);
+      const t = lineTotals(tx, lines);
       for (const line of lines) {
         j.debit(acc.lineOr(line, "expense", ["EXPENSE"]), lineBaseKobo(line), `Staff expense - ${ref} (${party})`);
       }
@@ -748,7 +881,7 @@ export function buildPostingPlan(tx: PostingTransactionInput, options: BuildPost
     }
     case "select-for-payroll": {
       // A batch of staff with their net pay: pay salaries straight from the bank.
-      const t = lineTotals(tx, lines, false);
+      const t = lineTotals(tx, lines);
       j.debit(acc.role("salaries"), t.subtotal, `Payroll batch - ${ref}`);
       j.credit(acc.role("bank"), t.subtotal, `Payroll batch paid - ${ref}`);
       break;
@@ -844,6 +977,8 @@ const LINE_ROLE_BY_TYPE: Readonly<Record<string, Role>> = {
   "vendor-credit-memos": "expense",
   "time-expense": "expense",
   "account-register": "revenue",
+  "receive-money": "revenue",
+  payments: "expense",
 };
 
 /** The account a new line of this transaction type should start on, if the chart has one. */
@@ -859,7 +994,8 @@ export function suggestLineAccountCode(
 // Cash movement (what actually went in or out of bank / cash)
 // ---------------------------------------------------------------------------------------
 
-const CASH_IN_TYPES: ReadonlySet<string> = new Set(["receive-money"]);
+/** Receipts, and voided cheques (the money goes back into the bank). */
+const CASH_IN_TYPES: ReadonlySet<string> = new Set(["receive-money", "void-checks"]);
 const CASH_OUT_TYPES: ReadonlySet<string> = new Set([
   "payments",
   "select-for-payment",
@@ -874,10 +1010,15 @@ const CASH_OUT_TYPES: ReadonlySet<string> = new Set([
  * them as well would double-count every settled sale or purchase.
  */
 export function cashMovement(
-  tx: Pick<PostingTransactionInput, "typeId" | "status" | "details"> & { readonly amountNgn?: number },
+  tx: Pick<PostingTransactionInput, "typeId" | "status" | "details"> & {
+    readonly amountNgn?: number;
+    readonly whtAmountNgn?: number;
+  },
 ): { readonly inNgn: number; readonly outNgn: number } {
   if (!isPostingTransaction(tx)) return { inNgn: 0, outNgn: 0 };
-  const amount = toAmount(tx.amountNgn ?? 0);
+  // Withheld tax never moves through the bank: the cash is the total less WHT.
+  const wht = WHT_TYPES.has(tx.typeId) ? toAmount(tx.whtAmountNgn ?? 0) : 0;
+  const amount = toAmount(tx.amountNgn ?? 0) - wht;
   if (tx.typeId === "payroll-entry") {
     return { inNgn: 0, outNgn: Math.max(0, computePayslip(tx.details).netPay) };
   }

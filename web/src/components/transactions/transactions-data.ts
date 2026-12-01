@@ -118,6 +118,8 @@ export interface TransactionLineItem {
   readonly entryKind?: "invoice-link" | "manual-item";
   /** Inventory item (Admin stock record id) when the line was picked from stock. */
   readonly itemId?: string;
+  /** Receipts / payments: the invoice or bill (record id) this line pays off. */
+  readonly linkedTxId?: string;
 }
 
 export interface TransactionRecord {

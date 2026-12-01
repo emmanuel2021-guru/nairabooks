@@ -13,7 +13,11 @@ import {
 import {
   buildPostingPlan,
   categoryFromIfrsElement,
+  isTrackedStockItem,
   koboToDecimalString,
+  parseAccountCode,
+  stockItemOpeningQty,
+  stockItemUnitCost,
   toAmount,
   toKobo,
   type PlannedLine,
@@ -824,7 +828,7 @@ const DEPR_TAGS = new Set(["DEPRECIATION_AND_AMORTISATION", "DEPRECIATION"]);
 
 /** Value-added bucket for an expense account: by IFRS tag, else by its name. */
 function classifyExpense(acct: ChartOfAccount): "tax" | "employees" | "finance" | "depreciation" | "bought-in" {
-  if (TAX_TAGS.has(acct.ifrsTag) || /income tax|cit/i.test(acct.name)) return "tax";
+  if (TAX_TAGS.has(acct.ifrsTag) || /income tax|\bcit\b/i.test(acct.name)) return "tax";
   if (EMP_TAGS.has(acct.ifrsTag) || /salar|payroll|wage|staff/i.test(acct.name)) return "employees";
   if (FIN_TAGS.has(acct.ifrsTag) || /interest|finance cost/i.test(acct.name)) return "finance";
   if (DEPR_TAGS.has(acct.ifrsTag) || /depreciation|amorti/i.test(acct.name)) return "depreciation";
@@ -1811,6 +1815,28 @@ export async function syncChartFromAdminRecords(
         memo: `Opening balance - ${name}`,
       });
     }
+  }
+
+  // Opening stock: each tracked item's opening quantity at its unit cost, on the item's
+  // inventory account, so the balance sheet and the inventory valuation report start from
+  // the same figure. Skipped when that inventory account already has a typed opening
+  // balance (the user booked the stock value there; adding items would count it twice).
+  const typedOpening = new Set(opening.map((l) => l.accountCode));
+  const stockItems = records.filter(
+    (r): r is PostingStockItem =>
+      typeof r === "object" && r !== null && (r as { module?: unknown }).module === "inventory",
+  );
+  const inventoryAccount =
+    state.accounts.find((a) => a.code === "1200") ??
+    state.accounts.find((a) => a.category === "ASSET" && /inventor|stock/i.test(a.name));
+  for (const item of stockItems) {
+    if (!isTrackedStockItem(item)) continue;
+    const kobo = toKobo(stockItemOpeningQty(item) * stockItemUnitCost(item));
+    if (kobo <= 0) continue;
+    const ownCode = parseAccountCode(item.details?.glInventoryAcct);
+    const code = state.accounts.some((a) => a.code === ownCode) ? ownCode! : inventoryAccount?.code;
+    if (!code || typedOpening.has(code)) continue;
+    opening.push({ accountCode: code, debitKobo: kobo, creditKobo: 0, memo: `Opening stock - ${item.name}` });
   }
 
   // The demo company's Admin balances are illustrative; its books carry their own history.

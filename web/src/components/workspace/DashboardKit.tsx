@@ -389,11 +389,16 @@ export function BarSeriesChart({
   secondaryName,
   ariaLabel,
   animationKey,
+  primaryClassName = "bg-highlight",
+  secondaryClassName = "bg-accentBlue",
 }: {
   readonly points: readonly BarPoint[];
   readonly primaryName: string;
   readonly secondaryName: string;
   readonly ariaLabel: string;
+  /** Background class of each series (dots and bars). */
+  readonly primaryClassName?: string;
+  readonly secondaryClassName?: string;
   /** Change to replay the growth (e.g. when the period changes). */
   readonly animationKey?: string;
 }) {
@@ -404,11 +409,11 @@ export function BarSeriesChart({
     <figure className="space-y-4">
       <figcaption className="flex flex-wrap items-center gap-5 text-[15px] text-inkBody">
         <span className="inline-flex items-center gap-2">
-          <span className="h-2.5 w-2.5 rounded-full bg-highlight" aria-hidden="true" />
+          <span className={`h-2.5 w-2.5 rounded-full ${primaryClassName}`} aria-hidden="true" />
           {primaryName}
         </span>
         <span className="inline-flex items-center gap-2">
-          <span className="h-2.5 w-2.5 rounded-full bg-accentBlue" aria-hidden="true" />
+          <span className={`h-2.5 w-2.5 rounded-full ${secondaryClassName}`} aria-hidden="true" />
           {secondaryName}
         </span>
       </figcaption>
@@ -422,12 +427,12 @@ export function BarSeriesChart({
             <span
               title={`${p.label} ${primaryName}: ${p.primaryLabel}`}
               style={{ height: `${Math.max(p.primaryPct, 2)}%`, transformOrigin: "bottom", ...barDelay(i) }}
-              className="w-full max-w-[28px] rounded-t-lg bg-highlight animate-nb-grow-y motion-reduce:animate-none"
+              className={`w-full max-w-[28px] rounded-t-lg ${primaryClassName} animate-nb-grow-y motion-reduce:animate-none`}
             />
             <span
               title={`${p.label} ${secondaryName}: ${p.secondaryLabel}`}
               style={{ height: `${Math.max(p.secondaryPct, 2)}%`, transformOrigin: "bottom", ...barDelay(i, 20) }}
-              className="w-full max-w-[28px] rounded-t-lg bg-accentBlue animate-nb-grow-y motion-reduce:animate-none"
+              className={`w-full max-w-[28px] rounded-t-lg ${secondaryClassName} animate-nb-grow-y motion-reduce:animate-none`}
             />
           </div>
         ))}

@@ -4,7 +4,7 @@
  */
 import { getWorkspaceLedgerForReporting } from "@/lib/bff-client";
 import { readDocument } from "@/lib/persistence";
-import { isPostingTransaction, toAmount } from "@/lib/posting-rules";
+import { isPostingTransaction, settledDocumentsAmount, toAmount, type PostingLineInput } from "@/lib/posting-rules";
 import type { ChartOfAccount, JournalVoucher } from "@/types/ledger";
 import type {
   CashflowBarPoint,
@@ -123,24 +123,46 @@ function percentChange(current: number, previous: number): string {
 function overdueInvoices(workspaceId: string, today: string): { list: OverdueInvoiceItem[]; count: number } {
   const raw = readDocument<unknown>(`records:transactions:${workspaceId}`);
   if (!Array.isArray(raw)) return { list: [], count: 0 };
-  type Tx = { id: string; typeId: string; status?: string; reference: string; counterparty: string; date: string; dueDate?: string; amountNgn: number; whtAmountNgn?: number };
+  type Tx = { id: string; typeId: string; status?: string; reference: string; counterparty: string; date: string; dueDate?: string; amountNgn: number; whtAmountNgn?: number; lineItems?: PostingLineInput[] };
   const txs = (raw as Tx[])
     .filter((t) => t && typeof t.typeId === "string" && isPostingTransaction(t))
     .sort((a, b) => a.date.localeCompare(b.date));
   const up = new Set(["sales-invoicing", "invoice-time-expenses", "finance-charge"]);
   const down = new Set(["receive-money", "credit-memos"]);
   const credits = new Map<string, number>();
+  /** Receipt lines linked to one invoice pay that invoice first. */
+  const directed = new Map<string, number>();
   for (const t of txs) {
     if (down.has(t.typeId)) {
       const k = t.counterparty.trim().toLowerCase();
-      credits.set(k, (credits.get(k) ?? 0) + toAmount(t.amountNgn));
+      // Direct items on a receipt are cash sales, not payments against invoices.
+      let settled = t.typeId === "receive-money" ? settledDocumentsAmount(t) : toAmount(t.amountNgn);
+      if (t.typeId === "receive-money") {
+        for (const l of t.lineItems ?? []) {
+          if (!l.linkedTxId || l.entryKind === "manual-item" || l.selected === false) continue;
+          const amt = toAmount(l.quantity ?? 1) * toAmount(l.unitPriceNgn ?? 0);
+          directed.set(l.linkedTxId, (directed.get(l.linkedTxId) ?? 0) + amt);
+          settled -= amt;
+        }
+      }
+      credits.set(k, (credits.get(k) ?? 0) + settled);
     }
+  }
+  // Linked payments first; any excess stays on the customer's account.
+  for (const t of txs) {
+    const pay = directed.get(t.id);
+    if (!pay || !up.has(t.typeId)) continue;
+    const k = t.counterparty.trim().toLowerCase();
+    const owed = toAmount(t.amountNgn) - toAmount(t.whtAmountNgn ?? 0);
+    const applied = Math.min(owed, pay);
+    directed.set(t.id, applied);
+    credits.set(k, (credits.get(k) ?? 0) + (pay - applied));
   }
   const overdue: Array<OverdueInvoiceItem & { due: string }> = [];
   for (const t of txs) {
     if (!up.has(t.typeId)) continue;
     const k = t.counterparty.trim().toLowerCase();
-    let open = toAmount(t.amountNgn) - toAmount(t.whtAmountNgn ?? 0);
+    let open = toAmount(t.amountNgn) - toAmount(t.whtAmountNgn ?? 0) - (directed.get(t.id) ?? 0);
     const available = credits.get(k) ?? 0;
     const applied = Math.min(open, available);
     credits.set(k, available - applied);

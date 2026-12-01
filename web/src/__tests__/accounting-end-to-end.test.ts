@@ -191,13 +191,13 @@ describe("5. every transaction type", () => {
 
     // Money in
     await ok({ typeId: "sales-invoicing", vatEnabled: true, lineItems: [line(30_000, { quantity: 2, itemId: RICE, accountCode: "4010 Retail Store & Online Revenue" })] });
-    await ok({ typeId: "receive-money", lineItems: [line(64_500, { entryKind: "manual-item" })] });
+    await ok({ typeId: "receive-money", lineItems: [line(64_500, { entryKind: "invoice-link" })] });
     await ok({ typeId: "credit-memos", lineItems: [line(30_000, { itemId: RICE, vatApplicable: false })] });
     await ok({ typeId: "finance-charge", lineItems: [line(1_000)] });
     await ok({ typeId: "invoice-time-expenses", lineItems: [line(5_000)] });
     // Money out
     await ok({ typeId: "bills", vatEnabled: true, whtRatePct: 5, lineItems: [line(50_000, { accountCode: "6175 Generator Repairs" })] });
-    await ok({ typeId: "payments", lineItems: [line(51_250, { entryKind: "manual-item" })] });
+    await ok({ typeId: "payments", lineItems: [line(51_250, { entryKind: "invoice-link" })] });
     await ok({ typeId: "purchases-receive-inventory", lineItems: [line(20_000, { quantity: 5, itemId: RICE, vatApplicable: false })] });
     await ok({ typeId: "vendor-credit-memos", lineItems: [line(20_000, { itemId: RICE, vatApplicable: false })] });
     await ok({ typeId: "write-checks", lineItems: [line(10_000, { accountCode: "6120 Occupancy & Rent Expense", vatApplicable: false })] });
@@ -294,8 +294,9 @@ describe("6. reports reflect what was entered", () => {
     expect(net(p, "1110")).toBe(543_750);
     // Receivables: +64,500 -64,500 -30,000 credit +1,000 finance charge +5,000 time invoice
     expect(net(p, "1120")).toBe(-24_000);
-    // Inventory: -40,000 COGS +100,000 received -20,000 returned to supplier +20,000 customer return -20,000 shrinkage
-    expect(net(p, "1200")).toBe(40_000);
+    // Inventory: +200,000 opening stock (10 bags x 20,000) -40,000 COGS +100,000 received
+    //            -20,000 returned to supplier +20,000 customer return -20,000 shrinkage
+    expect(net(p, "1200")).toBe(240_000);
     // Payables: +51,250 -51,250 +100,000 -20,000 +3,000 void -3,000 run
     expect(net(p, "2110")).toBe(-80_000);
     expect(net(p, "2210")).toBe(-4_500); // output VAT

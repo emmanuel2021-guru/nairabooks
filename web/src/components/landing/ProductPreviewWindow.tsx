@@ -413,7 +413,7 @@ export function ProductPreviewWindow() {
                 <span>
                   {accountantMode ? "Journal Lines" : "Where the money went"}
                 </span>
-                <span className="font-mono">Amount (₦)</span>
+                <span className="tabular-nums">Amount (₦)</span>
               </div>
 
               <ul className="divide-y divide-borderSubtle overflow-hidden rounded-2xl border border-borderSubtle bg-white">
@@ -441,7 +441,7 @@ export function ProductPreviewWindow() {
                         }`}
                       >
                         {accountantMode ? (
-                          <span className="font-mono text-[11px] font-bold">
+                          <span className="tabular-nums text-[11px] font-bold">
                             {line.side}
                           </span>
                         ) : line.direction === "in" ? (
@@ -506,7 +506,7 @@ export function ProductPreviewWindow() {
                 <div className="space-y-3 rounded-2xl border border-borderSubtle bg-surfaceAlt/75 p-4 text-sm">
                   <div className="flex items-center justify-between border-b border-borderSubtle pb-2">
                     <span className="text-mutedInk">Receipt Number</span>
-                    <span className="font-mono font-semibold text-ink">
+                    <span className="tabular-nums font-semibold text-ink">
                       {activeScenario.receiptNumber}
                     </span>
                   </div>

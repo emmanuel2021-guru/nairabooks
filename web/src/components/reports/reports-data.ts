@@ -2,6 +2,7 @@ import type { FrcnFinancialStatementPackage } from "@/types/ledger";
 import { loadAdminRecords } from "@/components/admin/admin-store";
 import { loadTransactions } from "@/components/transactions/transactions-store";
 import { parseNairaNumeric } from "@/components/admin/admin-maintain-data";
+import { isPostingTransaction } from "@/lib/posting-rules";
 import {
   agedPayablesRows,
   agedReceivablesRows,
@@ -331,7 +332,7 @@ export const REPORTS_CATALOG: readonly ReportDefinition[] = [
       if (pkg?.valueAddedStatement && pkg.valueAddedStatement.length > 0) {
         const rows: ReportRow[] = pkg.valueAddedStatement.map((va, idx) => ({
           id: `va-pkg-${idx}`,
-          isTotal: va.lineLabel.toLowerCase().includes("total") || va.lineLabel.toLowerCase().includes("value added created"),
+          isTotal: /^value added$/i.test(va.lineLabel.trim()),
           values: {
             lineLabel: va.lineLabel,
             amountNgn: parseNairaNumeric(va.amountNgn),
@@ -339,13 +340,16 @@ export const REPORTS_CATALOG: readonly ReportDefinition[] = [
           },
         }));
 
-        const totalCreated = rows.find((r) => r.isTotal)?.values.amountNgn ?? 0;
+        const byLabel = (re: RegExp) => rows.find((r) => re.test(String(r.values.lineLabel)));
+        const created = byLabel(/^value added$/i);
+        const labour = byLabel(/employees/i);
+        const retained = byLabel(/retained/i);
         return {
           rows,
           summaryKpis: [
-            { label: "Value Added Generated", value: formatNairaAmount(Number(totalCreated) || 0) },
-            { label: "Labor Share", value: rows[3]?.values.percentageShare ? `${rows[3].values.percentageShare}` : "0.0%" },
-            { label: "Retained Reinvestment", value: rows[6]?.values.percentageShare ? `${rows[6].values.percentageShare}` : "0.0%" },
+            { label: "Value Added Generated", value: formatNairaAmount(Number(created?.values.amountNgn) || 0) },
+            { label: "Labor Share", value: String(labour?.values.percentageShare ?? "0.0%") },
+            { label: "Retained Reinvestment", value: String(retained?.values.percentageShare ?? "0.0%") },
           ],
         };
       }
@@ -750,25 +754,30 @@ export const REPORTS_CATALOG: readonly ReportDefinition[] = [
         defaultValue: false,
       },
     ],
-    generateRows: () => {
-      const bankAccounts = loadAdminRecords().filter(
-        (r) =>
-          r.module === "accounts" &&
-          (r.category === "Assets — Current" || r.name.toLowerCase().includes("bank")),
-      );
+    generateRows: (pkg) => {
+      // Book balances come from the ledger (opening balances + every posted transaction).
+      // Only cash and bank accounts: receivables, stock and tax credits are not cash.
+      const isCash = (code: string, name: string) =>
+        /bank|cash|till|petty/i.test(name) && !/receivable|clearing.*card|withholding|wht|vat/i.test(name) && /^1[01]/.test(code);
+      const cashLines = pkg?.financialPosition
+        ? pkg.financialPosition.assetLines
+            .filter((l) => isCash(l.accountCode, l.accountName))
+            .map((l) => ({ code: l.accountCode, name: l.accountName, amount: parseNairaNumeric(l.amountNgn) }))
+        : loadAdminRecords()
+            .filter((r) => r.module === "accounts" && r.accountLevel !== "GROUP" && isCash(r.code, r.name))
+            .map((r) => ({ code: r.code, name: r.name, amount: parseNairaNumeric(r.primaryMetricValue) }));
 
       const rows: ReportRow[] = [];
       let totalBankBalance = 0;
 
-      for (const b of bankAccounts) {
-        const amt = parseNairaNumeric(b.primaryMetricValue);
-        totalBankBalance += amt;
+      for (const b of cashLines) {
+        totalBankBalance += b.amount;
         rows.push({
           id: `br-${b.code}`,
           values: {
             itemType: "General Ledger Ending Book Balance",
             refOrAccount: `${b.code} - ${b.name}`,
-            amountNgn: amt,
+            amountNgn: b.amount,
             status: "Book Balance",
           },
         });
@@ -904,21 +913,29 @@ export const REPORTS_CATALOG: readonly ReportDefinition[] = [
       },
     ],
     generateRows: () => {
+      // Tickets staff logged as billable to a client. Invoices (Invoice Time & Expenses)
+      // are already billed, and drafts / voided tickets were never logged.
       const timeTxs = loadTransactions().filter(
-        (t) => t.typeId === "time-expense" || t.typeId === "invoice-time-expenses",
+        (t) =>
+          t.typeId === "time-expense" &&
+          isPostingTransaction(t) &&
+          !/^no\b/i.test(t.details?.billableToClient ?? "Yes"),
       );
 
-      const rows: ReportRow[] = timeTxs.map((t) => ({
-        id: t.id,
-        values: {
-          ticketRef: t.reference,
-          consultant: t.details?.consultant || "Staff Consultant",
-          client: t.counterparty,
-          hours: Number(t.details?.hours ?? 1),
-          rate: parseNairaNumeric(t.details?.rate ?? "0") || t.amountNgn,
-          billableNgn: t.amountNgn,
-        },
-      }));
+      const rows: ReportRow[] = timeTxs.map((t) => {
+        const hours = Number(t.details?.hours) || 1;
+        return {
+          id: t.id,
+          values: {
+            ticketRef: t.reference,
+            consultant: t.counterparty,
+            client: t.details?.jobRef || t.details?.client || "—",
+            hours,
+            rate: parseNairaNumeric(t.details?.rate ?? "0") || t.amountNgn / hours,
+            billableNgn: t.amountNgn,
+          },
+        };
+      });
 
       const totBillable = rows.reduce((s, t) => s + (Number(t.values.billableNgn) || 0), 0);
       const totHours = rows.reduce((s, t) => s + (Number(t.values.hours) || 0), 0);

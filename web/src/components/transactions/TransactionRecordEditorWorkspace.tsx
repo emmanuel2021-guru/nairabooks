@@ -38,11 +38,12 @@ import {
   upsertTransaction,
 } from "@/components/transactions/transactions-store";
 import { loadAdminRecords } from "@/components/admin/admin-store";
+import { openDocumentsForParty, type OpenDocument } from "@/components/reports/ledger-report-rows";
+import { PLAIN_TYPE_NAMES } from "@/components/transactions/plain-language";
 import type { AdminRecord } from "@/components/admin/admin-maintain-data";
 import {
   categoryFromIfrsElement,
-  computePayslip,
-  computeStockCount,
+  computeRecordTotals,
   parseAccountCode,
   suggestLineAccountCode,
   type PostingChartAccount,
@@ -327,63 +328,83 @@ function TransactionRecordEditorForm({
     }
   }, [typeId, mode, recordId]);
 
-  const computedTotals = useMemo(() => {
-    if (blueprint.editorLayout === "payroll-slip") {
-      const { gross } = computePayslip(form.details);
-      return { subtotal: gross, vatAmount: 0, whtAmount: 0, grandTotal: gross, isBalanced: true };
-    }
+  // Same rules the ledger posts with (src/lib/posting-rules.ts), so what the editor
+  // shows is what reaches the books and the reports.
+  const computedTotals = useMemo(
+    () =>
+      computeRecordTotals({
+        typeId,
+        reference: form.reference,
+        date: form.date,
+        vatEnabled: blueprint.supportsVat && form.vatEnabled,
+        whtRatePct: blueprint.supportsWht ? form.whtRatePct : 0,
+        lineItems: form.lineItems,
+        details: form.details,
+      }),
+    [
+      blueprint.supportsVat,
+      blueprint.supportsWht,
+      form.date,
+      form.details,
+      form.lineItems,
+      form.reference,
+      form.vatEnabled,
+      form.whtRatePct,
+      typeId,
+    ],
+  );
 
-    if (blueprint.editorLayout === "inventory-bom") {
-      const { value } = computeStockCount(typeId, form.details);
-      return { subtotal: value, vatAmount: 0, whtAmount: 0, grandTotal: value, isBalanced: true };
-    }
+  // Unpaid invoices (receipts) or bills (payments) for the chosen party. Read from this
+  // browser's saved records, so only after mount.
+  const [openDocuments, setOpenDocuments] = useState<readonly OpenDocument[]>([]);
+  useEffect(() => {
+    if (typeId !== "receive-money" && typeId !== "payments") return;
+    setOpenDocuments(
+      openDocumentsForParty(form.counterparty, typeId === "receive-money" ? "receivable" : "payable", form.id),
+    );
+  }, [typeId, form.counterparty, form.id]);
 
-    if (blueprint.editorLayout === "journal-grid") {
-      const totalDebit = form.lineItems.reduce((sum, l) => sum + (l.debitNgn ?? 0), 0);
-      const totalCredit = form.lineItems.reduce((sum, l) => sum + (l.creditNgn ?? 0), 0);
-      const balanced = Math.abs(totalDebit - totalCredit) < 0.01 && totalDebit > 0;
-      return {
-        subtotal: totalDebit,
-        vatAmount: 0,
-        whtAmount: 0,
-        grandTotal: totalDebit,
-        isBalanced: balanced,
-      };
-    }
+  // "Record payment" from the Transactions list opens this screen with ?party=&link=.
+  const [pendingLink, setPendingLink] = useState<string | null>(null);
+  useEffect(() => {
+    if (mode !== "create" || (typeId !== "receive-money" && typeId !== "payments")) return;
+    const params = new URLSearchParams(window.location.search);
+    const party = params.get("party")?.trim();
+    if (party) setForm((prev) => (prev.counterparty ? prev : { ...prev, counterparty: party }));
+    setPendingLink(params.get("link"));
+  }, [mode, typeId]);
+  useEffect(() => {
+    if (!pendingLink) return;
+    const doc = openDocuments.find((d) => d.txId === pendingLink);
+    if (!doc) return;
+    setPendingLink(null);
+    if (!form.lineItems.some((l) => l.linkedTxId === doc.txId)) linkDocument(doc);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openDocuments, pendingLink]);
 
-    let subtotal = 0;
-    let taxableSubtotal = 0;
-    for (const line of form.lineItems) {
-      if (
-        blueprint.editorLayout === "settlement" &&
-        line.entryKind !== "manual-item" &&
-        line.selected === false
-      ) {
-        continue;
-      }
-      const base = (line.quantity || 1) * (line.unitPriceNgn || 0);
-      subtotal += base;
-      if (form.vatEnabled && line.vatApplicable) {
-        taxableSubtotal += base;
-      }
-    }
-
-    const vatAmount = form.vatEnabled ? Math.round(taxableSubtotal * 0.075 * 100) / 100 : 0;
-    const whtAmount =
-      blueprint.supportsWht && form.whtRatePct > 0
-        ? Math.round(subtotal * (form.whtRatePct / 100) * 100) / 100
-        : 0;
-    const grandTotal = subtotal + vatAmount;
-    return { subtotal, vatAmount, whtAmount, grandTotal, isBalanced: true };
-  }, [
-    blueprint.editorLayout,
-    blueprint.supportsWht,
-    form.details,
-    form.lineItems,
-    form.vatEnabled,
-    form.whtRatePct,
-    typeId,
-  ]);
+  /** Tick off an unpaid invoice / bill: adds a settlement line for what is still owed. */
+  function linkDocument(doc: OpenDocument) {
+    setForm((prev) => ({
+      ...prev,
+      lineItems: [
+        // Drop an untouched blank settlement row so the list stays clean.
+        ...prev.lineItems.filter(
+          (l) => l.entryKind !== "invoice-link" || l.linkedTxId || l.description.trim() || l.unitPriceNgn > 0,
+        ),
+        {
+          id: `link-${doc.txId}`,
+          description: doc.reference,
+          accountCode: "",
+          quantity: 1,
+          unitPriceNgn: doc.outstandingNgn,
+          vatApplicable: false,
+          selected: true,
+          entryKind: "invoice-link",
+          linkedTxId: doc.txId,
+        },
+      ],
+    }));
+  }
 
   function updateLine(index: number, patch: Partial<TransactionLineItem>) {
     setForm((prev) => ({
@@ -683,6 +704,7 @@ function TransactionRecordEditorForm({
                     {form.reference}
                   </Badge>
                 </div>
+                <p className="mt-0.5 text-sm font-medium text-inkBody">{PLAIN_TYPE_NAMES[typeId]}</p>
                 <p className="mt-1 text-xs text-mutedInk">
                   {isFullMode ? blueprint.fullIntro : blueprint.simpleIntro}
                 </p>
@@ -868,6 +890,9 @@ function TransactionRecordEditorForm({
                 vatEnabled={form.vatEnabled}
                 memo={form.memo}
                 onMemoChange={(memo) => setForm((p) => ({ ...p, memo }))}
+                openDocuments={openDocuments}
+                counterparty={form.counterparty}
+                onLinkDocument={linkDocument}
               />
 
               {blueprint.supportsVat && (
@@ -945,6 +970,9 @@ function TransactionRecordEditorForm({
                     vatEnabled={form.vatEnabled}
                     memo={form.memo}
                     onMemoChange={(memo) => setForm((p) => ({ ...p, memo }))}
+                    openDocuments={openDocuments}
+                    counterparty={form.counterparty}
+                    onLinkDocument={linkDocument}
                   />
                 </div>
               )}

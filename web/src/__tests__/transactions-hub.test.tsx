@@ -57,9 +57,16 @@ describe("Transactions Hub & Dedicated Create/Edit Pages (Phase 5 Enterprise)", 
       expect(screen.getByRole("tab", { name: label })).toBeTruthy();
     }
 
-    // Create New view displays all 27 enterprise transaction types
+    // Create New (Simple mode) starts with "What happened?"; every one of the 27 types
+    // stays reachable through "Show all" and the specialist types.
     fireEvent.click(screen.getByTestId("hero-choice-create"));
-    expect(screen.getByText(/Record a New Transaction/i)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /What happened\?/i })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /A customer paid me/i }).getAttribute("href")).toBe(
+      "/transactions/receive-money/new",
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Show all transaction types/i }));
+    expect(container.querySelector('a[href="/transactions/general-journal/new"]')).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /specialist types/i }));
     for (const txType of TRANSACTION_TYPES) {
       const links = container.querySelectorAll(`a[href="/transactions/${txType.id}/new"]`);
       expect(links.length).toBeGreaterThanOrEqual(1);
@@ -296,8 +303,8 @@ describe("Transactions Hub & Dedicated Create/Edit Pages (Phase 5 Enterprise)", 
     // 2. Click Create New Transaction -> Switches to Creation Studio
     fireEvent.click(createChoiceBtn);
     expect(createChoiceBtn.getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByRole("heading", { name: /Record a New Transaction/i })).toBeTruthy();
-    expect(screen.getByPlaceholderText(/Search among 27 types/i)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /What happened\?/i })).toBeTruthy();
+    expect(screen.getByRole("searchbox", { name: /Search transaction types/i })).toBeTruthy();
 
     // 3. Click Edit a Transaction -> Switches to Edit & Audit Studio
     fireEvent.click(editChoiceBtn);

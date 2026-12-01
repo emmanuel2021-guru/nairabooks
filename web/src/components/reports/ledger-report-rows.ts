@@ -16,6 +16,7 @@ import {
   computeStockOnHand,
   isPostingTransaction,
   isTrackedStockItem,
+  settledDocumentsAmount,
   stockItemUnitCost,
   toAmount,
 } from "@/lib/posting-rules";
@@ -396,6 +397,8 @@ function buildPartyLedgers(
     }
     return l;
   };
+  /** Amounts a receipt / payment line paid against one specific invoice or bill. */
+  const directed = new Map<string, number>();
   const sorted = [...txs].sort((a, b) => a.date.localeCompare(b.date));
   for (const tx of sorted) {
     const party = tx.counterparty.trim();
@@ -403,10 +406,31 @@ function buildPartyLedgers(
       const amount = round2(tx.amountNgn - (tx.whtAmountNgn || 0));
       ledgerFor(party).items.push({ tx, amount, outstanding: amount });
     } else if (decreases.has(tx.typeId)) {
-      ledgerFor(party).unapplied += tx.amountNgn;
+      // Receipts / payments: only the part that settles invoices or bills. Direct items
+      // on them are cash sales / purchases and never were owed.
+      const isSettlement = tx.typeId === "receive-money" || tx.typeId === "payments";
+      let settled = isSettlement ? settledDocumentsAmount(tx) : tx.amountNgn;
+      if (isSettlement) {
+        for (const line of tx.lineItems) {
+          if (!line.linkedTxId || line.entryKind === "manual-item" || line.selected === false) continue;
+          const amt = round2((line.quantity || 1) * (line.unitPriceNgn || 0));
+          directed.set(line.linkedTxId, round2((directed.get(line.linkedTxId) ?? 0) + amt));
+          settled = round2(settled - amt);
+        }
+      }
+      ledgerFor(party).unapplied += settled;
     }
   }
   for (const l of byParty.values()) {
+    // Payments linked to a document settle that document first.
+    for (const item of l.items) {
+      const pay = directed.get(item.tx.id) ?? 0;
+      if (pay <= 0) continue;
+      const applied = Math.min(item.outstanding, pay);
+      item.outstanding = round2(item.outstanding - applied);
+      l.unapplied = round2(l.unapplied + (pay - applied)); // overpayment stays on account
+    }
+    // Everything else settles the oldest documents first.
     for (const item of l.items) {
       if (l.unapplied <= 0) break;
       const applied = Math.min(item.outstanding, l.unapplied);
@@ -415,6 +439,65 @@ function buildPartyLedgers(
     }
   }
   return byParty;
+}
+
+/**
+ * What is still owed on every posted invoice and bill (record id → naira), from the
+ * given records. Used by the Transactions list to offer "Record payment".
+ */
+export function outstandingByDocument(txs: readonly TransactionRecord[]): Map<string, number> {
+  const posted = txs.filter((t) => isPostingTransaction(t));
+  const out = new Map<string, number>();
+  for (const [up, down] of [
+    [AR_UP, AR_DOWN],
+    [AP_UP, AP_DOWN],
+  ] as const) {
+    for (const l of buildPartyLedgers(up, down, posted).values()) {
+      for (const item of l.items) out.set(item.tx.id, item.outstanding);
+    }
+  }
+  return out;
+}
+
+export interface OpenDocument {
+  readonly txId: string;
+  readonly reference: string;
+  readonly date: string;
+  readonly dueDate: string;
+  readonly totalNgn: number;
+  readonly outstandingNgn: number;
+}
+
+/**
+ * A customer's unpaid invoices (side "receivable") or a supplier's unpaid bills (side
+ * "payable"), oldest first, with what is still owed. `excludeTxId` leaves out the receipt
+ * or payment being edited, so its own lines do not hide the documents it pays.
+ */
+export function openDocumentsForParty(
+  party: string,
+  side: "receivable" | "payable",
+  excludeTxId?: string,
+): OpenDocument[] {
+  const name = party.trim().toLowerCase();
+  if (!name) return [];
+  const txs = postedTransactions().filter((t) => t.id !== excludeTxId);
+  const ledgers = side === "receivable" ? buildPartyLedgers(AR_UP, AR_DOWN, txs) : buildPartyLedgers(AP_UP, AP_DOWN, txs);
+  const out: OpenDocument[] = [];
+  for (const l of ledgers.values()) {
+    if (l.party.trim().toLowerCase() !== name) continue;
+    for (const item of l.items) {
+      if (item.outstanding <= 0) continue;
+      out.push({
+        txId: item.tx.id,
+        reference: item.tx.reference,
+        date: item.tx.date,
+        dueDate: item.tx.dueDate || item.tx.date,
+        totalNgn: item.amount,
+        outstandingNgn: item.outstanding,
+      });
+    }
+  }
+  return out;
 }
 
 function daysPastDue(tx: TransactionRecord, now: number): number {

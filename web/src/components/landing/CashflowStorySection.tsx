@@ -230,7 +230,7 @@ export function CashflowStorySection() {
               >
                 <p className="text-[11px] font-medium opacity-80">{card.subtitle}</p>
                 <p className="mt-0.5 text-xs font-semibold">{card.title}</p>
-                <p className="mt-2 font-mono text-base font-bold tracking-tight">
+                <p className="mt-2 tabular-nums text-base font-bold tracking-tight">
                   {card.amount}
                 </p>
               </motion.button>

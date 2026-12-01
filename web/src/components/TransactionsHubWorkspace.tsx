@@ -47,6 +47,13 @@ import {
   updateTransactionStatusInStore,
 } from "@/components/transactions/transactions-store";
 import { TransactionIconBadge } from "@/components/transactions/TransactionIconBadge";
+import {
+  PLAIN_TYPE_NAMES,
+  SPECIALIST_TYPES,
+  WHAT_HAPPENED_CHOICES,
+  recordPaymentHref,
+} from "@/components/transactions/plain-language";
+import { outstandingByDocument } from "@/components/reports/ledger-report-rows";
 
 export type TransactionsWorkspaceView = "create" | "list" | "edit";
 
@@ -134,6 +141,13 @@ export function TransactionsHubWorkspace({
     loadTransactions(workspaceId),
   );
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  /** Simple mode: the full type list and the specialist types are one click away. */
+  const [showAllTypes, setShowAllTypes] = useState(false);
+  const [showSpecialist, setShowSpecialist] = useState(false);
+  const isSimple = mode !== "pro";
+  /** Plain-English name in Simple mode, the accounting name in Pro mode. */
+  const typeName = (t: { readonly id: TransactionTypeId; readonly label: string }) =>
+    isSimple ? PLAIN_TYPE_NAMES[t.id] : t.label;
 
   useEffect(() => {
     function sync() {
@@ -164,6 +178,9 @@ export function TransactionsHubWorkspace({
     }
     return counts;
   }, [transactions]);
+
+  /** What is still owed on each invoice / bill, for "Record payment". */
+  const outstanding = useMemo(() => outstandingByDocument(transactions), [transactions]);
 
   const kpiSummary = useMemo(() => {
     let moneyIn = 0;
@@ -217,15 +234,17 @@ export function TransactionsHubWorkspace({
       if (creationCategoryFilter !== "all" && t.pillar !== creationCategoryFilter) {
         return false;
       }
+      if (isSimple && !showSpecialist && !q && SPECIALIST_TYPES.has(t.id)) return false;
       if (!q) return true;
       return (
+        PLAIN_TYPE_NAMES[t.id].toLowerCase().includes(q) ||
         t.label.toLowerCase().includes(q) ||
         t.singularLabel.toLowerCase().includes(q) ||
         t.simpleSummary.toLowerCase().includes(q) ||
         t.proSummary.toLowerCase().includes(q)
       );
     });
-  }, [creationCategoryFilter, creationSearch]);
+  }, [creationCategoryFilter, creationSearch, isSimple, showSpecialist]);
 
   const editableTransactions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -316,10 +335,14 @@ export function TransactionsHubWorkspace({
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h2 className="text-lg font-semibold text-ink sm:text-xl">
-                  Record a New Transaction
+                  {isSimple && !showAllTypes ? "What happened?" : "Record a New Transaction"}
                 </h2>
                 <p className="mt-1 text-[15px] text-mutedInk">
-                  Select the transaction sheet you want to open. All 27 Nigerian business templates are pre-configured.
+                  {isSimple && !showAllTypes
+                    ? "Pick what happened and we'll open the right form for you."
+                    : isSimple
+                      ? "Everyday transactions, in plain words. The accounting name is shown underneath."
+                      : "Select the transaction sheet you want to open. All 27 Nigerian business templates are pre-configured."}
                 </p>
               </div>
 
@@ -330,12 +353,70 @@ export function TransactionsHubWorkspace({
                   type="search"
                   value={creationSearch}
                   onChange={(e) => setCreationSearch(e.target.value)}
-                  placeholder="Search among 27 types..."
+                  placeholder={isSimple ? "Search, e.g. rent, fees, salary..." : "Search among 27 types..."}
+                  aria-label="Search transaction types"
                   className="min-h-[44px] w-full rounded-full border border-borderSubtle bg-surface pl-10 pr-4 text-sm text-ink placeholder:text-mutedInk focus:border-ink focus:outline-none"
                 />
               </div>
             </div>
 
+            {isSimple && !showAllTypes && !creationSearch.trim() ? (
+              <>
+                <ul aria-label="What happened?" className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {WHAT_HAPPENED_CHOICES.map((choice, idx) => {
+                    const meta = getTransactionTypeMeta(choice.typeId);
+                    return (
+                      <li key={choice.typeId}>
+                        <Link
+                          href={`/transactions/${choice.typeId}/new`}
+                          style={{ animationDelay: `${Math.min(idx, 9) * 30}ms` }}
+                          className="group flex h-full animate-nb-rise items-start gap-3 rounded-2xl border border-borderSubtle bg-surface p-4 transition-colors hover:bg-surfaceAlt focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink motion-reduce:animate-none"
+                        >
+                          <TransactionIconBadge iconKey={meta.iconKey} tintBg={meta.tintBg} tintText={meta.tintText} />
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-center justify-between gap-2">
+                              <span className="text-[15px] font-semibold text-ink">{choice.title}</span>
+                              <ArrowRight
+                                className="h-4 w-4 shrink-0 text-mutedInk transition-transform duration-nb-fast group-hover:translate-x-0.5 motion-reduce:transition-none"
+                                aria-hidden="true"
+                              />
+                            </span>
+                            <span className="mt-1 block text-sm leading-relaxed text-mutedInk">{choice.hint}</span>
+                            <span className="mt-2 block text-xs text-mutedInk">Opens: {meta.label}</span>
+                          </span>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <div className="mt-5 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => setShowAllTypes(true)}
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-borderInteractive bg-surface px-5 text-sm font-medium text-ink transition-colors hover:bg-surfaceAlt focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                  >
+                    <LayoutGrid className="h-4 w-4 text-mutedInk" aria-hidden="true" />
+                    Not listed? Show all transaction types
+                  </button>
+                </div>
+              </>
+            ) : (
+            <>
+            {isSimple && (
+              <div className="mt-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAllTypes(false);
+                    setCreationSearch("");
+                  }}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-sm font-medium text-ink transition-colors hover:bg-surfaceAlt focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                >
+                  <ArrowRight className="h-4 w-4 rotate-180" aria-hidden="true" />
+                  Back to &ldquo;What happened?&rdquo;
+                </button>
+              </div>
+            )}
             {/* Category Filter Chips */}
             <div className="-mx-1 mt-5 flex items-center gap-1 overflow-x-auto px-1 no-scrollbar">
               <button
@@ -348,7 +429,7 @@ export function TransactionsHubWorkspace({
  : "text-mutedInk hover:bg-surfaceAlt hover:text-ink"
  }`}
               >
-                All 27 Types
+                {isSimple ? "All types" : "All 27 Types"}
               </button>
               {TRANSACTION_PILLARS.map((p) => {
                 const isSelected = creationCategoryFilter === p.id;
@@ -394,7 +475,8 @@ export function TransactionsHubWorkspace({
                       </Badge>
                     </div>
 
-                    <h3 className="mt-4 text-[15px] font-semibold text-ink">{txType.label}</h3>
+                    <h3 className="mt-4 text-[15px] font-semibold text-ink">{typeName(txType)}</h3>
+                    {isSimple && <p className="text-xs text-mutedInk">{txType.label}</p>}
                     <p className="mt-1 line-clamp-2 flex-1 text-sm leading-relaxed text-mutedInk">
                       {mode === "pro" ? txType.proSummary : txType.simpleSummary}
                     </p>
@@ -410,6 +492,20 @@ export function TransactionsHubWorkspace({
                 );
               })}
             </div>
+            {isSimple && !showSpecialist && !creationSearch.trim() && (
+              <div className="mt-5 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setShowSpecialist(true)}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-full px-4 text-sm font-medium text-mutedInk transition-colors hover:bg-surfaceAlt hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                >
+                  <Layers className="h-4 w-4" aria-hidden="true" />
+                  Show {SPECIALIST_TYPES.size} specialist types (for accountants)
+                </button>
+              </div>
+            )}
+            </>
+            )}
           </section>
         )}
 
@@ -558,6 +654,8 @@ export function TransactionsHubWorkspace({
                   {pillarTypes.map((txType) => {
                     const isActive = selectedType === txType.id;
                     const count = typeCounts.get(txType.id) ?? 0;
+                    // Simple mode: specialist types only appear once they hold records.
+                    if (isSimple && SPECIALIST_TYPES.has(txType.id) && count === 0 && !isActive) return null;
                     return (
                       <button
                         key={txType.id}
@@ -570,7 +668,7 @@ export function TransactionsHubWorkspace({
                             : "text-mutedInk hover:bg-surfaceAlt hover:text-ink"
                         }`}
                       >
-                        <span>{txType.label}</span>
+                        <span>{typeName(txType)}</span>
                         <span className="tabular-nums text-xs text-mutedInk">{count}</span>
                       </button>
                     );
@@ -587,7 +685,7 @@ export function TransactionsHubWorkspace({
                         tintText={primaryCreateMeta.tintText}
                       />
                       <div>
-                        <p className="text-sm font-semibold text-ink">{primaryCreateMeta.label}</p>
+                        <p className="text-sm font-semibold text-ink">{typeName(primaryCreateMeta)}</p>
                         <p className="text-sm text-mutedInk">
                           {mode === "pro"
                             ? primaryCreateMeta.proSummary
@@ -600,7 +698,7 @@ export function TransactionsHubWorkspace({
                       className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primaryHover"
                     >
                       <Plus className="h-4 w-4" aria-hidden="true" />
-                      <span>New {primaryCreateMeta.singularLabel}</span>
+                      <span>{isSimple ? PLAIN_TYPE_NAMES[primaryCreateMeta.id] : `New ${primaryCreateMeta.singularLabel}`}</span>
                     </Link>
                   </div>
                 )}
@@ -634,6 +732,9 @@ export function TransactionsHubWorkspace({
                   >
                     {visibleTransactions.map((tx, idx) => {
                       const meta = getTransactionTypeMeta(tx.typeId);
+                      const owed = outstanding.get(tx.id) ?? 0;
+                      const payHref = owed > 0 ? recordPaymentHref(tx.typeId, tx.counterparty, tx.id) : null;
+                      const isReceivable = meta.direction === "IN";
                       const taxNotes = [
                         tx.vatAmountNgn > 0 ? "VAT 7.5%" : null,
                         tx.whtRatePct > 0 ? `WHT ${tx.whtRatePct}%` : null,
@@ -661,7 +762,7 @@ export function TransactionsHubWorkspace({
                               </div>
                               <p className="text-sm text-mutedInk">
                                 <span className="tabular-nums">{tx.reference}</span>
-                                {[meta.singularLabel, tx.date, tx.paymentMethod, ...taxNotes]
+                                {[isSimple ? PLAIN_TYPE_NAMES[tx.typeId] : meta.singularLabel, tx.date, tx.paymentMethod, ...taxNotes]
                                   .filter(Boolean)
                                   .map((part) => ` · ${part}`)
                                   .join("")}
@@ -679,16 +780,36 @@ export function TransactionsHubWorkspace({
                                 {formatNaira(tx.amountNgn)}
                               </p>
                               <p className="text-xs text-mutedInk">
-                                {meta.direction === "IN"
-                                  ? "Money In"
-                                  : meta.direction === "OUT"
-                                    ? "Money Out"
-                                    : "Entry Value"}
+                                {payHref ? (
+                                  <span className="font-medium text-warningSoftInk">
+                                    {formatNaira(owed)} {isReceivable ? "still owed to you" : "still to pay"}
+                                  </span>
+                                ) : meta.direction === "IN" ? (
+                                  "Money In"
+                                ) : meta.direction === "OUT" ? (
+                                  "Money Out"
+                                ) : (
+                                  "Entry Value"
+                                )}
                               </p>
                             </div>
 
                             <div className="flex items-center gap-1">
-                              {tx.status !== "Voided" && (
+                              {payHref && (
+                                <Link
+                                  href={payHref}
+                                  aria-label={`Record payment for ${tx.reference} ${tx.counterparty}`}
+                                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primaryHover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                                >
+                                  {isReceivable ? (
+                                    <ArrowDownLeft className="h-4 w-4" aria-hidden="true" />
+                                  ) : (
+                                    <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                                  )}
+                                  Record payment
+                                </Link>
+                              )}
+                              {tx.status !== "Voided" && !(isSimple && payHref) && (
                                 <button
                                   type="button"
                                   onClick={() => handleQuickStatusCycle(tx)}

@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { MotionConfig } from "framer-motion";
-import { ArrowRight, Check, Plus, Receipt, TrendingUp } from "lucide-react";
+import { ArrowDownLeft, ArrowRight, ArrowUpRight, Check, Plus, Receipt, TrendingUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useWorkspaceMode } from "@/state/workspace-mode";
 import { NairaSign, renderWithNairaSign } from "@/components/ui/NairaAmount";
@@ -12,7 +12,6 @@ import {
   CardGrid,
   DashboardCard,
   DashboardPageHeader,
-  StatCard,
   StatusPill,
   TaskRow,
   type BarPoint,
@@ -197,6 +196,9 @@ export function OverviewLandingClient({
   );
 
   const thisMonthBar = activePeriod.cashFlowBars[activePeriod.cashFlowBars.length - 1];
+  const cashPositive = !!thisMonthBar && thisMonthBar.inflowPct >= thisMonthBar.outflowPct;
+  /** The money in / out tiles show the latest month of the chart. */
+  const currentWindow = thisMonthBar && !zero ? `In ${thisMonthBar.label}` : "This month";
   const bars: BarPoint[] = activePeriod.cashFlowBars.map((b) => ({
     label: b.label,
     primaryPct: b.inflowPct,
@@ -261,54 +263,60 @@ export function OverviewLandingClient({
             </section>
           ) : null}
 
-          {/* KPI cards */}
-          <CardGrid label="Core financial position cards" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard
-              label="Cash on Hand"
-              value={naira(bankBalanceNgn)}
-              caption={mode === "pro" ? `Cash & bank GL (${accountCount} accounts)` : "Bank, POS & cash drawer"}
-              href="/reports"
-            />
-            <StatCard
-              label="Net Income"
-              value={naira(netIncomeText)}
-              delta={{ value: deltaText, direction: deltaDirection }}
-              caption={`vs last ${timeframe === "month" ? "month" : timeframe === "quarter" ? "quarter" : "year"}`}
-              href="/reports"
-            />
-            <StatCard
-              label="Total Receivables"
-              value={naira(receivablesNgn)}
-              delta={
-                overdueCount > 0 && !zero
-                  ? { value: `${overdueCount} overdue`, direction: "up", goodWhen: "down" }
-                  : undefined
-              }
-              caption={overdueCount > 0 && !zero ? "past due date" : "Open customer invoices (0 overdue)"}
-              href="/reports"
-            />
-            <StatCard
-              label="Total Payables"
-              value={naira(payablesNgn)}
-              caption="Vendor bills & taxes due within 30 days"
-              href="/reports"
-            />
-          </CardGrid>
+          {/* Cash position: one large number; money in (green) and out (orange) beside it */}
+          <section
+            aria-labelledby="overview-cash-title"
+            className="flex animate-nb-rise flex-wrap items-end justify-between gap-6 rounded-2xl border border-borderSubtle bg-surface p-6 shadow-card motion-reduce:animate-none sm:p-8"
+          >
+            <div className="min-w-0 flex-[1_1_420px] space-y-2">
+              <h2 id="overview-cash-title" className="text-[15px] font-semibold text-inkBody">
+                Cash on Hand
+              </h2>
+              <p className="text-[40px] font-bold leading-none tracking-tight tabular-nums text-ink sm:text-[56px]">
+                {naira(bankBalanceNgn)}
+              </p>
+              <p className="text-sm text-mutedInk">
+                {mode === "pro" ? `Cash & bank GL (${accountCount} accounts)` : "Across bank, POS & cash drawer"}
+              </p>
+            </div>
+            <div className="grid min-w-0 flex-[1_1_340px] grid-cols-2 gap-3 lg:max-w-[440px]">
+              <div className="rounded-2xl bg-positiveSoft px-4 py-3.5">
+                <p className="flex items-center gap-1.5 text-sm font-semibold text-positiveSoftInk">
+                  <ArrowDownLeft className="h-4 w-4" aria-hidden="true" />
+                  Money in
+                </p>
+                <p className="mt-1 text-2xl font-bold tabular-nums text-positiveSoftInk">
+                  {zero || !thisMonthBar ? naira("0") : renderWithNairaSign(thisMonthBar.inflowNgn)}
+                </p>
+                <p className="mt-0.5 text-xs text-positiveSoftInk">{currentWindow}</p>
+              </div>
+              <div className="rounded-2xl bg-moneyOutSoft px-4 py-3.5">
+                <p className="flex items-center gap-1.5 text-sm font-semibold text-moneyOutInk">
+                  <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                  Money out
+                </p>
+                <p className="mt-1 text-2xl font-bold tabular-nums text-moneyOutInk">
+                  {zero || !thisMonthBar ? naira("0") : renderWithNairaSign(thisMonthBar.outflowNgn)}
+                </p>
+                <p className="mt-0.5 text-xs text-moneyOutInk">{currentWindow}</p>
+              </div>
+            </div>
+          </section>
 
-          <CardGrid className="grid gap-4 lg:grid-cols-3">
-            {/* Cash flow (the reference's forecast card) */}
+          <CardGrid className="grid gap-4 xl:grid-cols-3">
+            {/* Money in vs money out, in the same colours as the tiles above */}
             <DashboardCard
               titleId="overview-cashflow-title"
               title="Cash Flow Trend"
               status={
                 zero ? null : (
-                  <StatusPill tone={thisMonthBar && thisMonthBar.inflowPct >= thisMonthBar.outflowPct ? "positive" : "warning"}>
-                    {thisMonthBar && thisMonthBar.inflowPct >= thisMonthBar.outflowPct ? "Cash positive" : "Watch spending"}
+                  <StatusPill tone={cashPositive ? "positive" : "warning"}>
+                    {cashPositive ? "Cash positive" : "Watch spending"}
                   </StatusPill>
                 )
               }
               subtitle={zero ? "Money in and out of your bank and cash accounts" : renderWithNairaSign(activePeriod.cashFlowSummary)}
-              className="lg:col-span-2"
+              className="xl:col-span-2"
             >
               {zero ? (
                 <EmptyState
@@ -317,43 +325,27 @@ export function OverviewLandingClient({
                   body="Your 6-month inflow and outflow chart appears once your first sales receipt or bill payment is posted."
                 />
               ) : (
-                <div className="space-y-5">
-                  <p className="flex flex-wrap items-baseline gap-3">
-                    <span className="text-[32px] font-semibold leading-none tabular-nums text-ink">
-                      {thisMonthBar ? renderWithNairaSign(thisMonthBar.inflowNgn) : "—"}
-                    </span>
-                    <span className="text-[15px] text-mutedInk">
-                      in this month · {thisMonthBar ? renderWithNairaSign(thisMonthBar.outflowNgn) : "—"} out
-                    </span>
-                  </p>
-                  <BarSeriesChart
-                    points={bars}
-                    primaryName="Money In"
-                    secondaryName="Money Out"
-                    ariaLabel="Six month Cash Flow Trend comparing Money In against Money Out"
-                    animationKey={timeframe}
-                  />
-                </div>
+                <BarSeriesChart
+                  points={bars}
+                  primaryName="Money In"
+                  secondaryName="Money Out"
+                  primaryClassName="bg-positive"
+                  secondaryClassName="bg-moneyOut"
+                  ariaLabel="Six month Cash Flow Trend comparing Money In against Money Out"
+                  animationKey={timeframe}
+                />
               )}
             </DashboardCard>
 
-            {/* Today (the reference's task list), filled from the books */}
+            {/* Today: bank lines waiting to be matched */}
             <DashboardCard
               titleId="overview-today-title"
               title="Today"
               subtitle={`${unreconciled} to reconcile · ${showOverdue ? OVERDUE_INVOICES.length : 0} overdue`}
-              className="lg:row-span-2"
             >
-              {reminderNotice ? (
-                <p role="status" aria-live="polite" className="mb-2 rounded-xl bg-positiveSoft px-3 py-2 text-sm text-positiveSoftInk">
-                  {reminderNotice}
-                </p>
-              ) : null}
               <ul className="divide-y divide-borderSubtle">
                 <TaskRow
-                  title={
-                    unreconciled === 0 ? "Bank feed up to date" : `Reconcile ${unreconciled} bank lines`
-                  }
+                  title={unreconciled === 0 ? "Bank feed up to date" : `Reconcile ${unreconciled} bank lines`}
                   meta={
                     <>
                       <span className="font-semibold">{`${unreconciled} pending`}</span>
@@ -372,33 +364,69 @@ export function OverviewLandingClient({
                     </Button>
                   }
                 />
-                {!showOverdue ? (
-                  <TaskRow
-                    tone="done"
-                    title="No Overdue Invoices"
-                    meta={zero ? "Create customer invoices to track who owes you." : "No customer invoice is past its due date."}
-                  />
-                ) : (
-                  OVERDUE_INVOICES.map((inv) => {
+              </ul>
+            </DashboardCard>
+          </CardGrid>
+
+          <CardGrid className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {/* Customers owe you: turns amber when anything is overdue */}
+            <section
+              aria-labelledby="overview-receivables-title"
+              className={`flex flex-col gap-3 rounded-2xl border p-5 shadow-card sm:p-6 ${
+                showOverdue ? "border-warning/30 bg-warningSoft" : "border-borderSubtle bg-surface"
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 id="overview-receivables-title" className="text-[15px] font-semibold text-ink">
+                  Customers owe you
+                </h2>
+                {showOverdue ? (
+                  <span className="rounded-full bg-warning/15 px-2.5 py-0.5 text-xs font-semibold text-warningSoftInk">
+                    {overdueCount} overdue
+                  </span>
+                ) : null}
+              </div>
+              <p className="text-[24px] font-bold leading-tight tracking-tight tabular-nums text-ink sm:text-[28px]">{naira(receivablesNgn)}</p>
+              <p className="text-xs text-mutedInk">Total receivables · open customer invoices</p>
+              {reminderNotice ? (
+                <p role="status" aria-live="polite" className="rounded-xl bg-positiveSoft px-3 py-2 text-sm text-positiveSoftInk">
+                  {reminderNotice}
+                </p>
+              ) : null}
+              {showOverdue ? (
+                <ul className="mt-1 divide-y divide-warning/20 border-t border-warning/20" aria-label="Overdue invoices">
+                  {OVERDUE_INVOICES.map((inv) => {
                     const reminded = remindedIds.includes(inv.id);
+                    const payHref = liveOverview
+                      ? `/transactions/receive-money/new?${new URLSearchParams({ party: inv.clientName, link: inv.id }).toString()}`
+                      : null;
                     return (
-                      <TaskRow
-                        key={inv.id}
-                        tone="overdue"
-                        title={inv.clientName}
-                        meta={
-                          <>
-                            {inv.invoiceRef} · {inv.daysOverdue} days overdue ·{" "}
-                            <span className="font-semibold tabular-nums">{renderWithNairaSign(inv.amountNgn)}</span>
-                          </>
-                        }
-                        action={
+                      <li key={inv.id} className="space-y-2 py-3">
+                        <div className="flex items-baseline justify-between gap-3">
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-semibold text-ink">{inv.clientName}</span>
+                            <span className="block text-xs text-warningSoftInk">
+                              {inv.invoiceRef} · {inv.daysOverdue} days overdue
+                            </span>
+                          </span>
+                          <span className="shrink-0 text-sm font-bold tabular-nums text-warningSoftInk">
+                            {renderWithNairaSign(inv.amountNgn)}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {payHref ? (
+                            <Button asChild size="sm" className="min-h-[44px]">
+                              <Link href={payHref} aria-label={`Record payment for ${inv.invoiceRef} ${inv.clientName}`}>
+                                Record payment
+                              </Link>
+                            </Button>
+                          ) : null}
                           <Button
                             type="button"
                             size="sm"
                             variant={reminded ? "soft" : "outline"}
                             onClick={() => handleSendReminder(inv)}
-                            className="min-h-[44px]"
+                            className="min-h-[44px] bg-surface"
                           >
                             {reminded ? (
                               <>
@@ -409,20 +437,67 @@ export function OverviewLandingClient({
                               "Send Reminder"
                             )}
                           </Button>
-                        }
-                      />
+                        </div>
+                      </li>
                     );
-                  })
-                )}
-              </ul>
-            </DashboardCard>
+                  })}
+                </ul>
+              ) : (
+                <div className="mt-1 flex items-start gap-2 border-t border-borderSubtle pt-3">
+                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-positive" aria-hidden="true" />
+                  <div>
+                    <p className="text-sm font-semibold text-ink">No Overdue Invoices</p>
+                    <p className="text-sm text-mutedInk">
+                      {zero ? "Create customer invoices to track who owes you." : "No customer invoice is past its due date."}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </section>
+
+            {/* What you owe, and what you earned */}
+            <section
+              aria-labelledby="overview-payables-title"
+              className="flex flex-col gap-3 rounded-2xl border border-borderSubtle bg-surfaceAlt p-5 shadow-card sm:p-6"
+            >
+              <h2 id="overview-payables-title" className="text-[15px] font-semibold text-ink">
+                You owe suppliers &amp; tax
+              </h2>
+              <p className="text-[24px] font-bold leading-tight tracking-tight tabular-nums text-ink sm:text-[28px]">{naira(payablesNgn)}</p>
+              <p className="text-xs text-mutedInk">Total payables · bills &amp; taxes due within 30 days</p>
+              <div className="mt-auto space-y-1 border-t border-borderSubtle pt-4">
+                <p className="text-sm font-semibold text-ink">Net Income · {activePeriod.label.toLowerCase()}</p>
+                <p className="flex flex-wrap items-baseline gap-2.5">
+                  <span
+                    className={`text-[22px] font-bold tabular-nums ${
+                      deltaDirection === "down" ? "text-destructiveSoftInk" : zero ? "text-ink" : "text-positiveSoftInk"
+                    }`}
+                  >
+                    {naira(netIncomeText)}
+                  </span>
+                  <span
+                    className={`text-sm font-semibold ${
+                      deltaDirection === "up"
+                        ? "text-positiveSoftInk"
+                        : deltaDirection === "down"
+                          ? "text-destructiveSoftInk"
+                          : "text-mutedInk"
+                    }`}
+                  >
+                    {deltaText}
+                  </span>
+                  <span className="text-xs text-mutedInk">
+                    vs last {timeframe === "month" ? "month" : timeframe === "quarter" ? "quarter" : "year"}
+                  </span>
+                </p>
+              </div>
+            </section>
 
             {/* Top expenses */}
             <DashboardCard
               titleId="overview-expenses-title"
               title="Top Expense Categories"
               subtitle={zero ? "Your biggest spending areas" : `Top 4 spending areas for ${activePeriod.label}`}
-              className="lg:col-span-2"
             >
               {zero || noExpenses ? (
                 <EmptyState
@@ -449,7 +524,7 @@ export function OverviewLandingClient({
                             transformOrigin: "left",
                             animationDelay: `${Math.round(i * BAR_STAGGER * 1000)}ms`,
                           }}
-                          className={`h-full rounded-full animate-nb-grow-x motion-reduce:animate-none ${i === 0 ? "bg-highlight" : i === 1 ? "bg-accentBlue" : i === 2 ? "bg-accentGreen" : "bg-borderInteractive"}`}
+                          className="h-full rounded-full bg-moneyOut animate-nb-grow-x motion-reduce:animate-none"
                         />
                       </div>
                     </li>

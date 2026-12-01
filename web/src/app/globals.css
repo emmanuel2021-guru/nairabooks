@@ -60,6 +60,10 @@
   /* Onboarding flow preview panels (step 1 uses --nb-secondary-soft-bg) */
   --nb-violet-soft-bg: 236 228 255;     /* #ECE4FF step 2 panel */
   --nb-peach-soft-bg: 255 228 214;      /* #FFE4D6 step 3 panel */
+  /* Money out (Overview): orange family; money in uses the positive (green) tokens */
+  --nb-money-out: 242 107 42;           /* bars, dots */
+  --nb-money-out-soft-bg: 253 237 228;  /* #FDEDE4 tile */
+  --nb-money-out-ink: 154 58 11;        /* #9A3A0B text on the tile (6.4:1) */
 
   /* Brand mark (Naira green) — logo only */
   --nb-brand: 0 104 56;
@@ -150,6 +154,9 @@
   --nb-highlight: 246 124 66;
   --nb-violet-soft-bg: 44 36 70;
   --nb-peach-soft-bg: 70 42 30;
+  --nb-money-out: 246 124 66;
+  --nb-money-out-soft-bg: 66 34 18;
+  --nb-money-out-ink: 255 178 140;
 
   --nb-shadow-window: 0 24px 48px rgba(0, 0, 0, 0.45), 0 6px 13px rgba(0, 0, 0, 0.3);
   --nb-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3);
@@ -355,7 +362,7 @@ body {
   outline-offset: 2px;
 }
 
-/* Targeted Naira Glyph Fallback for Samsung Internet & Android - targets ONLY U+20A6 so all digits remain 100% SF Mono */
+/* Naira sign fallback (U+20A6 only), used if the UI font has not loaded yet */
 @font-face {
   font-family: "NairaGlyphFallback";
   src: local("Roboto"), local("Samsung Sans"), local("Noto Sans"), local("-apple-system"), local("Segoe UI"), local("Arial"), sans-serif;
@@ -365,7 +372,7 @@ body {
 
 /* Monetary cells: right-aligned tabular figures in the UI sans (dashboard style, no monospace) */
 .nb-money-cell {
-  font-family: "NairaGlyphFallback", var(--font-ios-sans), -apple-system, BlinkMacSystemFont, system-ui, Roboto, "Samsung Sans", sans-serif;
+  font-family: var(--font-naira), var(--font-ios-sans), "NairaGlyphFallback", -apple-system, BlinkMacSystemFont, system-ui, Roboto, "Samsung Sans", sans-serif;
   font-variant-numeric: tabular-nums;
   -webkit-font-feature-settings: "tnum";
   font-feature-settings: "tnum";

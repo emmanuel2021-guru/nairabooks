@@ -237,7 +237,7 @@ export function SectorAndFaqSections() {
                     <Card className="bg-surfaceAlt/65">
                       <CardContent className="grid gap-8 p-6 sm:p-8 lg:grid-cols-[1.35fr_0.85fr] lg:items-center">
                         <div className="space-y-4">
-                          <p className="font-mono text-xs font-semibold uppercase tracking-wider text-positive">
+                          <p className="tabular-nums text-xs font-semibold uppercase tracking-wider text-positive">
                             {sector.cityExample}
                           </p>
                           <h3 className="text-xl font-bold tracking-[-0.02em] text-ink sm:text-2xl">
@@ -273,7 +273,7 @@ export function SectorAndFaqSections() {
                           <p className="text-xs font-medium text-mutedInk">
                             {sector.sampleMetricLabel}
                           </p>
-                          <p className="mt-2 font-mono text-2xl font-bold tracking-tight text-ink">
+                          <p className="mt-2 tabular-nums text-2xl font-bold tracking-tight text-ink">
                             {sector.sampleMetricValue}
                           </p>
                           <p className="mt-3 text-sm text-mutedInk">

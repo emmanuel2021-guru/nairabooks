@@ -6,6 +6,7 @@ import type {
   FrcnFinancialStatementPackage,
 } from "@/types/ledger";
 import { ReportsHubWorkspace } from "./reports/ReportsHubWorkspace";
+import type { CompanyProfile } from "@/lib/company-profile";
 
 export function FrcnReportsDashboard({
   periods,
@@ -13,12 +14,15 @@ export function FrcnReportsDashboard({
   defaultReportId = null,
   workspaceName = "Lagos Trading & Hospitality Ltd",
   workspaceRc = "RC 1482910",
+  company,
 }: {
   readonly periods: readonly FiscalPeriod[];
   readonly initialPackage: FrcnFinancialStatementPackage;
   readonly defaultReportId?: string | null;
   readonly workspaceName?: string;
   readonly workspaceRc?: string;
+  /** The company's own details for printed statements. */
+  readonly company?: CompanyProfile;
 }) {
   return (
     <ReportsHubWorkspace
@@ -27,6 +31,7 @@ export function FrcnReportsDashboard({
       defaultReportId={defaultReportId}
       workspaceName={workspaceName}
       workspaceRc={workspaceRc}
+      company={company}
     />
   );
 }

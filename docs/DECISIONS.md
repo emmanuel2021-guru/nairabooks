@@ -929,3 +929,127 @@
   - New `accounting-end-to-end.test.ts` (9 tests): register → chart + opening balances → all 26 types → edit/delete → every report checked against hand-calculated figures.
   - Vitest 26 files passing; `tsc --noEmit` clean.
   - Browser check: new company → sales invoice → trial balance shows ₦64,500 receivable, balanced.
+
+## ADR-055: "Magic Beans" Visual Direction Across the Whole App (2026-11-30)
+- **Status:** Accepted (on branch `feat/magic-beans-redesign`)
+- **Context:** The owner asked to adopt the design direction of magicbeans.app across the whole app: calm white canvas, warm near-black ink, black pill actions, playful outline illustrations and quick, light motion. The previous designs are kept on the `design/backup-before-magicbeans` branch (the uncommitted "select" redesign, which no longer built) and the `design/backup-before-select` branch (the last committed design).
+- **Decision:**
+  - **Tokens** (`web/src/app/globals.css`, `web/tailwind.config.ts`):
+    - Ink `#1A1A19`, body copy `#333331`, muted ink `#706F6B`.
+    - Panels `#FAF9F7`, hairlines `#F0F0F0`.
+    - New `inkBody`, `positive*`, `surfaceSubtle`, `night` (always-black pill) and decorative `accent{Green,Red,Blue,Yellow,Sand}` tokens.
+    - A layered `shadow-window` shadow and `rounded-2xl` / `rounded-3xl` radii.
+    - Motion tokens: hover 150ms standard ease; entrance 300ms ease-out from 10px above; decoration loops 1s alternate, staggered 0 / 0.3 / 0.6s. These are also in `web/src/lib/motion.ts`.
+  - **Colour migration:** ~2,600 hard-coded colours and ~250 Tailwind palette classes were moved to semantic tokens. Naira-green buttons became black pills; green text became `positive`.
+  - **Components:**
+    - Button: black pill, plus a ghost "grow-from-centre" hover pill.
+    - Card: 16px radius with a hairline border.
+    - Also restyled: Badge, Switch, Tabs, the app header and the mobile tab bar.
+  - **Landing page:** rebuilt with a centred headline with animated inline icons, the product window over a field of floating outline cowrie shells (`CowrieField`), feature blocks, and a warm "get started" footer. Section entrances now play once.
+  - **Art background:** defaults to a new "Clean Canvas" (off) setting; the cultural motifs remain selectable in Settings.
+- **Consequences:**
+  - Brand green is kept only for the ₦ logo mark and positive (money-in) figures.
+  - A few one-off colours remain in illustrations and the route loader.
+- **Verification:**
+  - Vitest 29 files passing; `tsc` clean.
+  - Screenshots at 1440 / 768 / 390 / 360 px with no horizontal overflow.
+  - Computed motion timings match the reference, and reduced motion disables the loops.
+
+## ADR-056: CRM-Dashboard Layout for the Signed-In Workspace (2026-11-30)
+- **Status:** Accepted (on branch `feat/magic-beans-redesign`; previous state saved on `design/backup-before-crm-dashboard`)
+- **Context:** The owner chose a CRM dashboard reference (csakani on X, a static shot) as the UI and design language for the whole signed-in workspace: Overview, Transactions, Reports, Reconcile and Admin. Content and behaviour stay NairaBooks' own.
+- **Decision:**
+  - **Shell:** `TopNavCapsule` (same name, so every page picks it up) is now a 256px left sidebar plus a slim top bar.
+    - The sidebar holds the workspace badge, primary nav (an active pill that slides between rows), colour-coded "Books" shortcuts, recent records from the user's own transactions, and Simple/Pro, theme, settings and sign-out.
+    - Below 1024px the same sidebar becomes a drawer (menu button, Esc and scrim close it; it is `inert` while closed) and the bottom tab bar remains.
+    - `body:has(#nb-workspace-sidebar)` reserves the sidebar width.
+  - **Building blocks** (`web/src/components/workspace/DashboardKit.tsx`):
+    - `DashboardPageHeader`: date line, a one-sentence summary from the user's data used as the page heading, and ARIA underline tabs with arrow/Home/End keys.
+    - `StatCard` + `DeltaPill`; `DashboardCard` + `StatusPill`; `TaskRow`; `BarSeriesChart`; `CardGrid`.
+  - **Pages:**
+    - Overview is rebuilt: KPI cards, cash-flow card with a two-series bar chart, a "Today" list (reconciliation + overdue invoices with reminders), and top expenses.
+    - Transactions (Create/List/Edit), Reports (category filter), Reconcile (matching/FX) and Admin (pillars) use the header, with their existing switches as underline tabs.
+  - **Tokens added:** `--nb-sidebar`, `--nb-highlight` (orange underline and first chart series), `--nb-duration-grow` (500ms), `--nb-stagger-card` (40ms); keyframes `nb-rise`, `nb-drop`, `nb-grow-y`, `nb-grow-x`.
+  - **Motion constants** (`web/src/lib/motion.ts`): `INDICATOR_SLIDE` 250ms ease-out, `CARD_STAGGER` 40ms, `BAR_GROW_DURATION` 500ms, `BAR_STAGGER` 40ms, `DRAWER_SLIDE` 300ms.
+  - Entrances are CSS animations, so content shows without JavaScript and appears instantly with reduced motion. The landing hero was moved to the same approach.
+- **Consequences:** Tests that asserted the old toggle buttons now assert tabs (`aria-selected`). The page heading for each screen is "<Page>: <summary>". The Overview zero state no longer falls back to demo invoices.
+- **Verification:**
+  - Vitest 29/29 files; `tsc` clean.
+  - Screenshots at 1440/390/360px with no horizontal overflow; dark mode checked.
+  - Bar growth and tab slide measured in Chrome; reduced motion verified; no console errors on the five screens.
+
+## ADR-057: Depth Orbs Page Loader (2026-11-30)
+- **Status:** Accepted (branch `feat/magic-beans-redesign`)
+- **Context:** The owner asked to recreate the "Depth Orbs" loader (Kevin, via Craftwork) as the page loading screen. The reference video was read frame by frame at 30fps.
+- **Decision:**
+  - **New `web/src/components/ui/DepthOrbs.tsx`:**
+    - Variants: `pair`, `trio`, `swap`, `grid`. Sizes: sm 6px / md 10px / lg 14px orbs.
+    - Props: `active` (looping vs still pose), `label`, `announce`. It is a polite status region with an sr-only label.
+  - **Motion** (CSS keyframes generated in `globals.css`; transform/opacity/filter only):
+    - pair/trio: 3s linear orbit on an ellipse.
+    - swap: 1.1s hold + 0.3s ease-in-out depth swap (2.8s cycle).
+    - grid: corner hops, 0.7s hold + 0.3s move, with a fading trail (4s cycle).
+    - Depth: front = scale 1, opacity 1, blur 0; back = scale 0.72, opacity 0.28, blur 1.5px.
+    - Reduced motion and `active={false}` show a still pose that uses the same geometry. It runs without JavaScript.
+  - **Tokens added:** `--nb-orbs-orbit` 3000ms, `--nb-orbs-swap` 2800ms, `--nb-orbs-grid` 4000ms, `--nb-orbs-swap-ease`. These are mirrored in `ORB_TIMINGS`.
+  - **`NairaBooksLoader`** (route overlay, `app/loading.tsx`, sign-in/sign-up waits) is now a calm canvas with the orbs, the destination heading, a bookkeeping caption, and rotating quips. It still picks a different scene than the previous load. The old animated illustration scenes were removed.
+- **Verification:**
+  - Vitest 29/29; `tsc` clean.
+  - Live timings read via the Web Animations API (durations and phase delays match the spec).
+  - Reduced motion verified; frame captures compared with the reference.
+
+## ADR-058: Dashboard Language Inside Every Workspace Screen (2026-11-30)
+- **Context:** After ADR-056 the page headers and KPI cards followed the CRM-dashboard reference, but the content below them (filters, record rows, steppers, hero banners on secondary pages) still used the older chunky style. The two halves of each screen looked like different apps.
+- **Decision:** Apply one set of inner-content rules everywhere in the signed-in app:
+  - **Filters:** quiet chips (soft grey when selected) or a segmented track; no borders and no count bubbles. Status filters use a dropdown.
+  - **Lists:** dashboard rows with a neutral icon tile, name and status pill, a muted meta line, the amount, and quiet icon/text actions.
+  - **Status pills:** `Badge` variants are soft tones only; filled black and red badges are gone.
+  - **Type:** body text 14–15px with medium/semibold weights. Money uses tabular sans figures, not monospace.
+  - **Colour:** a filled primary pill marks the single main action. Selected states use soft grey, and decorative green icons and links are neutral. Green, amber and red mean status only.
+  - **Headers:** Tax, Journal, Operations, Packs, Security and Settings use `DashboardPageHeader` (date plus a one-line summary drawn from data). The top bar shows the correct page title, and the sidebar highlights Books links.
+- **Consequences:**
+  - Applied by hand to Transactions, Reports, Reconcile and Admin, plus three scripted class passes across 24 workspace files.
+  - The A4 report documents stay white paper.
+  - Some test selectors changed: the Reconcile locked label no longer has an emoji.
+
+## ADR-059: Rolling Fiscal Years and Year-End Close (2026-12-08)
+- **Context:** Every company ledger had the demo company's FY2025 (closed, with a demo CAMA certificate) and FY2026 only, so any date from 1 Jan 2027 would be refused. The fiscal year and start month picked at sign-up were ignored, and there was no year-end close. The trial balance also showed only the year's movements for balance-sheet accounts, which breaks once a second year exists.
+- **Decision:**
+  - **Fiscal years:** a company's first year comes from its sign-up choice (`fiscalStartMonth`, `fiscalYear`, now stored on the workspace). Non-January years are labelled like `FY2026/27`. The next years are added automatically when today or a posting date passes the last year's end, up to one year from today. Dates before the books start, or more than a year ahead, are refused with a plain message. Older company ledgers drop the copied demo FY2025 when nothing is dated in it. Opening balances are dated the day the books start.
+  - **Year-end close is a lock, not a closing journal:** Owner or Accountant (`LEDGER_PERIOD_CLOSE`) closes the earliest open year once it has ended (`SOFT_LOCKED`). Years close in order, and the close is written to the audit chain (`FISCAL_YEAR_CLOSED` / `FISCAL_YEAR_REOPENED`). The latest closed year can be reopened unless it is CAMA-certified. `POST /api/ledger/periods { periodId, action }`; UI in Settings → Financial years.
+  - **Reports carry balances across years:** balance-sheet accounts show their closing balance, income and expense accounts show the year only. The profit of all earlier years is added to 3100 Retained Earnings (a virtual 3100 row if the chart has none). The balance sheet's earnings line is now this year's profit only.
+- **Why no closing journal:** a posted closing entry would zero income and expense accounts at year end, and every income consumer (Overview, five-year summary, period P&L) would have to filter it out. Working out retained earnings from dates gives the same figures without that risk.
+- **Consequences:** `ensurePeriodOpen` takes the ledger state. Accounts carry over with no extra step. A closed year blocks posting, editing and deleting anything dated in it.
+
+## ADR-060: Email Delivery, Company Profile and Party IDs (2026-12-08)
+- **Context:** No email existed, so Send Reminder did nothing, password reset was off in production and invites relied on hand-delivered one-time passwords. Printed reports carried the demo company's TIN, address and signatories. Transactions referred to customers and vendors by name only, and party opening balances never reached the ledger.
+- **Decision:**
+  - **Email:** one small sender (`lib/email.ts`). Resend's HTTP API when `RESEND_API_KEY` and `NAIRABOOKS_EMAIL_FROM` are set; outside production, a stored outbox shown at `/dev/outbox`; in production without a key, nothing is sent and features say so. No SMS.
+  - **Password tokens:** reset (1 hour, at most 3 per hour) and invite (7 days) links carry a random token; only its SHA-256 hash is stored, and it is single use. The request reply is the same whether or not the email has an account. Setting a password clears failed sign-in attempts and is written to the audit chain.
+  - **Reminders:** `POST /api/reminders` emails the customer's billing email for an overdue invoice from the company's sender name, rate-limited to one per invoice per 24 hours and audited (`PAYMENT_REMINDER_SENT`).
+  - **Company profile:** `lib/company-profile.ts` reads sign-up details overridden by Admin → Company Information (now with two signatories). Old placeholder values are treated as not entered. Reports, the annual report, the Excel export, Settings and the File menu use it.
+  - **Party IDs:** transactions store `counterpartyId` when the counterparty is picked from Admin. Renaming a customer, vendor or employee rewrites the name (and adds the ID) on its transactions; balances match by ID first, then by name for older records.
+  - **Party opening balances:** posted in the opening-balances voucher to Trade Receivables / Trade Payables, one line per party, unless the control account already has a typed opening balance.
+- **Consequences:** production needs the two Resend variables (and optionally `NAIRABOOKS_APP_URL` for links). Name-keyed reports stay correct because renames keep names in step.
+
+## ADR-061: Printable Invoices via the Browser (2026-12-08)
+- **Context:** invoices could be recorded and posted but never produced as a document for the customer.
+- **Decision:** a print page per customer document (`/transactions/<type>/<id>/print`) for invoices, time-and-expense invoices, finance charges, quotations and credit notes. It renders the saved record on the company's letterhead (company profile, ADR-060), with bank details added to Company Information. PDFs come from the browser's "Save as PDF"; the page title becomes the file name. The page reads the browser's synced records after mount, like the editor; the balance due uses the same open-document calculation as receipts.
+- **Why no server PDF:** a PDF library or headless browser adds weight and a second layout to maintain; the browser's print engine is already on every user's machine.
+- **Consequences:** invoices are not attached to emails. Unsaved edits are not printed (the page shows the saved version).
+
+## ADR-062: One Print Registry for All Documents, and POS Slips via the Print Dialog (2026-12-08)
+- **Context:** after invoices (ADR-061), receipts, supplier documents, vouchers and payslips also needed printing, and shops wanted till slips on mobile Bluetooth thermal printers.
+- **Decision:**
+  - `components/transactions/print/print-documents.ts` lists every printable type with its title, layout kind, party list (customers / vendors / employees) and whether it has a POS slip. Layouts share letterhead, party, totals, amount-in-words and signature parts.
+  - Printed: invoices, quotations, credit notes, finance charges, receipts; purchase orders, debit notes, goods received notes, payment vouchers (vendor payments and cheques); payslips; journal vouchers. Not printed: bills (the supplier's own document), batches, registers, reconciliations, letters, tasks, stock adjustments and assemblies.
+  - POS slips (receipts and sales invoices) at 48 mm / 72 mm printable width for 58 / 80 mm rolls. The page size is set to the slip's measured height so one slip prints per job.
+- **Why the print dialog, not direct Bluetooth (ESC/POS):** Web Bluetooth works only in Chrome on Android/desktop, needs per-printer pairing code and cannot be tested here without hardware. The system print dialog works on every phone; printer makers and apps like RawBT provide the Android print service.
+- **Consequences:** printing quality depends on the printer's print service. Direct ESC/POS printing can be added later if users need one-tap printing.
+
+## ADR-063: Customer settings apply to their invoices; credit hold blocks, credit limit warns
+- **Context:** the New Customer form stored payment terms, VAT rule, income account, credit limit and credit status, but nothing used them; some selects stored hidden sample values (a fake sales rep, account 4100 that isn't in the chart) and the History tab showed made-up figures.
+- **Decision:** `components/admin/party-rules.ts` holds the rules. On a new invoice or quote, picking a customer applies their terms (due date), VAT rule (VAT on/off) and income account. Payment Terms on the document drive its due date. "Hold — Cash Only" blocks a new credit invoice; going over the credit limit is a warning only, because a limit is a control for the user to override, not a ledger rule. Inactive parties can't be picked for new transactions; prospects only for quotes. Pricing Level stays for reference (no automatic discounts).
+- **Consequences:** no sample values are stored on new customers; opening balances are normalised; the old "Current / Opening Balance" label is now "Opening Balance", with the live balance shown separately.
+
+- **ADR-063 addendum (8 Dec 2026):** Pricing Level now applies: stock lines are priced at list less the tier discount and the net price is what posts to revenue (a trade discount is not a separate expense). Only lines still at the list price are re-priced; typed prices are kept.

@@ -34,12 +34,26 @@ import {
 } from "@/components/admin/admin-editor-schemas";
 import { AdminEditorTabWidget } from "@/components/admin/AdminEditorWidgets";
 import {
+  ADMIN_STORE_EVENT,
   deleteAdminRecord,
   findAdminRecordById,
   loadAdminRecords,
   upsertAdminRecord,
 } from "@/components/admin/admin-store";
 import { getNextAdminRecordCode } from "@/lib/numbering-service";
+import { accountChoices, accountPickerRule } from "@/components/admin/account-pickers";
+import {
+  formatNaira,
+  joinRemitBank,
+  parseStrictNaira,
+  splitRemitBank,
+  validatePartyForm,
+  vendorWhtLabel,
+} from "@/components/admin/party-rules";
+import { livePartyBalance } from "@/components/admin/party-balances";
+import { loadTransactions } from "@/components/transactions/transactions-store";
+import { isTransactionForParty } from "@/components/transactions/party-links";
+
 
 export type CreationDetailMode = "simple" | "full";
 
@@ -88,10 +102,33 @@ function buildInitialDetails(
       base[field.key] = field.defaultValue;
     }
   }
-  return {
+  const details: Record<string, string> = {
     ...base,
     ...(existing?.details ?? {}),
   };
+  // Older vendors keep bank and account number in one line: split it into the two fields.
+  if (moduleId === "vendors" && details.remitBank && !details.remitBankName && !details.remitAccountNumber) {
+    const { bank, account } = splitRemitBank(details.remitBank);
+    details.remitBankName = bank;
+    details.remitAccountNumber = account;
+  }
+  return details;
+}
+
+/**
+ * Modules whose category is not typed but follows a detail field, so the two can't disagree
+ * (vendors: the WHT category; recurring entries: the recurrence frequency).
+ */
+function derivedCategory(moduleId: RecordModuleId, details: Readonly<Record<string, string>>): string | null {
+  if (moduleId === "vendors") return vendorWhtLabel(details.whtType);
+  if (moduleId === "memorized") return details.frequency?.trim() || "Not set";
+  return null;
+}
+
+/** "1250000" → "₦1,250,000.00 CR"; text that isn't an amount is shown as typed. */
+function formatBalanceDisplay(amount: string, side: BalanceSide): string {
+  const n = parseStrictNaira(amount || "0");
+  return formatBalanceWithSide(n !== null && n >= 0 ? formatNaira(n) : amount, side);
 }
 
 function createInitialFormState(
@@ -195,6 +232,33 @@ function AdminRecordEditorForm({
   );
   const [activeTab, setActiveTab] = useState<string>(blueprint.tabs[0]?.id ?? "general");
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
+  const [formErrors, setFormErrors] = useState<readonly string[]>([]);
+
+  // Customers / vendors being edited: what they owe (or are owed) now, from the opening balance
+  // plus every posted transaction, and their latest invoice or bill.
+  const partyActivity = useMemo(() => {
+    if (mode !== "edit" || !initialRecord) return null;
+    if (initialRecord.module !== "customers" && initialRecord.module !== "vendors") return null;
+    const transactions = loadTransactions();
+    const balance = livePartyBalance(initialRecord, transactions);
+    const docType = initialRecord.module === "customers" ? "sales-invoicing" : "bills";
+    const theirs = transactions.filter((tx) => isTransactionForParty(tx, initialRecord));
+    const last = theirs
+      .filter((tx) => tx.typeId === docType)
+      .sort((a, b) => b.date.localeCompare(a.date))[0];
+    return {
+      balance: balance ?? 0,
+      transactionCount: theirs.length,
+      lastDocument: last ? { reference: last.reference, amount: last.amountNgn, date: last.date } : undefined,
+    };
+  }, [mode, initialRecord]);
+
+  // Records arrive from the server shortly after a fresh page load: keep pickers current.
+  useEffect(() => {
+    const refresh = () => setAllRecords(loadAdminRecords());
+    window.addEventListener(ADMIN_STORE_EVENT, refresh);
+    return () => window.removeEventListener(ADMIN_STORE_EVENT, refresh);
+  }, []);
 
   useEffect(() => {
     const records = loadAdminRecords();
@@ -228,9 +292,21 @@ function AdminRecordEditorForm({
     [blueprint.fields, currentTabSpec?.id],
   );
 
+  // Fields the user filled in: pre-set defaults don't count until changed.
   const completedDetailsCount = useMemo(() => {
-    return Object.values(form.details).filter((v) => v.trim().length > 0).length;
-  }, [form.details]);
+    const defaults = new Map(blueprint.fields.map((f) => [f.key, f.defaultValue]));
+    return Object.entries(form.details).filter(
+      ([key, v]) => v.trim().length > 0 && v !== defaults.get(key) && key !== "remitBank",
+    ).length;
+  }, [form.details, blueprint.fields]);
+
+  const [removeStep, setRemoveStep] = useState<"idle" | "confirm">("idle");
+  const removeBlockedBy = partyActivity?.transactionCount ?? 0;
+  // A saved opening balance is already in the ledger's opening voucher: removing the party would change it.
+  const savedOpening = partyActivity && initialRecord
+    ? parseStrictNaira(initialRecord.primaryMetricValue.replace(/\s*(DR|CR)\s*$/i, "")) ?? 0
+    : 0;
+  const removeBlocked = removeBlockedBy > 0 || savedOpening !== 0;
 
   function updateDetail(key: string, value: string) {
     setForm((prev) => ({
@@ -242,12 +318,29 @@ function AdminRecordEditorForm({
     }));
   }
 
+  // Customers: Bill-To Contact follows the customer name until the user types a different
+  // contact. Clearing the contact makes it follow the name again.
+  function updateName(name: string) {
+    setForm((prev) => {
+      if (moduleId !== "customers") return { ...prev, name };
+      const contact = prev.details.billToContact ?? "";
+      const following = contact.trim() === "" || contact === prev.name;
+      return following
+        ? { ...prev, name, details: { ...prev.details, billToContact: name } }
+        : { ...prev, name };
+    });
+  }
+
   function buildRecordFromForm(): AdminRecord {
     const trimmedName = form.name.trim() || `New ${moduleMeta.singularLabel}`;
     const trimmedCode = form.code.trim() || `${blueprint.idPrefix}NEW`;
 
+    const typedBalance = parseStrictNaira(form.balanceAmount || "0");
     const primaryMetricValue = blueprint.supportsDebitCreditBalance
-      ? formatBalanceWithSide(form.balanceAmount || "₦0.00", form.balanceSide)
+      ? formatBalanceWithSide(
+          typedBalance !== null ? formatNaira(Math.abs(typedBalance)) : "₦0.00",
+          form.balanceSide,
+        )
       : form.balanceAmount.trim() ||
         (moduleId === "inventory" && form.details.priceLevel1
           ? form.details.priceLevel1
@@ -264,6 +357,11 @@ function AdminRecordEditorForm({
       "Configured in Maintain Studio";
 
     const parentGroup = groupAccounts.find((g) => g.code === form.parentGroupCode);
+    // Vendors: the remit-to line on payment documents is built from bank + NUBAN.
+    const savedDetails =
+      moduleId === "vendors"
+        ? { ...form.details, remitBank: joinRemitBank(form.details.remitBankName, form.details.remitAccountNumber) }
+        : form.details;
 
     return {
       id: form.id,
@@ -273,7 +371,8 @@ function AdminRecordEditorForm({
       category:
         moduleId === "accounts"
           ? parentGroup?.ifrsElement ?? form.ifrsElement
-          : form.category.trim() || form.details.department || "Standard",
+          : derivedCategory(moduleId, form.details) ??
+            (form.category.trim() || form.details.department || "Standard"),
       primaryMetricLabel: moduleMeta.metricLabel,
       primaryMetricValue,
       balanceSide: blueprint.supportsDebitCreditBalance ? form.balanceSide : undefined,
@@ -285,7 +384,7 @@ function AdminRecordEditorForm({
           : derivedContactNote,
       isActive: form.isActive,
       details: {
-        ...form.details,
+        ...savedDetails,
         isProspect: String(form.isProspect),
         isSalesRep: String(form.isSalesRep),
         isCommissionable: String(form.isCommissionable),
@@ -307,6 +406,24 @@ function AdminRecordEditorForm({
   }
 
   function handleSave(saveAndNew = false) {
+    const errors = validatePartyForm(
+      {
+        module: moduleId,
+        id: form.id,
+        name: form.name,
+        code: form.code,
+        balanceInput: form.balanceAmount,
+        supportsBalance: blueprint.supportsDebitCreditBalance,
+        isProspect: Boolean(blueprint.supportsProspectToggle && form.isProspect),
+        details: form.details,
+      },
+      loadAdminRecords(),
+    );
+    setFormErrors(errors);
+    if (errors.length > 0) {
+      setStatusBanner(null);
+      return;
+    }
     const savedRecord = buildRecordFromForm();
     const nextRecords = upsertAdminRecord(savedRecord);
     setAllRecords(nextRecords);
@@ -332,8 +449,19 @@ function AdminRecordEditorForm({
     }
   }
 
-  function handleArchiveOrDelete() {
+  /** A customer / vendor with posted transactions is kept for the audit trail: deactivate instead. */
+  function handleMarkInactive() {
     if (mode !== "edit") return;
+    const saved = { ...buildRecordFromForm(), isActive: false };
+    setForm((f) => ({ ...f, isActive: false }));
+    setAllRecords(upsertAdminRecord(saved));
+    setRemoveStep("idle");
+    setStatusBanner(`"${saved.name}" is now Inactive: its history stays, and it can't be picked on new transactions.`);
+  }
+
+  function handleArchiveOrDelete() {
+    if (mode !== "edit" || removeBlocked) return;
+    setRemoveStep("idle");
     const next = deleteAdminRecord(form.id);
     setAllRecords(next);
     setStatusBanner(`Removed "${form.name || form.code}" from ${moduleMeta.label}.`);
@@ -408,28 +536,48 @@ function AdminRecordEditorForm({
               className="min-h-[36px] w-full rounded-[10px] border border-borderSubtle bg-surface px-3 text-xs text-ink"
             />
           </div>
-        ) : (field.key.toLowerCase().includes("account") || field.key === "salesGlAccount" || field.key === "expenseGlAccount") && liveAccounts.length > 0 ? (
+        ) : accountPickerRule(moduleId, field.key) ? (
+          (() => {
+            const rule = accountPickerRule(moduleId, field.key);
+            const choices = accountChoices(moduleId, field.key, liveAccounts);
+            // A saved value that isn't one of these accounts (renamed, removed, or from old sample
+            // data) is shown as such rather than silently hidden.
+            const unmatched = value !== "" && !choices.some((a) => `${a.code} ${a.name}` === value);
+            return (
+              <>
+                <select
+                  id={inputId}
+                  value={value}
+                  aria-invalid={unmatched || undefined}
+                  onChange={(e) => updateDetail(field.key, e.target.value)}
+                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3 text-sm text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
+                >
+                  <option value="">
+                    {rule?.emptyLabel ?? `-- Pick Chart of Account (${choices.length} accounts) --`}
+                  </option>
+                  {unmatched && <option value={value}>Not in your chart: {value}</option>}
+                  {choices.map((acc) => (
+                    <option key={acc.id} value={`${acc.code} ${acc.name}`}>
+                      {acc.code} — {acc.name} ({acc.category})
+                    </option>
+                  ))}
+                </select>
+                {unmatched && (
+                  <p data-testid={`${field.key}-not-in-chart`} className="mt-1 text-xs font-semibold text-destructiveSoftInk">
+                    &quot;{value}&quot; isn&apos;t an account in your chart. Pick the right one.
+                  </p>
+                )}
+              </>
+            );
+          })()
+        ) : field.key === "salesRep" ? (
           <select
             id={inputId}
             value={value}
             onChange={(e) => updateDetail(field.key, e.target.value)}
             className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3 text-sm text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
           >
-            <option value="">-- Pick Chart of Account ({liveAccounts.length} accounts) --</option>
-            {liveAccounts.map((acc) => (
-              <option key={acc.id} value={`${acc.code} ${acc.name}`}>
-                {acc.code} — {acc.name} ({acc.category})
-              </option>
-            ))}
-          </select>
-        ) : field.key === "salesRep" && liveEmployees.length > 0 ? (
-          <select
-            id={inputId}
-            value={value}
-            onChange={(e) => updateDetail(field.key, e.target.value)}
-            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3 text-sm text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
-          >
-            <option value="">-- Pick Sales Rep / Employee ({liveEmployees.length}) --</option>
+            <option value="">House account (no rep)</option>
             {liveEmployees.map((emp) => (
               <option key={emp.id} value={emp.name}>
                 {emp.code} — {emp.name}
@@ -555,6 +703,20 @@ function AdminRecordEditorForm({
             </div>
           </div>
 
+          {formErrors.length > 0 && (
+            <div
+              role="alert"
+              className="rounded-2xl border border-destructive/30 bg-destructiveSoft px-4 py-3 text-xs font-semibold text-destructiveSoftInk"
+            >
+              <p>Fix these before saving:</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5 font-medium">
+                {formErrors.map((e) => (
+                  <li key={e}>{e}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {/* Live Confirmation Toast */}
           <AnimatePresence>
             {statusBanner && (
@@ -622,10 +784,14 @@ function AdminRecordEditorForm({
                 {blueprint.supportsDebitCreditBalance && (
                   <div className="rounded-2xl border border-borderSubtle bg-surfaceAlt px-3.5 py-2 text-left sm:text-right">
                     <span className="block text-xs font-semibold text-mutedInk">
-                      Ledger Balance
+                      {partyActivity ? "Balance today" : "Opening balance"}
                     </span>
                     <span className="tabular-nums text-sm font-semibold tabular-nums text-ink">
-                      {formatBalanceWithSide(form.balanceAmount || "₦0.00", form.balanceSide)}
+                      {partyActivity
+                        ? `${formatNaira(Math.abs(partyActivity.balance))} ${
+                            (partyActivity.balance >= 0) === (moduleId === "customers") ? "DR" : "CR"
+                          }`
+                        : formatBalanceDisplay(form.balanceAmount, form.balanceSide)}
                     </span>
                   </div>
                 )}
@@ -677,7 +843,7 @@ function AdminRecordEditorForm({
                       required
                       placeholder={`Enter ${moduleMeta.singularLabel.toLowerCase()} name`}
                       value={form.name}
-                      onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                      onChange={(e) => updateName(e.target.value)}
                       className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 text-sm font-medium text-ink placeholder:text-mutedInk focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
                     />
                   </div>
@@ -713,14 +879,25 @@ function AdminRecordEditorForm({
                       >
                         {moduleMeta.categoryLabel}
                       </label>
-                      <input
-                        id="editor-category"
-                        value={form.category}
-                        onChange={(e) =>
-                          setForm((f) => ({ ...f, category: e.target.value }))
-                        }
-                        className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 text-sm text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
-                      />
+                      {derivedCategory(moduleId, form.details) !== null ? (
+                        // One source of truth: follows the detail field it summarises (see derivedCategory).
+                        <output
+                          id="editor-category"
+                          aria-live="polite"
+                          className="mt-1.5 flex min-h-[44px] w-full items-center rounded-xl border border-borderSubtle bg-surface px-3.5 text-sm font-medium text-ink"
+                        >
+                          {derivedCategory(moduleId, form.details)}
+                        </output>
+                      ) : (
+                        <input
+                          id="editor-category"
+                          value={form.category}
+                          onChange={(e) =>
+                            setForm((f) => ({ ...f, category: e.target.value }))
+                          }
+                          className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 text-sm text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
+                        />
+                      )}
                     </div>
                   )}
 
@@ -814,7 +991,7 @@ function AdminRecordEditorForm({
                       className="block text-xs font-semibold text-ink "
                     >
                       {blueprint.supportsDebitCreditBalance
-                        ? "Current / Opening Balance (₦)"
+                        ? "Opening Balance (₦)"
                         : moduleId === "inventory"
                           ? "Total Stock Valuation / Cost on Hand (₦)"
                           : moduleMeta.metricLabel}
@@ -1047,6 +1224,7 @@ function AdminRecordEditorForm({
                           widget={currentTabSpec.widget}
                           balanceAmount={form.balanceAmount}
                           balanceSide={form.balanceSide}
+                          activity={partyActivity}
                           details={form.details}
                           onUpdateDetail={updateDetail}
                         />
@@ -1067,16 +1245,58 @@ function AdminRecordEditorForm({
               {/* Sticky Cupertino Bottom Action Bar */}
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-borderSubtle pt-5">
                 <div>
-                  {mode === "edit" && (
+                  {mode === "edit" && removeStep === "idle" && (
                     <Button
                       type="button"
                       variant="outline"
-                      onClick={handleArchiveOrDelete}
+                      onClick={() => setRemoveStep("confirm")}
                       className="rounded-full text-destructiveSoftInk hover:bg-destructiveSoft"
                     >
                       <Trash2 className="h-4 w-4" aria-hidden="true" />
                       <span>Remove Record</span>
                     </Button>
+                  )}
+                  {mode === "edit" && removeStep === "confirm" && (
+                    <div
+                      role="alertdialog"
+                      aria-label="Confirm removal"
+                      className="flex max-w-md flex-wrap items-center gap-2 rounded-2xl border border-destructive/30 bg-destructiveSoft px-3.5 py-2.5 text-xs font-medium text-destructiveSoftInk"
+                    >
+                      {removeBlocked ? (
+                        <>
+                          <p className="w-full">
+                            {form.name || form.code}{" "}
+                            {removeBlockedBy > 0
+                              ? `has ${removeBlockedBy} posted transaction${removeBlockedBy === 1 ? "" : "s"}`
+                              : `has a posted opening balance of ${formatNaira(Math.abs(savedOpening))}`}
+                            , so it can&apos;t be removed. Mark it Inactive to stop new transactions and keep its
+                            history.
+                          </p>
+                          {form.isActive && (
+                            <Button type="button" variant="outline" onClick={handleMarkInactive} className="rounded-full">
+                              Mark Inactive
+                            </Button>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <p className="w-full">
+                            Remove {form.name || form.code} permanently? This can&apos;t be undone.
+                          </p>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={handleArchiveOrDelete}
+                            className="rounded-full text-destructiveSoftInk"
+                          >
+                            Yes, remove
+                          </Button>
+                        </>
+                      )}
+                      <Button type="button" variant="outline" onClick={() => setRemoveStep("idle")} className="rounded-full">
+                        Keep it
+                      </Button>
+                    </div>
                   )}
                 </div>
 

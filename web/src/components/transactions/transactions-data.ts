@@ -127,6 +127,8 @@ export interface TransactionRecord {
   readonly typeId: TransactionTypeId;
   readonly reference: string;
   readonly counterparty: string;
+  /** The Admin customer / vendor / employee record this transaction is for, when picked from the list. */
+  readonly counterpartyId?: string;
   readonly date: string;
   readonly dueDate?: string;
   readonly status: TransactionStatus;

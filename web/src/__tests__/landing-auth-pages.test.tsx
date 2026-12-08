@@ -230,7 +230,8 @@ describe("Google Stitch Product Landing, Login & Create Account Flows", () => {
       throw new Error("Expected at least one Send Reminder button");
     }
     fireEvent.click(firstReminderButton);
-    expect(screen.getByText(/Payment reminder queued for Eko Atlantic Suites Ltd/i)).toBeTruthy();
+    // The sample company sends no real email and says so.
+    expect(await screen.findByText(/Sample company: no email is sent/i)).toBeTruthy();
 
     // Sign In and Create Account buttons removed from Overview header
     expect(screen.queryByRole("link", { name: "Sign In" })).toBeNull();
@@ -580,7 +581,7 @@ describe("Google Stitch Product Landing, Login & Create Account Flows", () => {
     fireEvent.change(screen.getByLabelText(/Customer Name/i), {
       target: { value: "Victoria Island Medical Hub" },
     });
-    fireEvent.change(screen.getByLabelText(/Current \/ Opening Balance/i), {
+    fireEvent.change(screen.getByLabelText(/^Opening Balance/i), {
       target: { value: "₦450,000" },
     });
     fireEvent.click(screen.getByRole("button", { name: /CR \(Credit\)/i }));
@@ -606,7 +607,7 @@ describe("Google Stitch Product Landing, Login & Create Account Flows", () => {
     expect(
       screen.getByRole("heading", { name: "Victoria Island Medical Hub" }),
     ).toBeTruthy();
-    expect(screen.getByText(/450,000 CR/i)).toBeTruthy();
+    expect(screen.getByText(/450,000.00 CR/i)).toBeTruthy();
     listRender.unmount();
 
     // 2. Edit Mode: ALWAYS locked to Full mode (no Simple Creation toggle rendered)

@@ -1353,3 +1353,101 @@
   - The Overview page builds net income and change (month/quarter/YTD), the 6-month cash-in/out chart, top expense accounts and overdue invoices from the company's own ledger and records.
   - The hard-coded sample dashboard (e.g. ₦6,940,000 net income) is now shown only for the demo company.
 - **Verification:** New test `overview-live-data`; Vitest 29 files passed; `tsc` clean; browser check of a new company's Overview.
+
+### 2026-11-30 — Magic Beans redesign (ADR-055)
+- **Changed:**
+  - Design tokens, Tailwind theme, and `lib/motion.ts`.
+  - Colour migration across 40+ components.
+  - UI primitives and the app header.
+  - New landing components: `HeroSection`, `CowrieField`, `FeatureHighlights`.
+  - Removed `HeroShowcaseSection` and `LiveRailsStrip`.
+  - Art background now defaults to a clean canvas.
+- **Backups:** branches `design/backup-before-magicbeans` and `design/backup-before-select`.
+- **Verification:** Vitest 29/29 files passed; `tsc` clean; screenshot comparison and motion timing check.
+
+### 2026-11-30 — CRM-dashboard workspace (ADR-056)
+- **Changed:**
+  - Sidebar shell (`TopNavCapsule`) and new `components/workspace/DashboardKit.tsx`.
+  - Overview rebuilt; dashboard headers and tabs on Transactions, Reports, Reconcile and Admin.
+  - New tokens (sidebar, highlight, grow duration, card stagger) and CSS entrance keyframes.
+- **Backup:** `design/backup-before-crm-dashboard`.
+- **Verification:** Vitest 29/29; `tsc` clean; screenshots at 3 widths; motion and reduced-motion measured.
+
+### 2026-11-30 — Depth Orbs page loader (ADR-057)
+- **Changed:**
+  - New `components/ui/DepthOrbs.tsx` and generated orbs keyframes/tokens in `globals.css`.
+  - `NairaBooksLoader` rebuilt on the orbs; the route overlay uses the canvas background.
+- **Verification:** Vitest 29/29; `tsc` clean; animation timings and reduced motion checked in Chrome.
+
+### 2026-11-30 — Inner-content overhaul (ADR-058)
+- **Changed:**
+  - Transactions: segmented pillars, quiet type chips, status dropdown, dashboard record rows, create-type cards and edit list.
+  - Reports: banner, featured statements, catalog cards and formatted totals.
+  - Reconcile: progress stepper.
+  - Admin: module selector.
+  - Secondary pages: dashboard headers.
+  - Shared parts:
+    - `Badge` uses soft tones.
+    - `NairaAmount` and `.nb-money-cell` use sans figures.
+    - The sidebar has page ids for tax, packs, settings and security.
+- **Fixed:**
+  - White-on-white primary buttons on Tax, Journal, Operations and Packs in dark mode.
+  - Unformatted ₦ totals on Reports.
+  - Stray "·" separators in transaction rows.
+- **Verification:**
+  - Vitest 29 files / 120 tests passed; `tsc` clean.
+  - Screenshots in dark and light at 1440px and 360px.
+  - No console errors on the main screens.
+- **Fixed (pre-existing):** hydration mismatch on the Admin record editor and the transaction editor (e.g. `/admin/customers/new`, `/transactions/write-checks/new`). Both read browser-scoped stores (active workspace, saved records), so they now render after mount with a Depth Orbs placeholder. Console is clean on all editors; the only 404 is the missing `/favicon.ico`.
+
+### 2026-12-08 — Multiple financial years and year-end close (ADR-059)
+- **Changed:**
+  - Fiscal years follow the sign-up start month and year, and next years open automatically (up to a year ahead).
+  - Year-end close and reopen in Settings → Financial years, logged to the audit trail; API `POST /api/ledger/periods`.
+  - Reports: trial balance and balance sheet carry balances across years, with earlier years' profit in 3100 Retained Earnings.
+  - Opening balances dated at the books' start; the demo FY2025 dropped from company ledgers.
+- **Verification:** new `fiscal-years-and-year-end-close.test.ts` (9 tests, clock set to Jan 2027); full suite 33 files / 154 tests passed; `tsc` clean. Browser run-through on a July-2025 company: years from sign-up, FY2027/28 auto-opened, close (₦250,000 carried to 3100), closed-year post refused, FY2026/27 trial balance correct, reopen, both audit events logged.
+- **Test updated:** `accounting-end-to-end` now expects a 2025-dated bill to be refused as "before your books start" (400), not "closed year" (422).
+
+### 2026-12-08 — Email delivery, company details on reports, customers linked by ID (ADR-060)
+- **Changed:**
+  - Email: Resend in production (`RESEND_API_KEY`, `NAIRABOOKS_EMAIL_FROM`, optional `NAIRABOOKS_APP_URL`); dev outbox at `/dev/outbox`. No SMS.
+  - "Forgot password?" → emailed one-time link → `/reset-password` (1 hour, single use, same reply for unknown emails). Invites email a set-password link; the one-time password only shows when email can't be sent.
+  - Send Reminder emails the customer's billing email for an overdue invoice (`POST /api/reminders`), once per invoice per 24 hours, audited.
+  - Reports letterhead, sign-off, annual report and Excel export use the company's own name, RC, TIN, address and two signatories (Admin → Company Information, pre-filled from sign-up). Settings and the File menu show the same (`GET /api/company-profile`). Made-up regulator/auditor names removed from the annual report.
+  - Transactions store `counterpartyId`; renaming a customer/vendor/employee updates its past transactions. Party opening balances post to Trade Receivables / Payables.
+- **Verification:** new `email-reminders-company-and-parties.test.ts` (17 tests); the two old reset tests moved to the token flow; the Overview test now expects the sample company's "no email is sent" notice. Full suite 34 files / 171 tests passed; `tsc` clean.
+- **Browser run (dev outbox):** forgot password → link in `/dev/outbox` → new password → sign in; Company Information pre-filled from sign-up, second signatory saved; trial balance letterhead and sign-off show the company's RC, TIN, address and both signatories; customer opening balance ₦40,000 posted to 1120; invoice saved with the customer's record ID; Send Reminder emailed the billing address; renaming the customer updated the invoice (browser and server) and kept the ₦104,500 DR balance.
+- **Noticed, not changed:** editing an invoice's date in the editor does not recalculate its due date.
+
+### 2026-12-08 — Printable invoices (ADR-061)
+- **Changed:**
+  - New print page `/transactions/<type>/<id>/print` for invoices, time-and-expense invoices, finance charges, quotations and credit notes, opened from a **Print / PDF** button on the saved record.
+  - Shows the company letterhead (name, address, RC, TIN, email), title (Tax Invoice when VAT applies), number, dates and terms, the customer's billing details, lines with VAT, totals, WHT withheld and amount payable, the balance still due, bank details and notes. Draft and void records are stamped.
+  - Company Information has bank name, account name and account number (NUBAN).
+  - "Save as PDF" names the file after the invoice number and customer. The paper stays white in dark mode.
+- **Verification:** new `printable-invoice.test.tsx` (5 tests); full suite 35 files / 176 tests passed; `tsc` clean. Browser: bank details saved, Print / PDF opened the invoice for the renamed customer with letterhead, VAT, ₦64,500 balance due and bank details. The print dialog itself was not opened (the browser pane can't drive it).
+- **Noticed, not changed:** the Admin page header's record count can differ between server and browser (hydration warning).
+
+### 2026-12-08 — Printing for all customer, supplier and staff documents; POS receipts (ADR-062)
+- **Changed:**
+  - Print / PDF on receipts, purchase orders, debit notes, goods received notes, payment vouchers (vendor payments, cheques), payslips and journal vouchers, in addition to invoices, quotations, credit notes and finance charges.
+  - Receipts show what each payment settled and what is still owed, plus the amount in words. Payment vouchers show WHT deducted, net paid in words, and Prepared / Checked / Approved / Received sign-offs.
+  - POS receipt (58 mm / 80 mm) for receipts and sales invoices at `/transactions/<type>/<id>/pos`, sized to one slip per print job; works with any printer in the device's print dialog.
+  - Print code moved to `components/transactions/print/` (registry, shared parts, layouts, POS slip, loader).
+- **Verification:** new `printable-documents.test.tsx` (11 tests), `printable-invoice.test.tsx` updated; full suite 36 files / 187 tests passed; `tsc` clean. Browser: posted a ₦68,000 receipt (INV-2026-001 plus a direct item); A4 receipt showed ₦0.00 still owed and the amount in words; the POS slip fitted 58 mm and 80 mm on a phone-sized screen (long payment method overflowed at first, fixed); the invoice slip showed ₦0.00 balance due. The physical print dialog and a real thermal printer were not tested.
+
+## 2026-12-08: New customer Bill-To Contact follows the name
+- Typing the Customer Name fills Bill-To Contact until the user types a different contact; clearing the contact makes it follow again. Test: `web/src/__tests__/customer-bill-to-contact.test.tsx`.
+
+## 2026-12-08: New Customer page audit
+- Fixed: Account Number (and two other selects) wrongly shown as chart-of-account pickers; hidden sample defaults (sales rep, GL 4100, ₦2.5M credit limit); fake History figures; no validation; opening balance stored as raw text; editors not refreshing after records sync. Customer terms, VAT rule, income account, credit hold/limit now apply to invoices (ADR-063). Tests: `customer-record-rules.test.tsx`; full suite 38 files / 195 tests.
+
+## 2026-12-08: Pricing level discounts
+- Customer Pricing Level now discounts stock-item prices on new invoices and quotes (net price recorded as revenue, IFRS 15). Fixed stock items with no price being priced from their quantity ("24 units" -> ₦24). Test: `customer-pricing-level.test.tsx`.
+
+## 2026-12-08: New Vendor page audit
+- Fixed: hidden expense default "6110 — Diesel" (6110 is Salaries in the chart) saved on every vendor; expense picker listed every account (now expense, COGS, inventory, fixed assets only) and flags saved values not in the chart; two unlinked WHT fields (core "WHT Category" now follows the WHT dropdown); raw opening balance in the header pill and History tab; defaults counted as "configured" fields. Added: TIN required unless WHT Exempt (format checked), NUBAN split into bank + 10-digit account, Remove asks first and is blocked for vendors/customers with posted transactions or a posted opening balance (Mark Inactive offered). New bills take the vendor's WHT rate, purchase terms (due date), TIN and expense account. Sample vendors repointed to 6130 / 5010. Test: `vendor-record-rules.test.tsx`; full suite 40 files / 206 tests.
+
+## 2026-12-08: No hard-coded GL accounts on admin forms
+- Stock item (sales / inventory / cost of sales), payroll rule (expense / liability), recurring entry (debit / credit), fixed asset (PPE class) and tax rule (liability) account fields carried made-up codes ("6110 — Diesel", "5100", "4100", "6310", "2230", "2210 — Value Added Tax…") that don't match the chart. They are now chart pickers filtered by account type (`components/admin/account-pickers.ts`), with no default; stock item accounts start on Automatic (posting falls back to the company account). Fixed-asset picker excludes accumulated depreciation and intangibles. Recurring entries: duplicate "Amount per Run" field removed, a hidden ₦450,000 default removed, debit/credit must be picked and differ, core Frequency follows Recurrence Frequency. Test: `account-pickers.test.tsx`; full suite 41 files / 211 tests.

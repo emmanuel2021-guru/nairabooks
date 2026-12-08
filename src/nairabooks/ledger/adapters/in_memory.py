@@ -168,7 +168,7 @@ class InMemoryLedgerStore:
     def save_voucher(self, voucher: JournalVoucher) -> None:
         with self._lock:
             existing = self._vouchers.get(voucher.id)
-            if existing is not None:
+            if existing is not None and existing.status is not VoucherStatus.DRAFT:
                 raise ImmutableVoucherError(existing.id, existing.status.value)
             self._vouchers[voucher.id] = voucher
             self._idempotency[(voucher.workspace_id, voucher.idempotency_key)] = voucher.id

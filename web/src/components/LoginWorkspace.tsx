@@ -165,9 +165,14 @@ export function LoginWorkspace({ demoPassword = null }: { readonly demoPassword?
         </div>
 
         <div {...onboardItem(3)}>
-          <label htmlFor="login-password" className="block text-xs font-semibold text-ink">
-            Password
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="login-password" className="block text-xs font-semibold text-ink">
+              Password
+            </label>
+            <Link href="/forgot-password" className="text-xs font-medium text-mutedInk underline-offset-4 hover:text-ink hover:underline">
+              Forgot password?
+            </Link>
+          </div>
           <div className="relative">
             <input
               id="login-password"

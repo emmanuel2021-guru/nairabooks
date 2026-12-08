@@ -37,3 +37,50 @@ If you ever wonder what the AI built or why, open any of these plain-English fil
 - **`docs/STAGE_LOG.md`** — A diary of everything built and tested in every stage.
 - **`docs/SESSION_HANDOFF.md`** — Copy-paste prompt to resume smoothly in a brand-new chat anytime.
 - **`docs/SKILL_COVERAGE.md`** — Proof that 100% of the skills selected in the wizard were actually applied.
+
+---
+
+## 4. How to Lock the AI to Specific Skills (and Unload When Done)
+Want the AI to act like a specific specialist for a while (like writing strict tests, doing security, or fixing bugs)?
+
+- **Lock skills for your next tasks:**
+  Type in chat: `@LoadSkills python-pro, tdd-orchestrator`
+  *(Or use a shortcut preset like `@LoadPreset security-audit` or `@LoadPreset bug-fix`)*
+  The AI will immediately confirm and will **strictly follow those skills for every task you give it**.
+- **Check what's currently locked:**
+  Type: `@SkillStatus`
+- **Unload when you're done:**
+  Type: `@UnloadSkills`
+  The AI immediately releases the lock and goes back to normal!
+
+---
+
+## 5. Have an Existing Frontend Already? (Instant Backend Blueprint)
+If you already have frontend screens or pages built, the AI can scan them and tell you **exactly what backend needs to be built down to the minute detail**:
+
+- Simply type in chat:
+  > *"@ScanFrontend frontend"*
+  *(or just: "Scan my frontend folder and write down the backend requirements")*
+
+- The AI will inspect every button, form input, table column, and link, then write an exhaustive blueprint in `docs/BACKEND_SPEC.md` showing:
+  1. The exact database tables and columns needed (with proper data types and security).
+  2. Every API endpoint required.
+  3. The business calculations and state rules for your specific app.
+  4. A simple step-by-step checklist to build each part.
+
+> **Tip:** Want zero guessing? Tell the AI: *"Scan in strict mode with zero fallbacks"*—if a folder is empty or files are missing, it will tell you immediately instead of guessing.
+
+---
+
+## 6. Need to Create Screens from Scratch? (Google Stitch AI Design)
+Don't have a frontend yet and want beautiful, production-grade screens generated automatically?
+
+- Simply type in chat:
+  > *"@BuildFrontendWithStitch MyApp"*
+  *(or just: "Design and build my frontend screens using Google Stitch")*
+
+- The AI will:
+  1. Set up a unified visual theme in Google Stitch (`docs/DESIGN.md`) with matching fonts and colors.
+  2. Generate each page screen-by-screen using Google Stitch's AI design engine.
+  3. Download the code and slice it into clean React components with responsive Tailwind CSS.
+  4. Connect the forms, tables, and buttons to your backend APIs and verify accessibility!

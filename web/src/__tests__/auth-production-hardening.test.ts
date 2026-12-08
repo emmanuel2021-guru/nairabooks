@@ -9,7 +9,7 @@ import {
   loginWithCredentialsViaBff,
   registerWorkspaceAccountViaBff,
   resetLocalAuthStateForTesting,
-  resetPasswordViaBff,
+  requestPasswordResetViaBff,
   ROLE_PERMISSIONS,
 } from "@/lib/auth-bff";
 
@@ -128,14 +128,15 @@ describe("auth BFF in production", () => {
     expect(session.status).toBe(401);
   });
 
-  it("does not let anyone reset a password by email alone", () => {
-    useEnv({ NODE_ENV: "production", NAIRABOOKS_SESSION_SECRET: STRONG_SECRET });
+  it("does not let anyone reset a password by email alone", async () => {
+    useEnv({ NODE_ENV: "production", NAIRABOOKS_SESSION_SECRET: STRONG_SECRET, RESEND_API_KEY: undefined });
     const payload = JSON.parse(registerPayload()) as { email: string };
     expect(registerWorkspaceAccountViaBff(JSON.stringify(payload)).status).toBe(201);
-    const reset = resetPasswordViaBff(
+    // No email provider configured: reset cannot be requested, and a password in the body is ignored.
+    const reset = await requestPasswordResetViaBff(
       JSON.stringify({ email: payload.email, password: "Attacker#2026" }),
     );
-    expect(reset.status).toBe(403);
+    expect(reset.status).toBe(503);
     const login = loginWithCredentialsViaBff(
       JSON.stringify({ email: payload.email, password: "Attacker#2026" }),
     );

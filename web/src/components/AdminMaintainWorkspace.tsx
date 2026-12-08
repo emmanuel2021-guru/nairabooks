@@ -35,6 +35,7 @@ import {
   type AdminPillarId,
   type AdminRecord,
   type CompanySettingsBundle,
+  type CompanySettingsDefaults,
   type IfrsElement,
 } from "@/components/admin/admin-maintain-data";
 import {
@@ -86,7 +87,9 @@ export function AdminMaintainWorkspace({
   workspaceRc,
   businessType,
   initialModule,
+  companyDefaults,
 }: {
+  readonly companyDefaults?: CompanySettingsDefaults;
   readonly workspaceId?: string;
   readonly workspaceName: string;
   readonly workspaceRc: string;
@@ -149,7 +152,7 @@ export function AdminMaintainWorkspace({
     return isDemoCompany ? storedRecords : withLivePartyBalances(storedRecords, transactions);
   }, [storedRecords, transactions, effectiveWsId]);
   const [companySettings, setCompanySettings] = useState<CompanySettingsBundle>(() =>
-    loadCompanySettings(workspaceName, workspaceRc, effectiveWsId),
+    loadCompanySettings(workspaceName, workspaceRc, effectiveWsId, companyDefaults),
   );
 
   const [ifrsFilter, setIfrsFilter] = useState<"All" | IfrsElement>("All");
@@ -161,12 +164,14 @@ export function AdminMaintainWorkspace({
   useEffect(() => {
     function syncFromStore() {
       setRecords(loadAdminRecords(effectiveWsId, businessType));
-      setCompanySettings(loadCompanySettings(workspaceName, workspaceRc, effectiveWsId));
+      setCompanySettings(
+        loadCompanySettings(workspaceName, workspaceRc, effectiveWsId, companyDefaults),
+      );
     }
     syncFromStore();
     window.addEventListener(ADMIN_STORE_EVENT, syncFromStore);
     return () => window.removeEventListener(ADMIN_STORE_EVENT, syncFromStore);
-  }, [effectiveWsId, workspaceName, workspaceRc, businessType]);
+  }, [effectiveWsId, workspaceName, workspaceRc, businessType, companyDefaults]);
 
   const currentModuleMeta =
     ADMIN_MODULES.find((m) => m.id === activeModule) ?? ADMIN_MODULES[0];
@@ -997,6 +1002,34 @@ export function AdminMaintainWorkspace({
                     className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 text-sm text-ink"
                   />
                 </div>
+                <div className="sm:col-span-2 pt-2 text-xs font-semibold text-positive">
+                  Signatories and bank details for printed statements and invoices
+                </div>
+                {(
+                  [
+                    ["signatoryOneName", "First signatory name", "comp-sig1-name"],
+                    ["signatoryOneTitle", "First signatory title", "comp-sig1-title"],
+                    ["signatoryTwoName", "Second signatory name", "comp-sig2-name"],
+                    ["signatoryTwoTitle", "Second signatory title", "comp-sig2-title"],
+                    ["bankName", "Bank name (for invoices)", "comp-bank-name"],
+                    ["bankAccountName", "Account name", "comp-bank-account-name"],
+                    ["bankAccountNumber", "Account number (NUBAN)", "comp-bank-account-number"],
+                  ] as const
+                ).map(([field, label, id]) => (
+                  <div key={field}>
+                    <label htmlFor={id} className="block text-xs font-semibold text-ink">
+                      {label}
+                    </label>
+                    <input
+                      id={id}
+                      value={companySettings[field] ?? ""}
+                      onChange={(e) =>
+                        setCompanySettings((s) => ({ ...s, [field]: e.target.value }))
+                      }
+                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 text-sm text-ink"
+                    />
+                  </div>
+                ))}
                 <div className="sm:col-span-2 flex justify-end pt-2">
                   <Button type="submit" variant="emerald" className="rounded-full">
                     Save Company Information

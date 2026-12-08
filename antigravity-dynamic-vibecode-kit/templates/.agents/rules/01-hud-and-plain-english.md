@@ -9,10 +9,13 @@ Begin every response with this compact status banner so both developers and non-
 
 ```markdown
 ╭─ 📍 STAGE: [Current Phase / Slice Name]  │  🧩 WIZARD SKILLS: [X / Total Executed]
+├─ 🔒 MANDATORY SKILLS: [None (Standard) | skill-1, skill-2 (LOCKED)]
 ├─ 🛠️ WORKING ON: [1-sentence plain-English goal & files in scope]
 ├─ 📝 DOCS SYNC: [PRD | ARCH | DECISIONS | STAGE_LOG | HANDOFF]
 ╰─ 🔋 CONTEXT: Turn ~[N]/10 ([🟢 Fresh | 🟡 Warm — Save soon | 🔴 Full — Run @SaveContext])
 ```
+
+> **🔒 MANDATORY SKILL ENFORCEMENT:** If skills are locked under `## 🔒 Active Mandatory Skills` in `AGENTS.md`, you MUST explicitly cite, invoke, and strictly follow each locked skill for EVERY prompt, task, or question given by the user, without exception, until the user unloads them (`@UnloadSkills`).
 
 ## 2. Plain-English Prompt Enhancer (Help Non-Developers & Save Time)
 Whenever the user gives a short, casual, or non-technical request (for example: *"let people upload a receipt photo and split tax evenly"*):

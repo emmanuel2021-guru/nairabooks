@@ -21,3 +21,15 @@ Skills triggered only when something goes wrong (for example: `debugger`, `debug
 
 ## 4. Completion Gate
 You MUST NOT declare the workflow finished while any row in `docs/SKILL_COVERAGE.md` still shows `[ ] Pending`. Run `python scripts/verify_workflow.py` (when available) to verify 100% coverage objectively.
+
+## 5. Zero-Fallback & Zero-Hallucination Invariant (All Phases)
+This invariant applies strictly across EVERY phase of development (Phase 0 to Phase 12):
+1. **Never Fabricate Unrequested Domain Code:** Never inject synthetic placeholder entities, ghost database tables, unrequested third-party integrations, or sample domains (e.g. accounting, crypto, mock e-commerce) into the user's project.
+2. **Grounding in User Truth:** Every schema, page, API endpoint, and test MUST be directly traceable to:
+   - The user's explicit chat prompts,
+   - `docs/PRD.md` (Feature Matrix),
+   - `wizard-selection.json` (chosen technologies), or
+   - Actual files discovered in the codebase.
+3. **Fail-Fast Over Guessing:** If input files, routes, credentials, or specifications are missing or empty:
+   - Do NOT invent fake data or use silent fallbacks.
+   - STOP immediately, state what is missing in plain English, and ask the user or check the path.

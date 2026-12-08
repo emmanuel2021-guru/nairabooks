@@ -216,6 +216,7 @@ export function exportFrcnPackageToExcel(
   pkg: FrcnFinancialStatementPackage,
   yearLabel: string = "FY2026",
   companyName: string = "NairaBooks Enterprise Limited",
+  signatories: ReadonlyArray<{ readonly name: string; readonly title: string }> = [],
 ): void {
   const assetRows = (pkg.financialPosition.assetLines ?? []).map((a) => [
     `  ${a.accountName} (${a.accountCode})`,
@@ -422,10 +423,12 @@ export function exportFrcnPackageToExcel(
         { label: "Status & Date", width: 160, type: "String" },
       ],
       rows: [
-        ["Chief Executive Officer", "Dr. Rabiu Olowo", "FRC/2020/PRO/ICAN/008/00000021804", "Signed 29 April 2026"],
-        ["Chief Financial Officer", "Charles Ose.Odafen", "FRC/2024/PRO/ICAN/001/743499", "Signed 29 April 2026"],
-        ["Independent Auditor", "PKF Professional Services (Benson O. Adejayan FCA)", "FRC/2013/PRO/ICAN/004/00000002226", "ICAN Seal: 0207363"],
-        ["Audit Framework", "International Standards on Auditing (ISAs)", "COSO 2013 ICFR", "Unqualified True & Fair"],
+        // Signatories from Admin → Company Information; signing and the audit are done outside the app.
+        ...(signatories.length > 0
+          ? signatories
+          : [{ name: "", title: "Managing Director" }, { name: "", title: "Head of Accounts" }]
+        ).map((s) => [s.title, s.name || "Not set", "", "To be signed"]),
+        ["Independent Auditor", "To be named by the directors", "", "Not yet audited"],
         ["Cryptographic Digest", "SHA-256 Ledger Snapshot", pkg.snapshotHash, "Immutable CAMA Sec 405"],
       ],
     },

@@ -29,6 +29,9 @@ class LedgerStore(Protocol):
     def seed_account(self, account: ChartOfAccount) -> None:
         """Insert or update a ChartOfAccount entry scoped to workspace_id."""
 
+    def seed_period(self, period: FiscalPeriod) -> None:
+        """Insert or update a FiscalPeriod entry scoped to workspace_id."""
+
     def list_accounts(
         self,
         workspace_id: UUID,

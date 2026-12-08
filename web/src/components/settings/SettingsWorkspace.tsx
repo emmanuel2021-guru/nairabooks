@@ -18,7 +18,9 @@ import {
   ShieldCheck,
   Sun,
 } from "lucide-react";
+import { FinancialYearsCard } from "@/components/settings/FinancialYearsCard";
 import { useWorkspaceMode } from "@/state/workspace-mode";
+import { useCompanyProfile } from "@/state/company-profile";
 import { useThemeMode } from "@/state/theme-mode";
 import {
   ART_INTENSITIES,
@@ -30,6 +32,7 @@ import {
 } from "@/lib/art-theme";
 
 export function SettingsWorkspace() {
+  const company = useCompanyProfile();
   const { mode, setMode } = useWorkspaceMode();
   const { theme, setTheme: setThemeMode } = useThemeMode();
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -64,10 +67,10 @@ export function SettingsWorkspace() {
       version: "2026.1",
       exportedAt: new Date().toISOString(),
       entity: {
-        legalName: "NairaBooks Enterprise Limited",
-        rcNumber: "RC-1849204",
-        tin: "28491048-0001",
-        address: "Plot 12, Commercial Avenue, Victoria Island, Lagos, Nigeria",
+        legalName: company.legalName,
+        rcNumber: company.rcNumber,
+        tin: company.tinNumber,
+        address: company.address,
         baseCurrency: "NGN",
       },
       statutoryStandards: {
@@ -136,15 +139,15 @@ export function SettingsWorkspace() {
           <div className="space-y-2 text-xs">
             <div className="flex items-center justify-between py-1 border-b border-borderSubtle">
               <span className="text-mutedInk">Legal Entity Name:</span>
-              <span className="font-semibold text-ink">NairaBooks Enterprise Limited</span>
+              <span className="font-semibold text-ink">{company.legalName}</span>
             </div>
             <div className="flex items-center justify-between py-1 border-b border-borderSubtle">
               <span className="text-mutedInk">CAC Registration:</span>
               <div className="flex items-center gap-2 tabular-nums font-semibold text-ink">
-                <span>RC-1849204</span>
+                <span>{company.rcNumber}</span>
                 <button
                   type="button"
-                  onClick={() => handleCopy("RC-1849204", "rc")}
+                  onClick={() => handleCopy(company.rcNumber, "rc")}
                   className="text-xs text-ink underline-offset-4 hover:underline"
                 >
                   {copiedKey === "rc" ? "Copied" : "Copy"}
@@ -154,10 +157,10 @@ export function SettingsWorkspace() {
             <div className="flex items-center justify-between py-1 border-b border-borderSubtle">
               <span className="text-mutedInk">Tax ID (TIN):</span>
               <div className="flex items-center gap-2 tabular-nums font-semibold text-ink">
-                <span>28491048-0001</span>
+                <span>{company.tinNumber || "Not set"}</span>
                 <button
                   type="button"
-                  onClick={() => handleCopy("28491048-0001", "tin")}
+                  onClick={() => handleCopy(company.tinNumber, "tin")}
                   className="text-xs text-ink underline-offset-4 hover:underline"
                 >
                   {copiedKey === "tin" ? "Copied" : "Copy"}
@@ -201,10 +204,14 @@ export function SettingsWorkspace() {
             </div>
             <div className="flex items-center justify-between py-1">
               <span className="text-mutedInk">Fiscal Year:</span>
-              <span className="font-semibold text-ink">FY2026 (Open)</span>
+              <a href="#financial-years-title" className="font-semibold text-ink underline-offset-4 hover:underline">
+                See Financial years
+              </a>
             </div>
           </div>
         </section>
+
+        <FinancialYearsCard />
 
         {/* Pillar 3: Desktop File Operations */}
         <section

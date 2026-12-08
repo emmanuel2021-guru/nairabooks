@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 from nairabooks.ledger.domain.errors import (
     ClosedPeriodError,
     ImmutableVoucherError,
+    InvalidStateTransitionError,
     SegregationOfDutiesError,
     UnbalancedJournalError,
     ValidationError,
@@ -23,6 +24,20 @@ from nairabooks.ledger.domain.money import (
     Money,
     MoneyInput,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceKpiSummary:
+    """Live tenant-scoped operational and statutory financial indicators."""
+
+    workspace_id: UUID
+    bank_balance_ngn: Decimal
+    receivables_ngn: Decimal
+    payables_ngn: Decimal
+    net_income_ngn: Decimal
+    account_count: int
+    voucher_count: int
+    is_zero_state: bool
 
 
 class AccountCategory(StrEnum):
@@ -129,6 +144,7 @@ class VoucherStatus(StrEnum):
     DRAFT = "DRAFT"
     POSTED = "POSTED"
     REVERSED = "REVERSED"
+    VOID = "VOID"
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,6 +225,108 @@ class JournalVoucher:
     approved_by_user_id: UUID | None
     reversed_by_voucher_id: UUID | None
     created_at: datetime
+
+    @classmethod
+    def create_draft(
+        cls,
+        *,
+        workspace_id: UUID,
+        fiscal_period_id: UUID,
+        voucher_number: str,
+        posting_date: date,
+        reference: str,
+        source_module: str,
+        created_by_user_id: UUID,
+        lines: Sequence[tuple[UUID, str, str, JournalLineInput]] = (),
+        voucher_id: UUID | None = None,
+        created_at: datetime | None = None,
+    ) -> JournalVoucher:
+        """Construct an in-progress DRAFT JournalVoucher prior to balance validation."""
+        clean_ref = reference.strip() or "Untitled Draft"
+        clean_source = source_module.strip() or "GENERAL_LEDGER"
+
+        draft_lines: list[JournalLine] = []
+        total_debit_ngn = ZERO_MONEY
+        total_credit_ngn = ZERO_MONEY
+
+        for idx, (account_id, account_code, account_name, line_input) in enumerate(lines, start=1):
+            debit, credit = line_input.to_line_money()
+            total_debit_ngn += debit.functional_amount_ngn
+            total_credit_ngn += credit.functional_amount_ngn
+            draft_lines.append(
+                JournalLine(
+                    id=uuid4(),
+                    line_number=idx,
+                    account_id=account_id,
+                    account_code=account_code,
+                    account_name=account_name,
+                    debit=debit,
+                    credit=credit,
+                    fund_or_department_code=line_input.fund_or_department_code,
+                    project_or_site_code=line_input.project_or_site_code,
+                    memo=line_input.memo,
+                )
+            )
+
+        return cls(
+            id=voucher_id or uuid4(),
+            workspace_id=workspace_id,
+            fiscal_period_id=fiscal_period_id,
+            idempotency_key=uuid4(),
+            voucher_number=voucher_number,
+            posting_date=posting_date,
+            status=VoucherStatus.DRAFT,
+            reference=clean_ref,
+            source_module=clean_source,
+            lines=tuple(draft_lines),
+            total_debit_ngn=total_debit_ngn,
+            total_credit_ngn=total_credit_ngn,
+            created_by_user_id=created_by_user_id,
+            approved_by_user_id=None,
+            reversed_by_voucher_id=None,
+            created_at=created_at or datetime.now(UTC),
+        )
+
+    def post_draft(self, *, approved_by_user_id: UUID | None = None) -> JournalVoucher:
+        """Promote a DRAFT voucher to POSTED, strictly enforcing balance and period invariants."""
+        if self.status is not VoucherStatus.DRAFT:
+            raise InvalidStateTransitionError(
+                self.status.value,
+                VoucherStatus.POSTED.value,
+                message=(
+                    f"Cannot post voucher in '{self.status.value}' status; "
+                    "only DRAFT vouchers can be posted."
+                ),
+            )
+        if len(self.lines) < 2:
+            raise ValidationError(
+                "A posted journal voucher requires at least two double-entry lines.",
+                field="lines",
+            )
+        if self.total_debit_ngn <= ZERO_MONEY or self.total_debit_ngn != self.total_credit_ngn:
+            raise UnbalancedJournalError(self.total_debit_ngn, self.total_credit_ngn)
+
+        if approved_by_user_id is not None and approved_by_user_id == self.created_by_user_id:
+            raise SegregationOfDutiesError()
+
+        return replace(
+            self,
+            status=VoucherStatus.POSTED,
+            approved_by_user_id=approved_by_user_id,
+        )
+
+    def void_draft(self) -> JournalVoucher:
+        """Mark an unposted DRAFT voucher as VOID (terminal state)."""
+        if self.status is not VoucherStatus.DRAFT:
+            raise InvalidStateTransitionError(
+                self.status.value,
+                VoucherStatus.VOID.value,
+                message=(
+                    f"Voucher is in status '{self.status.value}' and cannot be voided; "
+                    f"posted vouchers must be reversed."
+                ),
+            )
+        return replace(self, status=VoucherStatus.VOID)
 
     @classmethod
     def post(
@@ -316,6 +434,8 @@ class JournalVoucher:
     ) -> JournalVoucher:
         """Create an offsetting balanced reversal voucher without altering original totals."""
         if self.status is not VoucherStatus.POSTED or self.reversed_by_voucher_id is not None:
+            if self.status in (VoucherStatus.DRAFT, VoucherStatus.VOID):
+                raise InvalidStateTransitionError(self.status.value, VoucherStatus.REVERSED.value)
             raise ImmutableVoucherError(self.id, self.status.value)
         clean_reason = reason.strip()
         if not clean_reason:
@@ -369,6 +489,8 @@ class JournalVoucher:
     def mark_reversed(self, reversal_voucher_id: UUID) -> JournalVoucher:
         """Transition a POSTED voucher to REVERSED with linkage to its offsetting voucher."""
         if self.status is not VoucherStatus.POSTED or self.reversed_by_voucher_id is not None:
+            if self.status in (VoucherStatus.DRAFT, VoucherStatus.VOID):
+                raise InvalidStateTransitionError(self.status.value, VoucherStatus.REVERSED.value)
             raise ImmutableVoucherError(self.id, self.status.value)
         return replace(
             self,

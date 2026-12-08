@@ -119,11 +119,24 @@ function percentChange(current: number, previous: number): string {
   return `${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%`;
 }
 
+/** An overdue invoice with the details a payment reminder needs. */
+export interface OverdueInvoiceDetail extends OverdueInvoiceItem {
+  readonly due: string;
+  readonly openNgn: number;
+  readonly counterpartyId?: string;
+}
+
 /** Customer invoices past their due date with money still owed (payments settle oldest first). */
 function overdueInvoices(workspaceId: string, today: string): { list: OverdueInvoiceItem[]; count: number } {
+  const all = listOverdueInvoices(workspaceId, today);
+  return { list: all.slice(0, 3).map(({ due: _due, openNgn: _open, counterpartyId: _id, ...item }) => item), count: all.length };
+}
+
+/** Every overdue customer invoice, oldest due date first. */
+export function listOverdueInvoices(workspaceId: string, today: string): OverdueInvoiceDetail[] {
   const raw = readDocument<unknown>(`records:transactions:${workspaceId}`);
-  if (!Array.isArray(raw)) return { list: [], count: 0 };
-  type Tx = { id: string; typeId: string; status?: string; reference: string; counterparty: string; date: string; dueDate?: string; amountNgn: number; whtAmountNgn?: number; lineItems?: PostingLineInput[] };
+  if (!Array.isArray(raw)) return [];
+  type Tx = { id: string; typeId: string; status?: string; reference: string; counterparty: string; counterpartyId?: string; date: string; dueDate?: string; amountNgn: number; whtAmountNgn?: number; lineItems?: PostingLineInput[] };
   const txs = (raw as Tx[])
     .filter((t) => t && typeof t.typeId === "string" && isPostingTransaction(t))
     .sort((a, b) => a.date.localeCompare(b.date));
@@ -158,7 +171,7 @@ function overdueInvoices(workspaceId: string, today: string): { list: OverdueInv
     directed.set(t.id, applied);
     credits.set(k, (credits.get(k) ?? 0) + (pay - applied));
   }
-  const overdue: Array<OverdueInvoiceItem & { due: string }> = [];
+  const overdue: OverdueInvoiceDetail[] = [];
   for (const t of txs) {
     if (!up.has(t.typeId)) continue;
     const k = t.counterparty.trim().toLowerCase();
@@ -170,11 +183,20 @@ function overdueInvoices(workspaceId: string, today: string): { list: OverdueInv
     const due = t.dueDate || t.date;
     if (open > 0.005 && due < today) {
       const days = Math.floor((Date.parse(today) - Date.parse(due)) / 86_400_000);
-      overdue.push({ id: t.id, clientName: t.counterparty, daysOverdue: days, amountNgn: `₦${money(open)}`, invoiceRef: t.reference, due });
+      overdue.push({
+        id: t.id,
+        clientName: t.counterparty,
+        daysOverdue: days,
+        amountNgn: `₦${money(open)}`,
+        invoiceRef: t.reference,
+        due,
+        openNgn: open,
+        ...(t.counterpartyId ? { counterpartyId: t.counterpartyId } : {}),
+      });
     }
   }
   overdue.sort((a, b) => a.due.localeCompare(b.due));
-  return { list: overdue.slice(0, 3).map(({ due: _due, ...item }) => item), count: overdue.length };
+  return overdue;
 }
 
 export function buildLiveOverview(workspaceId: string, now: Date = new Date()): LiveOverviewData {

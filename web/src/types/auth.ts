@@ -31,6 +31,16 @@ export interface AuthWorkspaceSummary {
   readonly baseCurrency: "NGN";
   readonly businessType?: string;
   readonly customModules?: readonly string[];
+  /** First month of the financial year, e.g. "January" (from sign-up). */
+  readonly fiscalStartMonth?: string;
+  /** Calendar year the company's first financial year starts in (from sign-up). */
+  readonly fiscalYear?: number;
+  /** Federal TIN typed at sign-up. */
+  readonly tinNumber?: string;
+  /** Business address typed at sign-up. */
+  readonly address?: string;
+  /** State of the business, e.g. "Lagos". */
+  readonly state?: string;
 }
 
 export interface WorkspaceMembershipSummary {

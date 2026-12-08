@@ -108,3 +108,23 @@ class ImmutableVoucherError(LedgerDomainError):
         super().__init__(msg)
         self.voucher_id = voucher_id
         self.voucher_status = voucher_status
+
+
+class InvalidStateTransitionError(LedgerDomainError):
+    """Raised when an illegal lifecycle state transition is attempted on an entity."""
+
+    code = "INVALID_STATE_TRANSITION"
+
+    def __init__(
+        self,
+        current_status: str,
+        target_status: str,
+        *,
+        message: str | None = None,
+    ) -> None:
+        msg = message or (
+            f"Cannot transition voucher from status '{current_status}' to '{target_status}'."
+        )
+        super().__init__(msg)
+        self.current_status = current_status
+        self.target_status = target_status

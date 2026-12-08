@@ -4,6 +4,7 @@ from nairabooks.ledger.domain.errors import (
     ClosedPeriodError,
     CrossTenantAccessError,
     ImmutableVoucherError,
+    InvalidStateTransitionError,
     LedgerDomainError,
     SegregationOfDutiesError,
     UnbalancedJournalError,
@@ -18,6 +19,7 @@ from nairabooks.ledger.domain.models import (
     JournalVoucher,
     PeriodStatus,
     VoucherStatus,
+    WorkspaceKpiSummary,
 )
 from nairabooks.ledger.domain.money import CurrencyCode, Money
 from nairabooks.ledger.domain.reconciliation import (
@@ -60,6 +62,7 @@ __all__ = [
     "FrcnFinancialStatementPackage",
     "FxRevaluationReport",
     "ImmutableVoucherError",
+    "InvalidStateTransitionError",
     "JournalLine",
     "JournalLineInput",
     "JournalVoucher",
@@ -79,6 +82,7 @@ __all__ = [
     "ValidationError",
     "ValueAddedStatementRow",
     "VoucherStatus",
+    "WorkspaceKpiSummary",
     "build_financial_position",
     "build_five_year_summary",
     "build_frcn_statement_package",

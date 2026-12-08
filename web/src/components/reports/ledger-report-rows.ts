@@ -234,7 +234,7 @@ export function balanceSheetRows(pkg?: FrcnFinancialStatementPackage, opts?: Opt
   for (const c of chart.filter((c) => c.category === "EQUITY")) push("Equity", c);
   rows.push({
     id: "b-earnings",
-    values: { section: "Equity", account: "Retained & Current-Year Earnings", amountNgn: round2(earnings), sharePct: pct(earnings, totAssets) },
+    values: { section: "Equity", account: "Profit for the Year", amountNgn: round2(earnings), sharePct: pct(earnings, totAssets) },
   });
   total("b-tot-equity", "Total Equity", "Total Equity", totEquity);
   total("b-equity", "Total Equity & Liabilities", "Total Equity and Liabilities", totLiab + totEquity);

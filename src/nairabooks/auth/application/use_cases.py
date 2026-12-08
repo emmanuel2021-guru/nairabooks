@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from nairabooks.auth.application.ports import AuthStore
@@ -20,8 +22,18 @@ from nairabooks.auth.domain import (
     WorkspaceMember,
     hash_refresh_token,
     require_permission,
+    validate_password_strength,
+)
+from nairabooks.ledger.domain import (
+    AccountCategory,
+    ChartOfAccount,
+    FiscalPeriod,
+    PeriodStatus,
 )
 from nairabooks.ledger.domain.errors import CrossTenantAccessError, ValidationError
+
+if TYPE_CHECKING:
+    from nairabooks.ledger.application.ports import LedgerStore
 
 MAX_LOGIN_FAILURES_PER_WINDOW = 5
 LOGIN_RATE_LIMIT_WINDOW = timedelta(minutes=15)
@@ -59,6 +71,17 @@ class AssignMemberRoleCommand:
     full_name: str
     role: ActorRole
     password: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RegisterWorkspaceCommand:
+    """Founder command to register a new tenant workspace and owner account."""
+
+    email: str
+    password: str
+    company_name: str
+    full_name: str = ""
+    ip_address: str = "127.0.0.1"
 
 
 class LoginUseCase:
@@ -353,3 +376,182 @@ class ManageWorkspaceMemberUseCase:
         )
         self._store.save_member(member)
         return member, user
+
+
+class RegisterWorkspaceUseCase:
+    """Register founder user, workspace tenant, default chart of accounts, and mint session."""
+
+    def __init__(
+        self,
+        *,
+        auth_store: AuthStore,
+        token_service: TokenService,
+        ledger_store: LedgerStore | None = None,
+        hasher: PasswordHasher | None = None,
+    ) -> None:
+        self._auth_store = auth_store
+        self._ledger_store = ledger_store
+        self._tokens = token_service
+        self._hasher = hasher or PasswordHasher()
+
+    def execute(self, command: RegisterWorkspaceCommand) -> SessionResult:
+        company_name = command.company_name.strip()
+        if not company_name:
+            raise ValidationError("Company name is required.", field="companyName")
+
+        normalized_email = command.email.strip().lower()
+        if "@" not in normalized_email or len(normalized_email) < 5:
+            raise ValidationError("A valid email address is required.", field="email")
+
+        # Validate password strength (min 12 chars, upper, lower, digit, special)
+        validate_password_strength(command.password)
+
+        existing_user = self._auth_store.find_user_by_email(normalized_email)
+        if existing_user is not None:
+            raise ValidationError("Email is already registered. Please sign in.", field="email")
+
+        # Create Workspace
+        workspace_id = uuid4()
+        slug_base = re.sub(r"[^a-z0-9]+", "-", company_name.lower()).strip("-") or "workspace"
+        slug = f"{slug_base}-{workspace_id.hex[:6]}"
+        workspace = Workspace(
+            id=workspace_id,
+            name=company_name,
+            slug=slug,
+            base_currency="NGN",
+        )
+        self._auth_store.save_workspace(workspace)
+
+        # Create User
+        user_id = uuid4()
+        full_name = command.full_name.strip() or company_name
+        hashed = self._hasher.hash_password(command.password)
+        user = UserAccount(
+            id=user_id,
+            email=normalized_email,
+            full_name=full_name,
+            password_hash=hashed,
+            is_active=True,
+        )
+        self._auth_store.save_user(user)
+
+        # Create Workspace Membership as OWNER_MANAGING_DIRECTOR
+        member = WorkspaceMember(
+            id=uuid4(),
+            workspace_id=workspace_id,
+            user_id=user_id,
+            role=ActorRole.OWNER_MANAGING_DIRECTOR,
+            is_active=True,
+        )
+        self._auth_store.save_member(member)
+
+        # Seed default chart of accounts if ledger_store provided
+        if self._ledger_store is not None:
+            self._seed_default_accounts(workspace_id)
+
+        # Issue session tokens
+        session_id = uuid4()
+        pair = self._tokens.issue_token_pair(
+            user_id=user_id,
+            workspace_id=workspace_id,
+            role=member.role,
+            session_id=session_id,
+        )
+        self._auth_store.save_refresh_token(pair.refresh_record)
+
+        ctx = AuthenticatedContext(
+            workspace_id=workspace_id,
+            user_id=user_id,
+            email=user.email,
+            full_name=user.full_name,
+            role=member.role,
+            session_id=session_id,
+            auth_method="registration",
+        )
+        return SessionResult(
+            context=ctx,
+            access_token=pair.access_token,
+            refresh_token=pair.refresh_token,
+            access_expires_at=pair.access_expires_at,
+            refresh_expires_at=pair.refresh_expires_at,
+            workspace=workspace,
+            available_workspaces=((workspace, member.role),),
+        )
+
+    def _seed_default_accounts(self, workspace_id: UUID) -> None:
+        if self._ledger_store is None:
+            return
+        default_accounts = [
+            ChartOfAccount(
+                id=uuid4(),
+                workspace_id=workspace_id,
+                code="1010",
+                name="Zenith Bank Current Account (NGN)",
+                category=AccountCategory.ASSET,
+                ifrs_tag="CASH_AND_CASH_EQUIVALENTS",
+                source_primitive="BOOKKEEPING_AND_LEDGER",
+                is_system_locked=True,
+            ),
+            ChartOfAccount(
+                id=uuid4(),
+                workspace_id=workspace_id,
+                code="1020",
+                name="Access Bank Domiciliary Account (USD)",
+                category=AccountCategory.ASSET,
+                ifrs_tag="CASH_AND_CASH_EQUIVALENTS",
+                source_primitive="MULTI_CURRENCY_AND_FX",
+                is_system_locked=False,
+            ),
+            ChartOfAccount(
+                id=uuid4(),
+                workspace_id=workspace_id,
+                code="2010",
+                name="NRS Output VAT Payable (7.5%)",
+                category=AccountCategory.LIABILITY,
+                ifrs_tag="TAX_LIABILITIES",
+                source_primitive="TAX_AND_STATUTORY",
+                is_system_locked=True,
+            ),
+            ChartOfAccount(
+                id=uuid4(),
+                workspace_id=workspace_id,
+                code="3010",
+                name="Owner Share Capital",
+                category=AccountCategory.EQUITY,
+                ifrs_tag="ISSUED_CAPITAL",
+                source_primitive="BOOKKEEPING_AND_LEDGER",
+                is_system_locked=True,
+            ),
+            ChartOfAccount(
+                id=uuid4(),
+                workspace_id=workspace_id,
+                code="4010",
+                name="Trading & Operating Revenue",
+                category=AccountCategory.REVENUE,
+                ifrs_tag="REVENUE_FROM_CONTRACTS",
+                source_primitive="INVOICES_AND_RECEIVABLES",
+                is_system_locked=False,
+            ),
+            ChartOfAccount(
+                id=uuid4(),
+                workspace_id=workspace_id,
+                code="5010",
+                name="Logistics & Operating Expenses",
+                category=AccountCategory.EXPENSE,
+                ifrs_tag="ADMINISTRATIVE_EXPENSES",
+                source_primitive="BILLS_AND_EXPENSES",
+                is_system_locked=False,
+            ),
+        ]
+        for acct in default_accounts:
+            self._ledger_store.seed_account(acct)
+
+        open_period = FiscalPeriod(
+            id=uuid4(),
+            workspace_id=workspace_id,
+            label="FY2026",
+            start_date=date(2026, 1, 1),
+            end_date=date(2026, 12, 31),
+            status=PeriodStatus.OPEN,
+        )
+        self._ledger_store.seed_period(open_period)

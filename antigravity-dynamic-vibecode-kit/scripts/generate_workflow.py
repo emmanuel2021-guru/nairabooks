@@ -379,6 +379,15 @@ def sync_kit_support_files(
     scripts_dst = output_dir / "scripts"
     scripts_dst.mkdir(parents=True, exist_ok=True)
     shutil.copy2(kit_root / "scripts" / "verify_workflow.py", scripts_dst / "verify_workflow.py")
+    manage_skills_src = kit_root / "scripts" / "manage_skills.py"
+    if manage_skills_src.is_file():
+        shutil.copy2(manage_skills_src, scripts_dst / "manage_skills.py")
+    scan_frontend_src = kit_root / "scripts" / "scan_frontend.py"
+    if scan_frontend_src.is_file():
+        shutil.copy2(scan_frontend_src, scripts_dst / "scan_frontend.py")
+    stitch_pipeline_src = kit_root / "scripts" / "stitch_frontend_pipeline.py"
+    if stitch_pipeline_src.is_file():
+        shutil.copy2(stitch_pipeline_src, scripts_dst / "stitch_frontend_pipeline.py")
 
 
 def build_agents_md(

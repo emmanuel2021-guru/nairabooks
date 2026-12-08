@@ -1,4 +1,4 @@
-- **Active Mandatory Skills:** `conductor-implement`, `workflow-patterns`, `full-stack-orchestration-full-stack-feature`, `backend-development-feature-development`, `tdd-orchestrator`, `tdd-workflows-tdd-cycle`, `tdd-workflows-tdd-red`, `tdd-workflows-tdd-green`, `tdd-workflows-tdd-refactor`, `typescript-pro`, `typescript-advanced-types`, `javascript-pro`, `modern-javascript-patterns`, `nextjs-app-router-patterns`, `frontend-developer`, `frontend-mobile-development-component-scaffold`, `react-state-management`, `react-modernization`, `nodejs-backend-patterns`, `error-handling-patterns`
+- **Active Mandatory Skills:** `None (Standard Stage Mode)`
 
 # Living Workspace State (`STATE.md`)
 

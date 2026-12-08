@@ -120,6 +120,51 @@ export interface CompanySettingsBundle {
   readonly defaultTerms: string;
   readonly defaultVatRule: string;
   readonly baseCurrency: string;
+  /** People who sign printed statements (optional: older saved settings lack them). */
+  readonly signatoryOneName?: string;
+  readonly signatoryOneTitle?: string;
+  readonly signatoryTwoName?: string;
+  readonly signatoryTwoTitle?: string;
+  /** Where customers pay; printed on invoices. */
+  readonly bankName?: string;
+  readonly bankAccountName?: string;
+  readonly bankAccountNumber?: string;
+}
+
+/** Sign-up details used to pre-fill Company Information (from `companyDefaultsFromSignup`). */
+export interface CompanySettingsDefaults {
+  readonly tinNumber: string;
+  readonly address: string;
+  readonly replyToEmail: string;
+  readonly signatories: ReadonlyArray<{ readonly name: string; readonly title: string }>;
+}
+
+/** Values earlier versions filled in for every company; treated as "not entered". */
+const LEGACY_COMPANY_PLACEHOLDERS = new Set([
+  "18492031-0001",
+  "Victoria Island, Lagos State",
+  "accounts@lagostrading.ng",
+]);
+
+/** Replaces old made-up values and fills missing signatories from the sign-up defaults. */
+export function withCompanyDefaults(
+  settings: CompanySettingsBundle,
+  defaults?: CompanySettingsDefaults,
+): CompanySettingsBundle {
+  const pick = (value: string | undefined, fallback: string) =>
+    value && !LEGACY_COMPANY_PLACEHOLDERS.has(value.trim()) ? value : fallback;
+  return {
+    ...settings,
+    tinNumber: pick(settings.tinNumber, defaults?.tinNumber ?? ""),
+    cityState: pick(settings.cityState, defaults?.address ?? ""),
+    replyToEmail: pick(settings.replyToEmail, defaults?.replyToEmail ?? ""),
+    signatoryOneName: settings.signatoryOneName ?? defaults?.signatories[0]?.name ?? "",
+    signatoryOneTitle:
+      settings.signatoryOneTitle ?? defaults?.signatories[0]?.title ?? "Managing Director",
+    signatoryTwoName: settings.signatoryTwoName ?? defaults?.signatories[1]?.name ?? "",
+    signatoryTwoTitle:
+      settings.signatoryTwoTitle ?? defaults?.signatories[1]?.title ?? "Head of Accounts",
+  };
 }
 
 export interface AdminModuleMeta {
@@ -473,7 +518,7 @@ export const INITIAL_ADMIN_RECORDS: readonly AdminRecord[] = [
     module: "vendors",
     name: "Eko Diesel & Haulage Ltd",
     code: "VND-201",
-    category: "WHT 2% · Corporate",
+    category: "WHT 2% · Corporate Supply",
     primaryMetricLabel: "Balance",
     primaryMetricValue: "₦950,000 CR",
     balanceSide: "CR",
@@ -486,7 +531,7 @@ export const INITIAL_ADMIN_RECORDS: readonly AdminRecord[] = [
       cityStateZip: "Amuwo Odofin, Lagos",
       country: "Nigeria",
       whtType: "2% Corporate Supply (NRS)",
-      expenseAccount: "6110 — Diesel, Power & Utilities",
+      expenseAccount: "6130 Power, Diesel & Generator Maintenance",
       phone1: "+234 802 991 3340",
       email: "billing@ekodiesel.ng",
       remitBank: "Zenith Bank PLC · 1018492011",
@@ -499,7 +544,7 @@ export const INITIAL_ADMIN_RECORDS: readonly AdminRecord[] = [
     module: "vendors",
     name: "Ikeja Packaging Hub",
     code: "VND-209",
-    category: "WHT 5% · Supplies",
+    category: "WHT 5% · General Supplies / Contracts",
     primaryMetricLabel: "Balance",
     primaryMetricValue: "₦420,000 CR",
     balanceSide: "CR",
@@ -511,8 +556,8 @@ export const INITIAL_ADMIN_RECORDS: readonly AdminRecord[] = [
       mailingAddress1: "19 Oba Akran Avenue",
       cityStateZip: "Ikeja, Lagos",
       country: "Nigeria",
-      whtType: "5% General Supplies",
-      expenseAccount: "5100 — Cost of Goods Sold (Inventory)",
+      whtType: "5% General Supplies / Contracts",
+      expenseAccount: "5010 Cost of Goods Sold (COGS)",
       phone1: "+234 803 551 7781",
       email: "sales@ikejapackaging.ng",
       remitBank: "GTBank PLC · 0149284712",
@@ -1298,18 +1343,19 @@ export const INITIAL_ADMIN_RECORDS: readonly AdminRecord[] = [
 export function createInitialCompanySettings(
   workspaceName: string,
   workspaceRc: string,
+  defaults?: CompanySettingsDefaults,
 ): CompanySettingsBundle {
-  return {
+  return withCompanyDefaults({
     legalName: workspaceName,
     rcNumber: workspaceRc,
-    tinNumber: "18492031-0001",
-    cityState: "Victoria Island, Lagos State",
+    tinNumber: "",
+    cityState: "",
     fiscalStartMonth: "January (Jan – Dec)",
-    senderName: `${workspaceName} Billing`,
-    replyToEmail: "accounts@lagostrading.ng",
+    senderName: workspaceName,
+    replyToEmail: "",
     relayMode: "Verified Nigerian Domain Relay (DKIM Active)",
     defaultTerms: "Net 14 Days",
     defaultVatRule: "7.5% NRS VAT Exclusive + Auto Pot Split",
     baseCurrency: "NGN (₦) — Nigerian Naira",
-  };
+  }, defaults);
 }

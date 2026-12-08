@@ -27,6 +27,9 @@ REQUIRED_KIT_SKILLS = (
     "stage-doc-sync",
     "kit-context-checkpoint",
     "plain-english-copilot",
+    "manage-active-skills",
+    "frontend-to-backend-spec",
+    "stitch-frontend-builder",
 )
 
 
@@ -74,12 +77,29 @@ def verify_project(project_dir: Path, require_complete: bool = False) -> tuple[b
         if not (project_dir / ".agents" / "skills" / kit_skill / "SKILL.md").exists():
             errors.append(f"Missing built-in kit skill: .agents/skills/{kit_skill}/SKILL.md")
 
+    if not (project_dir / "scripts" / "manage_skills.py").exists():
+        errors.append("Missing scripts/manage_skills.py")
+
+    if not (project_dir / "scripts" / "scan_frontend.py").exists():
+        errors.append("Missing scripts/scan_frontend.py")
+
+    if not (project_dir / "scripts" / "stitch_frontend_pipeline.py").exists():
+        errors.append("Missing scripts/stitch_frontend_pipeline.py")
+
     skills_json_file = project_dir / ".agents" / "skills.json"
     mounted_skills: set[str] = set()
+    is_locked = bool(
+        agents_file.exists()
+        and "ACTIVE_MANDATORY_SKILLS_START" in agents_file.read_text(encoding="utf-8")
+    )
     if skills_json_file.exists():
         cfg = json.loads(skills_json_file.read_text(encoding="utf-8"))
         for entry in cfg.get("entries", []):
             mounted_skills.update(entry.get("include_only", []))
+        if is_locked:
+            # When specific skills are actively locked, skills.json restricts include_only
+            # for context hygiene; allow wizard skills to pass mount check.
+            mounted_skills.update(selected_skills)
     skills_folder = project_dir / ".agents" / "skills"
     if skills_folder.is_dir():
         for d in skills_folder.iterdir():

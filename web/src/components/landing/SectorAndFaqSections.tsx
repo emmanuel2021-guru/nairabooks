@@ -206,9 +206,7 @@ export function SectorAndFaqSections() {
             <Badge variant="emerald" className="shadow-sm">Built for Real Nigerian Work</Badge>
             <h2 className="text-2xl font-semibold tracking-normal text-ink sm:text-3xl lg:text-4xl">
               Pick the setup that fits{" "}
-              <span className="bg-gradient-to-r from-night to-night bg-clip-text text-transparent">
-                your exact business
-              </span>
+              <span>your exact business</span>
               .
             </h2>
             <p className="text-sm leading-relaxed text-mutedInk sm:text-base">

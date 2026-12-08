@@ -27,6 +27,7 @@ import {
 import type { FiscalPeriod, FrcnFinancialStatementPackage } from "@/types/ledger";
 import { exportTableToExcel } from "@/lib/excel-export";
 import { FrcnAnnualReportModal } from "./FrcnAnnualReportModal";
+import type { CompanyProfile } from "@/lib/company-profile";
 import { renderWithNairaSign } from "@/components/ui/NairaAmount";
 import {
   formatNairaAmount,
@@ -49,6 +50,7 @@ interface ReportViewerProps {
   readonly workspaceMode: "simple" | "pro";
   readonly workspaceName?: string;
   readonly workspaceRc?: string;
+  readonly company?: CompanyProfile;
 }
 
 const HIDE_ZERO_KEY = "nairabooks_reports_hide_zero";
@@ -64,7 +66,19 @@ export function ReportViewer({
   workspaceMode,
   workspaceName = "Lagos Trading & Hospitality Ltd",
   workspaceRc = "RC 1482910",
+  company,
 }: ReportViewerProps) {
+  // Letterhead and sign-off come from the company's own details (Admin → Company Information).
+  // Without a profile (the sample company) the sample values stay.
+  const letterheadAddress = company
+    ? company.address
+    : "Plot 18, Ozumba Mbadiwe Avenue, Victoria Island, Lagos State, Nigeria";
+  const signOff = company
+    ? company.signatories.slice(0, 2)
+    : [
+        { name: "Olumide Adeleke", title: "Managing Director / CEO" },
+        { name: "Amina Bello", title: "Chief Financial Officer / Head of Accounts" },
+      ];
   const prefersReduced = useReducedMotion();
   const searchInputId = useId();
   const minAmtInputId = useId();
@@ -1092,19 +1106,19 @@ export function ReportViewer({
             {/* A4 Sheet Header: Official Nigerian Letterhead */}
             <div className="border-b-2 border-slate-900 pb-5 mb-6 text-center">
               <div className="flex flex-wrap items-center justify-between text-xs tabular-nums text-mutedInk mb-2 border-b border-borderSubtle pb-1.5">
-                <span>{workspaceRc} · TIN: 23094921-0001</span>
+                <span>{company?.rcNumber || workspaceRc} · TIN: {company ? company.tinNumber || "not set" : "23094921-0001"}</span>
                 <span className="font-semibold text-positiveSoftInk ">
                   FRCN ACCREDITED · CAMA 2020 SEC 377
                 </span>
-                <span>Lagos, Nigeria</span>
+                <span>Nigeria</span>
               </div>
 
               <p className="text-lg sm:text-2xl font-serif font-semibold text-ink">
-                {workspaceName}
+                {company?.legalName || workspaceName}
               </p>
-              <p className="text-xs text-mutedInk mt-0.5">
-                Plot 18, Ozumba Mbadiwe Avenue, Victoria Island, Lagos State, Nigeria
-              </p>
+              {letterheadAddress ? (
+                <p className="text-xs text-mutedInk mt-0.5">{letterheadAddress}</p>
+              ) : null}
 
               <div className="mt-4 pt-3 border-t border-borderSubtle">
                 <h2 className="text-sm sm:text-base font-serif font-semibold text-ink">
@@ -1263,23 +1277,15 @@ export function ReportViewer({
           {/* A4 Sheet Footer: CAMA 2020 Statutory Dual Sign-Off Block */}
           <div className="mt-8 pt-6 border-t border-borderSubtle space-y-6 a4-sign-off-block">
             <div className="grid grid-cols-2 gap-8 text-xs text-inkBody">
-              <div>
-                <div className="h-10 border-b border-dashed border-slate-400 mb-1.5 flex items-end">
-                  <span className="font-serif italic text-sm text-inkBody">Olumide Adeleke</span>
+              {signOff.map((signatory, index) => (
+                <div key={`${signatory.title}-${index}`}>
+                  <div className="h-10 border-b border-dashed border-slate-400 mb-1.5 flex items-end">
+                    <span className="font-serif italic text-sm text-inkBody">{signatory.name}</span>
+                  </div>
+                  <p className="font-semibold text-ink">{signatory.title}</p>
+                  <p className="text-xs text-mutedInk">Date: ____________________</p>
                 </div>
-                <p className="font-semibold text-ink">Managing Director / CEO</p>
-                <p className="text-xs text-mutedInk">FRCN/2026/ICAN/0000039201</p>
-                <p className="text-xs text-mutedInk">Date: 31 December 2026</p>
-              </div>
-
-              <div>
-                <div className="h-10 border-b border-dashed border-slate-400 mb-1.5 flex items-end">
-                  <span className="font-serif italic text-sm text-inkBody">Amina Bello</span>
-                </div>
-                <p className="font-semibold text-ink">Chief Financial Officer / Head of Accounts</p>
-                <p className="text-xs text-mutedInk">FRCN/2026/ANAN/0000048192</p>
-                <p className="text-xs text-mutedInk">Date: 31 December 2026</p>
-              </div>
+              ))}
             </div>
 
             <div className="flex flex-wrap items-center justify-between text-xs text-mutedInk border-t border-borderSubtle pt-3">
@@ -1302,6 +1308,9 @@ export function ReportViewer({
           currentPackage={pkg}
           selectedPeriodId={selectedPeriodId}
           onYearSelect={onPeriodChange}
+          workspaceName={workspaceName}
+          workspaceRc={workspaceRc}
+          company={company}
         />
       )}
     </div>

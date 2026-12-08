@@ -216,6 +216,8 @@ export function SecurityAuditWorkspace({
       message?: string;
       email?: string;
       temporaryPassword?: string;
+      emailSent?: boolean;
+      emailError?: string;
     };
     if (!res.ok) {
       setErrorMessage(body.message ?? "Unable to add team member.");
@@ -224,9 +226,11 @@ export function SecurityAuditWorkspace({
     setInviteEmail("");
     setInviteFullName("");
     setStatusMessage(
-      body.temporaryPassword
-        ? `Assigned workspace access for ${body.email ?? "new member"}. One-time password: ${body.temporaryPassword} — share it with them privately; it won't be shown again.`
-        : `Assigned workspace access for ${body.email ?? "new member"}.`,
+      body.emailSent
+        ? `Invite emailed to ${body.email ?? "the new member"}. They can choose their password from the link (valid 7 days).`
+        : body.temporaryPassword
+          ? `Assigned workspace access for ${body.email ?? "new member"}.${body.emailError ? ` The invite email could not be sent (${body.emailError}).` : ""} One-time password: ${body.temporaryPassword} — share it with them privately; it won't be shown again.`
+          : `Assigned workspace access for ${body.email ?? "new member"}.`,
     );
     await refreshSecurityState();
   }

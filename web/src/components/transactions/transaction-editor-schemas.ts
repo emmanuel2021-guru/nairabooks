@@ -176,7 +176,7 @@ export const TRANSACTION_EDITOR_BLUEPRINTS: Record<
     fullIntro: "Full enterprise Sales/Invoicing worksheet with payment terms, VAT/WHT split, and AR GL routing.",
     primaryActionLabel: "Post Sales Invoice",
     extraFields: [
-      { key: "paymentTerms", label: "Payment Terms", type: "select", options: ["Due on Receipt", "Net 15 Days", "Net 30 Days", "Net 60 Days"], defaultValue: "Net 30 Days", includeInSimple: true, tab: "details" },
+      { key: "paymentTerms", label: "Payment Terms", type: "select", options: ["Due on Receipt (COD)", "Net 7 Days", "Net 14 Days", "Net 15 Days", "Net 30 Days", "Net 60 Days", "Advance Retainer"], defaultValue: "Net 30 Days", includeInSimple: true, tab: "details" },
       { key: "customerPoRef", label: "Customer PO #", type: "text", placeholder: "e.g. LPO-9914", tab: "settlement" },
       { key: "revenueAccount", label: "Revenue GL Account", type: "select", options: SALES_ACCOUNTS, defaultValue: "4010 Sales Revenue", tab: "accounting" },
     ],

@@ -13,6 +13,7 @@ import {
   type AdminModuleId,
 } from "@/components/admin/admin-maintain-data";
 import { ensureHydrated } from "@/lib/persistence";
+import { companyDefaultsFromSignup } from "@/lib/company-profile";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +44,18 @@ export default async function AdminMaintainPage({
   const workspaceName =
     activeSession?.workspace?.legalName ?? "Lagos Trading & Hospitality Ltd";
   const workspaceRc = activeSession?.workspace?.rcNumber ?? "RC 1482910";
+  // Company Information starts from what was typed at sign-up, not made-up values.
+  const signup = activeSession?.workspace?.id
+    ? companyDefaultsFromSignup(activeSession.workspace.id)
+    : undefined;
+  const companyDefaults = signup
+    ? {
+        tinNumber: signup.tinNumber,
+        address: signup.address,
+        replyToEmail: signup.replyToEmail,
+        signatories: signup.signatories,
+      }
+    : undefined;
 
   return (
     <>
@@ -53,6 +66,7 @@ export default async function AdminMaintainPage({
         workspaceRc={workspaceRc}
         businessType={activeSession?.workspace?.businessType}
         initialModule={initialModule}
+        companyDefaults={companyDefaults}
       />
     </>
   );

@@ -1,4 +1,4 @@
-# What NairaBooks Can and Can't Do (as of 24 Nov 2026)
+# What NairaBooks Can and Can't Do (as of 8 Dec 2026)
 
 This is an honest status sheet for the web app in `web/`.
 - **Working** means it is covered by automated tests, and the core flows were also checked in a running browser.
@@ -55,6 +55,11 @@ Every type posts a balanced voucher to the company's **own** accounts. If your c
   - Nothing is double-counted, and every change leaves an audit trail.
 - **Posting errors are shown.** The editor stays open and explains why, for example a closed year, an unbalanced journal or a zero amount.
 
+### 3a. Financial years and year-end close
+- **Years follow sign-up.** The first year starts in the month and year picked at sign-up (for example `FY2026/27` for July–June). Later years open by themselves, up to one year ahead of today.
+- **Year-end close** (Settings → Financial years, Owner or Accountant): once a year has ended, close it to lock every entry dated in it. Years close in order, and each close or reopen is written to the audit trail. The latest closed year can be reopened unless it is CAMA-certified.
+- **Profit carries forward.** Reports show earlier years' profit in *3100 Retained Earnings*, balance-sheet accounts carry their balances into the new year, and the income statement covers the selected year only. No closing journal is posted.
+
 ### 4. Reports (`/reports`) — all read the company's real books
 - **From the ledger:**
   - Trial Balance
@@ -89,16 +94,31 @@ Every type posts a balanced voucher to the company's **own** accounts. If your c
   - Demo accounts are off unless `NAIRABOOKS_DEMO_PASSWORD` is set.
   - There is no anonymous access.
 
+### Email, company details and customer links (8 Dec 2026)
+- **Email:** sent through Resend in production; in development it goes to an outbox at `/dev/outbox`.
+- **Forgot password:** "Forgot password?" on sign-in emails a one-time link (valid 1 hour, single use) to `/reset-password`.
+- **Invites:** a new member gets an email link to set their own password; an existing user gets a sign-in link.
+- **Send Reminder:** emails the customer's billing email (from Admin → Customers) for an overdue invoice, at most once per invoice per 24 hours, logged to the audit trail.
+- **Company details on printed reports:** name, RC, TIN, address and two signatories come from Admin → Company Information, pre-filled from sign-up. The Settings page and File menu show the same details.
+- **Customers and vendors are linked by record ID.** Renaming one updates the name on its past transactions, and its balance stays.
+- **Printable documents:** open a saved record and click **Print / PDF**. Each prints on your letterhead (Admin → Company Information), and "Save as PDF" in the print dialog names the file after the document number and party.
+  - Customers: invoices (Tax Invoice when VAT applies), quotations, credit notes, finance charges, and receipts (what each payment settled, what is still owed, amount in words).
+  - Suppliers: purchase orders (deliver-to address), debit notes (vendor credit memos), payment vouchers for vendor payments and cheques/payouts (WHT deducted, net paid in words, four sign-off lines), goods received notes.
+  - Staff and books: payslips (earnings, PAYE, 8% pension, NHF, net pay) and journal vouchers.
+- **POS receipts:** receipts and sales invoices also have **POS receipt**, a narrow slip for 58 mm or 80 mm thermal rolls (the choice is remembered on the device). It prints through the phone's or computer's print dialog, so a Bluetooth POS printer works once its print service (or an app such as RawBT on Android) is installed.
+- **Customer and vendor opening balances post to the ledger** on Trade Receivables / Trade Payables, offset to Opening Balance Equity (skipped when that control account already has a typed opening balance).
+- **Customer settings drive their invoices (8 Dec 2026):** picking a customer on a new invoice or quote fills its Payment Terms (which set the due date; changing terms or date moves it), turns 7.5% VAT on or off from their VAT rule, and puts their income account on default lines.
+- **Vendor settings drive their bills (8 Dec 2026):** picking a vendor on a new bill fills its WHT rate (from the vendor's WHT category), due date (from Purchase Terms), Supplier TIN, and the vendor's expense account on lines still on the automatic account. Vendors need a TIN unless WHT is Exempt; a vendor or customer with posted transactions or a posted opening balance can't be removed, only marked Inactive.
+- **Credit control:** a customer on "Hold — Cash Only" can't be given a new credit invoice; an invoice that takes them over their credit limit shows a warning. Inactive customers can't be picked for new transactions, and prospects only for quotes.
+- **Customer form checks:** name and ID required and unique, opening balance must be a non-negative number (stored as ₦x,xxx.xx with DR/CR), no opening balance on a prospect, valid e-mails, numeric credit limit. The History tab shows the real balance, last invoice and credit used.
+
 ---
 
 ## ⚠️ What it can't do yet
 
 ### Accounting limits
-- **Only one open year (FY2026).** FY2025 is closed and there is no FY2027 yet, so dates outside 2026 are refused. The fiscal year and start month chosen at sign-up are ignored, and there is no year-end close or roll-forward.
 - **The "custom composable" chart at sign-up is ignored.** Companies get the industry template, and extra modules picked in the wizard add no accounts.
 - **Accounts the system adds automatically are hidden in Admin.** Examples are *2245 PenCom Payable* and *3900 Opening Balance Equity*. They appear in reports but not in the Admin chart of accounts or the transaction account pickers.
-- **Customers and vendors are matched to transactions by name.** Renaming a customer after posting separates their old transactions from the new name.
-- **Customer and vendor opening balances are not in the ledger.** They show on the Admin record only. The ledger's opening receivables come from the *1120 Receivables* account balance.
 - **NGN only for transactions.** FX revaluation exists as a separate tool, but invoices and bills cannot be in another currency.
 
 ### Payroll and stock limits
@@ -108,10 +128,10 @@ Every type posts a balanced voucher to the company's **own** accounts. If your c
 - **Assemblies don't use up component stock**, and stock counts need you to pick the item.
 
 ### Features that are display-only or not built
-- **"Send Reminder" on overdue invoices sends nothing.** No email or SMS is sent anywhere in the app.
-- **Password reset is switched off in production**, because no email delivery exists.
+- **No SMS.** Email only. In production, email needs `RESEND_API_KEY` and `NAIRABOOKS_EMAIL_FROM`; without them, reminders and password reset are refused and invites fall back to a one-time password.
+- **Printed invoices are not emailed.** Print or save them as PDF and send them yourself; reminder emails do not attach the invoice.
+- **Reminders are sent one at a time** from the Overview's overdue list; there is no automatic reminder schedule.
 - **No live bank feed.** Reconciliation works from uploaded bank statements. The dashboard's "unreconciled" count is always 0.
-- **Printed statements show the demo company's details.** The address (Plot 18, Ozumba Mbadiwe Avenue), signatory names and TIN are the demo company's, not yours.
 - **Not verified in the latest round:**
   - bank reconciliation and quick-post
   - tax engine
@@ -131,3 +151,5 @@ Every type posts a balanced voucher to the company's **own** accounts. If your c
   - `accounting-end-to-end.test.ts` creates a company, adds accounts with opening balances, posts all 26 transaction types plus edits and deletes, and checks every core report against hand-calculated figures.
 - **Type check:** `npx tsc --noEmit` (in `web/`) is clean.
 - **Browser check:** sign-up → invoice → trial balance, customer balance, hide-zero balance sheet, and the live Overview.
+
+- **Pricing level discounts (8 Dec 2026):** a customer on "Corporate Tier A (-8%)" or "Wholesale Bulk Tier B (-15%)" gets stock items on new invoices and quotes priced at that discount off the item's list price (re-priced when the customer changes); prices typed by hand are kept. A stock item with no sales price is no longer priced from its quantity on hand.

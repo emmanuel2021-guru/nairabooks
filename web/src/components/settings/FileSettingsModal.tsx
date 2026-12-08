@@ -27,6 +27,7 @@ import {
   X,
 } from "lucide-react";
 import { useWorkspaceMode } from "@/state/workspace-mode";
+import { useCompanyProfile } from "@/state/company-profile";
 import { useThemeMode } from "@/state/theme-mode";
 import {
   ART_INTENSITIES,
@@ -43,6 +44,7 @@ interface FileSettingsModalProps {
 }
 
 export function FileSettingsModal({ isOpen, onClose }: FileSettingsModalProps) {
+  const company = useCompanyProfile();
   const { mode, setMode } = useWorkspaceMode();
   const { theme, setTheme: setThemeMode } = useThemeMode();
   const prefersReduced = useReducedMotion();
@@ -79,11 +81,10 @@ export function FileSettingsModal({ isOpen, onClose }: FileSettingsModalProps) {
       version: "2026.1",
       exportedAt: new Date().toISOString(),
       entity: {
-        legalName: "NairaBooks Enterprise Limited",
-        rcNumber: "RC-1849204",
-        tin: "28491048-0001",
-        vatRegistration: "10482910-0001",
-        address: "Plot 12, Commercial Avenue, Victoria Island, Lagos, Nigeria",
+        legalName: company.legalName,
+        rcNumber: company.rcNumber,
+        tin: company.tinNumber,
+        address: company.address,
         baseCurrency: "NGN",
       },
       statutoryStandards: {
@@ -141,10 +142,10 @@ export function FileSettingsModal({ isOpen, onClose }: FileSettingsModalProps) {
             <div>
               <div className="flex items-center gap-2">
                 <h2 id="file-settings-title" className="text-sm font-semibold text-ink">
-                  NairaBooks Enterprise Limited
+                  {company.legalName}
                 </h2>
                 <span className="rounded-full bg-positiveSoft px-2.5 py-0.5 text-xs font-semibold text-positiveSoftInk">
-                  RC 1849204
+                  {company.rcNumber}
                 </span>
               </div>
               <p className="text-xs text-mutedInk">
@@ -234,15 +235,15 @@ export function FileSettingsModal({ isOpen, onClose }: FileSettingsModalProps) {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                   <div className="rounded-xl border border-borderSubtle bg-surface p-3">
                     <span className="text-xs font-semibold text-mutedInk">Legal Registered Name</span>
-                    <p className="font-semibold text-ink mt-0.5">NairaBooks Enterprise Limited</p>
+                    <p className="font-semibold text-ink mt-0.5">{company.legalName}</p>
                   </div>
                   <div className="rounded-xl border border-borderSubtle bg-surface p-3">
                     <span className="text-xs font-semibold text-mutedInk">Corporate Affairs Commission (CAC)</span>
                     <div className="flex items-center justify-between mt-0.5">
-                      <p className="tabular-nums font-semibold text-ink">RC-1849204</p>
+                      <p className="tabular-nums font-semibold text-ink">{company.rcNumber}</p>
                       <button
                         type="button"
-                        onClick={() => handleCopy("RC-1849204", "rc")}
+                        onClick={() => handleCopy(company.rcNumber, "rc")}
                         className="text-xs font-semibold text-ink underline-offset-4 hover:underline"
                       >
                         {copiedKey === "rc" ? "Copied" : "Copy"}
@@ -252,10 +253,10 @@ export function FileSettingsModal({ isOpen, onClose }: FileSettingsModalProps) {
                   <div className="rounded-xl border border-borderSubtle bg-surface p-3">
                     <span className="text-xs font-semibold text-mutedInk">Tax Identification Number (TIN)</span>
                     <div className="flex items-center justify-between mt-0.5">
-                      <p className="tabular-nums font-semibold text-ink">28491048-0001</p>
+                      <p className="tabular-nums font-semibold text-ink">{company.tinNumber || "Not set"}</p>
                       <button
                         type="button"
-                        onClick={() => handleCopy("28491048-0001", "tin")}
+                        onClick={() => handleCopy(company.tinNumber, "tin")}
                         className="text-xs font-semibold text-ink underline-offset-4 hover:underline"
                       >
                         {copiedKey === "tin" ? "Copied" : "Copy"}
@@ -264,7 +265,7 @@ export function FileSettingsModal({ isOpen, onClose }: FileSettingsModalProps) {
                   </div>
                   <div className="rounded-xl border border-borderSubtle bg-surface p-3">
                     <span className="text-xs font-semibold text-mutedInk">Registered Office Address</span>
-                    <p className="text-ink mt-0.5">Plot 12, Commercial Avenue, Victoria Island, Lagos</p>
+                    <p className="text-ink mt-0.5">{company.address || "Not set"}</p>
                   </div>
                 </div>
               </div>

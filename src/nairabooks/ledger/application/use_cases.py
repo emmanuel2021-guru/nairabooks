@@ -26,6 +26,7 @@ from nairabooks.ledger.domain import (
     TrialBalanceReport,
     ValidationError,
     VoucherStatus,
+    WorkspaceKpiSummary,
     build_financial_position,
     build_frcn_statement_package,
     build_profit_and_loss,
@@ -61,6 +62,38 @@ class ReverseJournalVoucherCommand:
     original_voucher_id: UUID
     reversal_date: date
     reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class CreateDraftJournalVoucherCommand:
+    """Command to persist an in-progress draft journal voucher without posting."""
+
+    workspace_id: UUID
+    actor_user_id: UUID
+    posting_date: date
+    reference: str
+    source_module: str
+    lines: Sequence[JournalLineInput]
+    fiscal_period_id: UUID | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PostDraftJournalVoucherCommand:
+    """Command to validate balance and promote a DRAFT voucher to POSTED."""
+
+    workspace_id: UUID
+    voucher_id: UUID
+    actor_user_id: UUID
+    approved_by_user_id: UUID | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class VoidDraftJournalVoucherCommand:
+    """Command to mark an unposted DRAFT voucher as VOID."""
+
+    workspace_id: UUID
+    voucher_id: UUID
+    actor_user_id: UUID
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,6 +227,80 @@ class ReverseJournalVoucherUseCase:
                 reversal.id,
             )
             return reversal
+
+
+class CreateDraftJournalVoucherUseCase:
+    """Persists a DRAFT voucher, validating accounts and determining the fiscal period."""
+
+    def __init__(self, store: LedgerStore) -> None:
+        self._store = store
+
+    def execute(self, command: CreateDraftJournalVoucherCommand) -> JournalVoucher:
+        with self._store.transaction():
+            period = (
+                self._store.find_period(command.workspace_id, command.fiscal_period_id)
+                if command.fiscal_period_id
+                else self._store.find_period_for_date(command.workspace_id, command.posting_date)
+            )
+            if period is None:
+                post_date = command.posting_date.isoformat()
+                raise ValidationError(
+                    f"No fiscal period exists for posting date {post_date}.",
+                    field="postingDate",
+                )
+            period.ensure_accepts_posting(command.posting_date)
+
+            voucher_number = self._store.next_voucher_number(
+                command.workspace_id, command.posting_date.year
+            )
+            enriched_lines: list[tuple[UUID, str, str, JournalLineInput]] = []
+            for line in command.lines:
+                acct = self._store.find_account(command.workspace_id, line.account_id)
+                enriched_lines.append((acct.id, acct.code, acct.name, line))
+
+            voucher = JournalVoucher.create_draft(
+                workspace_id=command.workspace_id,
+                fiscal_period_id=period.id,
+                voucher_number=voucher_number,
+                posting_date=command.posting_date,
+                reference=command.reference,
+                source_module=command.source_module,
+                created_by_user_id=command.actor_user_id,
+                lines=enriched_lines,
+            )
+            self._store.save_voucher(voucher)
+            return voucher
+
+
+class PostDraftJournalVoucherUseCase:
+    """Promote a DRAFT voucher to POSTED status, verifying balance and period status."""
+
+    def __init__(self, store: LedgerStore) -> None:
+        self._store = store
+
+    def execute(self, command: PostDraftJournalVoucherCommand) -> JournalVoucher:
+        with self._store.transaction():
+            voucher = self._store.find_voucher_by_id(command.workspace_id, command.voucher_id)
+            period = self._store.find_period(command.workspace_id, voucher.fiscal_period_id)
+            period.ensure_accepts_posting(voucher.posting_date)
+
+            posted = voucher.post_draft(approved_by_user_id=command.approved_by_user_id)
+            self._store.save_voucher(posted)
+            return posted
+
+
+class VoidDraftJournalVoucherUseCase:
+    """Void an unposted DRAFT voucher."""
+
+    def __init__(self, store: LedgerStore) -> None:
+        self._store = store
+
+    def execute(self, command: VoidDraftJournalVoucherCommand) -> JournalVoucher:
+        with self._store.transaction():
+            voucher = self._store.find_voucher_by_id(command.workspace_id, command.voucher_id)
+            voided = voucher.void_draft()
+            self._store.save_voucher(voided)
+            return voided
 
 
 class ListChartOfAccountsUseCase:
@@ -333,6 +440,73 @@ class GenerateFinancialPositionUseCase:
         accounts = self._store.list_accounts(workspace_id, active_only=False)
         vouchers = self._store.list_vouchers(workspace_id)
         return build_financial_position(period=period, accounts=accounts, vouchers=vouchers)
+
+
+class GetWorkspaceKpiSummaryUseCase:
+    """Compute real-time tenant-scoped financial KPIs and detect clean zero-states."""
+
+    def __init__(self, store: LedgerStore) -> None:
+        self._store = store
+
+    def execute(self, *, workspace_id: UUID) -> WorkspaceKpiSummary:
+        accounts = self._store.list_accounts(workspace_id, active_only=False)
+        account_map = {acct.id: acct for acct in accounts}
+        posted_vouchers = self._store.list_vouchers(workspace_id, status=VoucherStatus.POSTED)
+
+        bank_balance = Decimal("0.00")
+        receivables = Decimal("0.00")
+        payables = Decimal("0.00")
+        revenue = Decimal("0.00")
+        expenses = Decimal("0.00")
+
+        for voucher in posted_vouchers:
+            for line in voucher.lines:
+                acct = account_map.get(line.account_id)
+                if acct is None:
+                    continue
+
+                debit = line.debit.functional_amount_ngn
+                credit = line.credit.functional_amount_ngn
+
+                # Cash & Cash Equivalents (Bank + Cash on hand)
+                if acct.ifrs_tag == "CASH_AND_CASH_EQUIVALENTS" or acct.code in ("1010", "1020"):
+                    bank_balance += (debit - credit)
+
+                # Trade & Other Receivables (AR)
+                elif acct.ifrs_tag == "TRADE_AND_OTHER_RECEIVABLES" or (
+                    acct.category == AccountCategory.ASSET and acct.code.startswith(("103", "12"))
+                ):
+                    receivables += (debit - credit)
+
+                # Trade & Other Payables (AP, Tax Liabilities)
+                elif (
+                    acct.ifrs_tag in ("TRADE_AND_OTHER_PAYABLES", "TAX_LIABILITIES")
+                    or acct.category == AccountCategory.LIABILITY
+                ):
+                    payables += (credit - debit)
+
+                # Operating Revenue
+                if acct.category == AccountCategory.REVENUE:
+                    revenue += (credit - debit)
+
+                # Operating & Administrative Expenses
+                elif acct.category == AccountCategory.EXPENSE:
+                    expenses += (debit - credit)
+
+        net_income = revenue - expenses
+        voucher_count = len(posted_vouchers)
+        is_zero_state = voucher_count == 0
+
+        return WorkspaceKpiSummary(
+            workspace_id=workspace_id,
+            bank_balance_ngn=bank_balance,
+            receivables_ngn=receivables,
+            payables_ngn=payables,
+            net_income_ngn=net_income,
+            account_count=len(accounts),
+            voucher_count=voucher_count,
+            is_zero_state=is_zero_state,
+        )
 
 
 class GenerateFrcnPackageUseCase:

@@ -70,7 +70,7 @@
 | 61 | `nextjs-app-router-patterns` | phase-6-core-build | Web / Next.js / TypeScript | [x] Executed | App Router pages (`/`, `/books/journal`, `/reports`, `/reconcile`) & `force-dynamic` Route Handlers built via `next build` |
 | 62 | `frontend-developer` | phase-6-core-build | Web / Next.js / TypeScript | [x] Executed | Accessible `TopNavCapsule`, `JournalVoucherComposer`, `FrcnReportsDashboard`, & `BankReconciliationWorkspace` verified by `axe-core` |
 | 63 | `frontend-mobile-development-component-scaffold` | phase-6-core-build | Web / Next.js / TypeScript | [x] Executed | Responsive 44px tap targets, horizontal pill scroll, `overflow-x-auto` register, zero `fixed bottom-0` overlays |
-| 64 | `react-state-management` | phase-6-core-build | Web / Next.js / TypeScript | [x] Executed | Persistent `WorkspaceModeProvider` (`Simple | Pro`) & immutable journal line composer state |
+| 64 | `react-state-management` | phase-6-core-build | Web / Next.js / TypeScript | [x] Executed | Persistent `WorkspaceModeProvider` (`Simple |
 | 65 | `react-modernization` | phase-6-core-build | Web / Next.js / TypeScript | [x] Executed | React 19 `useTransition` mutation submission & `aria-live="polite"` balance announcements |
 | 66 | `nodejs-backend-patterns` | phase-6-core-build | Web / Next.js / TypeScript | [x] Executed | Server BFF (`web/src/lib/bff-client.ts`) enforcing JSON decimal-string validation & workspace header injection |
 | 67 | `error-handling-patterns` | phase-6-core-build | Resilient Error Handling | [x] Executed | `LedgerDomainError` hierarchy mapped to GraphQL `MutationError` unions, HTTP codes, and `aria-describedby` alerts |

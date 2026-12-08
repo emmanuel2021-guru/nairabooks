@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  assignWorkspaceMemberViaBff,
   authorizeApiRequest,
+  inviteWorkspaceMemberViaBff,
   listWorkspaceMembersViaBff,
 } from "@/lib/auth-bff";
 import { withPersistence } from "@/lib/persistence";
@@ -23,8 +23,11 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json(auth.body, { status: auth.status });
   }
   const rawBody = await request.text();
-  const result = assignWorkspaceMemberViaBff(auth.ctx, rawBody);
-  return NextResponse.json(result.body, { status: result.status });
+  const result = await inviteWorkspaceMemberViaBff(auth.ctx, rawBody, request.nextUrl.origin);
+  return NextResponse.json(
+    { ...result.body, emailSent: result.emailSent ?? false, ...(result.emailError ? { emailError: result.emailError } : {}) },
+    { status: result.status },
+  );
 }
 
 export const GET = withPersistence(handleGET);

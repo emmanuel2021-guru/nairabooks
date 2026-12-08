@@ -7,6 +7,7 @@ import {
   SESSION_COOKIE_NAME,
 } from "@/lib/auth-bff";
 import { ensureHydrated } from "@/lib/persistence";
+import { getCompanyProfile } from "@/lib/company-profile";
 
 export const dynamic = "force-dynamic";
 
@@ -20,8 +21,15 @@ export default async function FrcnReportsPage() {
     activeSession?.workspace?.legalName ?? "Lagos Trading & Hospitality Ltd";
   const workspaceRc = activeSession?.workspace?.rcNumber ?? "RC 1482910";
 
+  // The signed-in company's own letterhead, TIN and signatories; the sample company keeps its sample values.
+  const company = workspaceId ? getCompanyProfile(workspaceId) : undefined;
+
   const periods = await fetchFiscalPeriods(workspaceId, token);
-  const openOrLatest = periods.find((p) => p.status === "OPEN") ?? periods[0];
+  const today = new Date().toISOString().slice(0, 10);
+  const openOrLatest =
+    periods.find((p) => p.startDate <= today && today <= p.endDate) ??
+    periods.find((p) => p.status === "OPEN") ??
+    periods.at(-1);
   if (!openOrLatest) {
     throw new Error("No fiscal periods configured for workspace.");
   }
@@ -39,6 +47,7 @@ export default async function FrcnReportsPage() {
           initialPackage={rep.body}
           workspaceName={workspaceName}
           workspaceRc={workspaceRc}
+          company={company}
         />
       </main>
     </>

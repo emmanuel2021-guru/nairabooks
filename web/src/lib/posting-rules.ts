@@ -212,7 +212,10 @@ export function stockItemUnitCost(item: PostingStockItem): number {
 
 /** Selling price of a stock item (price level 1). */
 export function stockItemUnitPrice(item: PostingStockItem): number {
-  return toAmount(item.details?.priceLevel1 ?? item.primaryMetricValue ?? "0");
+  // The record's headline figure is often a quantity on hand ("24 units"), which is not a price.
+  if (item.details?.priceLevel1) return toAmount(item.details.priceLevel1);
+  const headline = item.primaryMetricValue ?? "";
+  return headline.includes("₦") ? toAmount(headline) : 0;
 }
 
 export function isTrackedStockItem(item: PostingStockItem): boolean {

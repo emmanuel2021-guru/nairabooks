@@ -1,11 +1,12 @@
 /**
  * Live customer / vendor balances: the opening balance typed on the Admin record plus every
- * posted transaction for that party (matched by name), using the same receivable/payable
+ * posted transaction for that party (linked by record ID, or by name for older ones), using the same receivable/payable
  * movements as the ledger and the aging reports.
  */
 import type { AdminRecord } from "@/components/admin/admin-maintain-data";
 import type { TransactionRecord } from "@/components/transactions/transactions-data";
 import { isPostingTransaction, toAmount } from "@/lib/posting-rules";
+import { isTransactionForParty } from "@/components/transactions/party-links";
 
 /** + increases what the customer owes us, - reduces it. */
 const RECEIVABLE_MOVES: Readonly<Record<string, 1 | -1>> = {
@@ -25,8 +26,6 @@ const PAYABLE_MOVES: Readonly<Record<string, 1 | -1>> = {
   "select-for-payment": -1,
   "vendor-credit-memos": -1,
 };
-
-const key = (name: string) => name.trim().toLowerCase();
 
 /** What this transaction adds to the party's balance (WHT withheld is not owed). */
 function movement(tx: TransactionRecord, moves: Readonly<Record<string, 1 | -1>>): number {
@@ -56,7 +55,7 @@ export function livePartyBalance(
   const moves = isCustomer ? RECEIVABLE_MOVES : PAYABLE_MOVES;
   let balance = openingBalance(rec, isCustomer ? "DR" : "CR");
   for (const tx of transactions) {
-    if (key(tx.counterparty) === key(rec.name) && isPostingTransaction(tx)) {
+    if (isTransactionForParty(tx, rec) && isPostingTransaction(tx)) {
       balance += movement(tx, moves);
     }
   }

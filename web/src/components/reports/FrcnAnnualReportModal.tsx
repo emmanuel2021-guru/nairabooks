@@ -21,6 +21,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import type { FiscalPeriod, FrcnFinancialStatementPackage } from "@/types/ledger";
+import type { CompanyProfile } from "@/lib/company-profile";
 import { exportFrcnPackageToExcel } from "@/lib/excel-export";
 
 interface FrcnAnnualReportModalProps {
@@ -32,6 +33,7 @@ interface FrcnAnnualReportModalProps {
   readonly onYearSelect?: (periodId: string) => void;
   readonly workspaceName?: string;
   readonly workspaceRc?: string;
+  readonly company?: CompanyProfile;
 }
 
 type TabSection =
@@ -55,7 +57,17 @@ export function FrcnAnnualReportModal({
   onYearSelect,
   workspaceName = "Lagos Trading & Hospitality Ltd",
   workspaceRc = "RC 1482910",
+  company,
 }: FrcnAnnualReportModalProps) {
+  const entityName = company?.legalName || workspaceName;
+  const entityRc = company?.rcNumber || workspaceRc;
+  const headOffice = company ? company.address || "Address not set" : "Lagos State, Nigeria";
+  const signatories = company
+    ? company.signatories.slice(0, 2)
+    : [
+        { name: "Managing Director", title: "Managing Director / CEO" },
+        { name: "Head of Accounts", title: "Chief Financial Officer" },
+      ];
   const prefersReduced = useReducedMotion();
   const [activeTab, setActiveTab] = useState<TabSection>("cover");
   const [activeYearId, setActiveYearId] = useState<string>(
@@ -83,7 +95,8 @@ export function FrcnAnnualReportModal({
     exportFrcnPackageToExcel(
       currentPackage,
       selectedPeriod.label,
-      workspaceName,
+      entityName,
+      company?.signatories,
     );
   };
 
@@ -307,7 +320,7 @@ export function FrcnAnnualReportModal({
                     <ShieldCheck className="h-10 w-10" />
                   </div>
                   <p className="mt-4 text-xs font-semibold text-mutedInk">
-                    FINANCIAL REPORTING COUNCIL OF NIGERIA
+                    {entityName.toUpperCase()} · {entityRc}
                   </p>
                   <h1 className="mt-2 text-2xl font-semibold tracking-normal text-ink sm:text-3xl">
                     AUDITED FINANCIAL STATEMENTS
@@ -335,25 +348,25 @@ export function FrcnAnnualReportModal({
                     <div className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-4 text-xs">
                       <p className="font-semibold text-mutedInk text-xs">Head Office</p>
                       <p className="mt-1 font-semibold text-ink">
-                        Alexander House, Plot 8 Jobi Fele Way, Alausa, Ikeja, Lagos State, Nigeria
+                        {headOffice}
                       </p>
                     </div>
                     <div className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-4 text-xs">
-                      <p className="font-semibold text-mutedInk text-xs">Principal Bankers</p>
+                      <p className="font-semibold text-mutedInk text-xs">Tax Identification Number</p>
                       <p className="mt-1 font-semibold text-ink">
-                        Central Bank of Nigeria (CBN), Zenith Bank Plc, Access Bank Plc
+                        {company ? company.tinNumber || "Not set" : "Not set"}
                       </p>
                     </div>
                     <div className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-4 text-xs">
                       <p className="font-semibold text-mutedInk text-xs">Independent External Auditors</p>
                       <p className="mt-1 font-semibold text-ink">
-                        PKF Professional Services (Benson O. Adejayan FCA, FRC/2013/PRO/ICAN/004/00000002226)
+                        To be named by the directors
                       </p>
                     </div>
                     <div className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-4 text-xs">
                       <p className="font-semibold text-mutedInk text-xs">Statutory Legal Mandate</p>
                       <p className="mt-1 font-semibold text-ink">
-                        Financial Reporting Council of Nigeria Act No. 6 (2011) &amp; Companies and Allied Matters Act (CAMA 2020)
+                        Companies and Allied Matters Act (CAMA 2020) &amp; Financial Reporting Council of Nigeria Act No. 6 (2011)
                       </p>
                     </div>
                   </div>
@@ -376,11 +389,10 @@ export function FrcnAnnualReportModal({
 
                 <div className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-6 text-xs text-ink leading-relaxed space-y-4">
                   <p>
-                    We, the undersigned Executive Secretary/Chief Executive Officer and Coordinating Director/Chief Financial Officer
-                    of the Financial Reporting Council of Nigeria, certify that:
+                    We, the undersigned officers of {entityName}, certify that:
                   </p>
                   <ol className="list-decimal pl-5 space-y-2">
-                    <li>We have reviewed the audited financial statements of the Council for the year ended 31 December {selectedPeriod.label.replace(/\D/g, "") || "2026"}.</li>
+                    <li>We have reviewed the audited financial statements of {entityName} for the year ended 31 December {selectedPeriod.label.replace(/\D/g, "") || "2026"}.</li>
                     <li>
                       Based on our knowledge, these financial statements do not contain any untrue statement of a material fact
                       or omit to state a material fact necessary to make the statements made, in light of the circumstances under
@@ -388,40 +400,28 @@ export function FrcnAnnualReportModal({
                     </li>
                     <li>
                       Based on our knowledge, the financial statements fairly present in all material respects the financial
-                      condition and results of operations of the Council as of, and for, the periods presented.
+                      condition and results of operations of {entityName} as of, and for, the periods presented.
                     </li>
                     <li>
-                      We have designed and evaluated internal controls to ensure that material information relating to the Council
+                      We have designed and evaluated internal controls to ensure that material information relating to {entityName}
                       is made known to us by others within the entity, particularly during the period in which this report is being prepared.
                     </li>
                     <li>
-                      We have evaluated the effectiveness of the Council&apos;s internal controls over financial reporting as of a date
+                      We have evaluated the effectiveness of {entityName}&apos;s internal controls over financial reporting as of a date
                       within 90 days prior to the report and presented our conclusions.
                     </li>
                   </ol>
                 </div>
 
-                {/* Signatories Grid */}
+                {/* Signatories Grid: from Admin → Company Information */}
                 <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 pt-4">
-                  <div className="rounded-2xl border border-ink/20 bg-positiveSoft/20 p-5">
-                    <p className="text-xs font-semibold text-mutedInk ">Executive Secretary / CEO</p>
-                    <p className="mt-2 text-base font-semibold text-ink">Dr. Rabiu Olowo</p>
-                    <p className="tabular-nums text-xs text-mutedInk">FRC/2020/PRO/ICAN/008/00000021804</p>
-                    <div className="mt-4 flex items-center gap-1.5 text-xs font-semibold text-positive">
-                      <CheckCircle2 className="h-4 w-4" />
-                      <span>Certified &amp; Signed 29 April 2026</span>
+                  {signatories.map((signatory, index) => (
+                    <div key={`${signatory.title}-${index}`} className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-5">
+                      <p className="text-xs font-semibold text-mutedInk ">{signatory.title}</p>
+                      <p className="mt-2 text-base font-semibold text-ink">{signatory.name || "Name not set"}</p>
+                      <p className="mt-4 text-xs text-mutedInk">Signature and date: ____________________</p>
                     </div>
-                  </div>
-
-                  <div className="rounded-2xl border border-ink/20 bg-positiveSoft/20 p-5">
-                    <p className="text-xs font-semibold text-mutedInk ">Coordinating Director / CFO</p>
-                    <p className="mt-2 text-base font-semibold text-ink">Charles Ose.Odafen</p>
-                    <p className="tabular-nums text-xs text-mutedInk">FRC/2024/PRO/ICAN/001/743499</p>
-                    <div className="mt-4 flex items-center gap-1.5 text-xs font-semibold text-positive">
-                      <CheckCircle2 className="h-4 w-4" />
-                      <span>Certified &amp; Signed 29 April 2026</span>
-                    </div>
-                  </div>
+                  ))}
                 </div>
               </div>
             )}
@@ -433,49 +433,36 @@ export function FrcnAnnualReportModal({
                   <span className="text-xs font-semibold text-secondary ">External Independent Assurance</span>
                   <h2 className="text-xl font-semibold text-ink">Independent Auditor&apos;s Report</h2>
                   <p className="text-xs text-mutedInk mt-1">
-                    To the Members of Financial Reporting Council of Nigeria — Opinion on the Financial Statements
+                    To the Members of {entityName} — draft wording for your external auditor to complete
                   </p>
                 </div>
 
                 <div className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-6 text-xs text-ink leading-relaxed space-y-4">
                   <div className="rounded-xl border border-secondary/20 bg-secondarySoft p-4 text-secondary font-semibold">
                     Unqualified Opinion: In our opinion, the accompanying financial statements give a true and fair view of the
-                    financial position of the Council as at 31 December {selectedPeriod.label.replace(/\D/g, "") || "2026"}, and of its financial
+                    financial position of {entityName} as at 31 December {selectedPeriod.label.replace(/\D/g, "") || "2026"}, and of its financial
                     performance and cash flows for the year then ended in accordance with International Financial Reporting
-                    Standards (IFRS) and the requirements of the Financial Reporting Council of Nigeria Act and CAMA 2020.
+                    Standards (IFRS) and the requirements of CAMA 2020.
                   </div>
                   <h4 className="font-semibold text-sm text-ink">Basis for Opinion</h4>
                   <p>
                     We conducted our audit in accordance with International Standards on Auditing (ISAs). Our responsibilities under
                     those standards are further described in the Auditor&apos;s Responsibilities for the Audit of the Financial Statements
-                    section of our report. We are independent of the Council in accordance with the International Ethics Standards Board
+                    section of our report. We are independent of {entityName} in accordance with the International Ethics Standards Board
                     for Accountants (IESBA).
                   </p>
                   <h4 className="font-semibold text-sm text-ink">Attestation on Internal Control Over Financial Reporting (ICFR)</h4>
                   <p>
-                    We have audited the internal control over financial reporting of the Council based on criteria established in
+                    We have audited the internal control over financial reporting of {entityName} based on criteria established in
                     Internal Control — Integrated Framework (2013) issued by the Committee of Sponsoring Organizations of the Treadway
-                    Commission (COSO). In our opinion, the Council maintained in all material respects effective internal control over
+                    Commission (COSO). In our opinion, {entityName} maintained in all material respects effective internal control over
                     financial reporting.
                   </p>
                 </div>
 
-                <div className="rounded-2xl border border-borderSubtle bg-white p-5 shadow-sm">
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                    <div>
-                      <p className="font-semibold text-sm text-ink">PKF Professional Services</p>
-                      <p className="text-xs text-mutedInk">Chartered Accountants, Lagos, Nigeria</p>
-                      <p className="mt-1 tabular-nums text-xs text-positive">Engagement Partner: Benson O. Adejayan FCA</p>
-                      <p className="tabular-nums text-xs text-mutedInk">FRC Registration: FRC/2013/PRO/ICAN/004/00000002226</p>
-                    </div>
-                    <div className="flex items-center gap-3 rounded-2xl border border-ink/30 bg-positiveSoft p-3 text-xs font-semibold text-positiveSoftInk">
-                      <Award className="h-6 w-6" />
-                      <div>
-                        <p>ICAN Practicing Seal</p>
-                        <p className="tabular-nums">NO: 0207363</p>
-                      </div>
-                    </div>
-                  </div>
+                <div className="rounded-2xl border border-borderSubtle bg-white p-5 text-xs text-mutedInk shadow-sm">
+                  Draft wording only. The auditor&apos;s name, registration and seal are added by your
+                  external auditor; NairaBooks does not audit your accounts.
                 </div>
               </div>
             )}
@@ -550,7 +537,7 @@ export function FrcnAnnualReportModal({
                         </tr>
                       ))}
                       <tr>
-                        <td className="p-3 pl-6 text-ink">Retained &amp; Current Surplus</td>
+                        <td className="p-3 pl-6 text-ink">Surplus for the Year</td>
                         <td className="p-3 tabular-nums text-mutedInk">RETAINED_EARNINGS</td>
                         <td className="p-3 text-right tabular-nums font-semibold text-ink">
                           ₦{currentPackage.financialPosition.retainedAndCurrentEarningsNgn}
@@ -726,7 +713,7 @@ export function FrcnAnnualReportModal({
                   <div className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-4">
                     <p className="font-semibold text-positive">Note 1: Reporting Entity</p>
                     <p className="mt-1 text-mutedInk">
-                      Financial Reporting Council of Nigeria, established under FRCN Act No. 6 (2011) to regulate accounting and auditing standards.
+                      {entityName} ({entityRc}) is a company registered in Nigeria under the Companies and Allied Matters Act 2020.
                     </p>
                   </div>
                   <div className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-4">
@@ -758,7 +745,7 @@ export function FrcnAnnualReportModal({
                   <span className="text-xs font-semibold text-[#6B21A8] ">Other National Disclosures (Page 41)</span>
                   <h2 className="text-xl font-semibold text-ink">Statement of Value Added</h2>
                   <p className="text-xs text-mutedInk">
-                    Wealth created by the Council&apos;s operations and how it was distributed among stakeholders
+                    Wealth created by {entityName}&apos;s operations and how it was distributed among stakeholders
                   </p>
                 </div>
 

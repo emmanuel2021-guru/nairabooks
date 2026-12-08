@@ -10,6 +10,7 @@ import {
   type BalanceSide,
 } from "@/components/admin/admin-maintain-data";
 import type { EditorTabSpec } from "@/components/admin/admin-editor-schemas";
+import { formatNaira, parseStrictNaira } from "@/components/admin/party-rules";
 
 const MONTHS = [
   "Jan",
@@ -30,6 +31,11 @@ interface WidgetProps {
   readonly widget: NonNullable<EditorTabSpec["widget"]>;
   readonly balanceAmount: string;
   readonly balanceSide: BalanceSide;
+  /** Live figures for a saved customer / vendor (null while creating one). */
+  readonly activity?: {
+    readonly balance: number;
+    readonly lastDocument?: { readonly reference: string; readonly amount: number; readonly date: string };
+  } | null;
   readonly details: Readonly<Record<string, string>>;
   readonly onUpdateDetail: (key: string, value: string) => void;
 }
@@ -38,6 +44,7 @@ export function AdminEditorTabWidget({
   widget,
   balanceAmount,
   balanceSide,
+  activity,
   details,
   onUpdateDetail,
 }: WidgetProps) {
@@ -45,8 +52,27 @@ export function AdminEditorTabWidget({
 
   if (widget === "customer-history" || widget === "vendor-history") {
     const isCustomer = widget === "customer-history";
-    const formattedBalance = formatBalanceWithSide(balanceAmount || "₦0", balanceSide);
-    const isDebit = balanceSide === "DR";
+    const normal: BalanceSide = isCustomer ? "DR" : "CR";
+    const liveSide: BalanceSide | undefined = activity
+      ? activity.balance >= 0
+        ? normal
+        : normal === "DR"
+          ? "CR"
+          : "DR"
+      : undefined;
+    const formattedBalance = activity
+      ? `${formatNairaAmount(Math.abs(activity.balance))} ${liveSide}`
+      : formatBalanceWithSide(
+          (() => {
+            const n = parseStrictNaira(balanceAmount || "0");
+            return n !== null && n >= 0 ? formatNaira(n) : balanceAmount;
+          })(),
+          balanceSide,
+        );
+    const isDebit = (liveSide ?? balanceSide) === "DR";
+    const last = activity?.lastDocument;
+    const limit = parseNairaNumeric(details.creditLimit || "");
+    const owed = activity ? Math.max(0, isCustomer ? activity.balance : 0) : 0;
 
     return (
       <div className="mb-5 grid gap-3 sm:grid-cols-3">
@@ -57,7 +83,7 @@ export function AdminEditorTabWidget({
           className="rounded-2xl border border-borderSubtle bg-surfaceAlt p-4"
         >
           <p className="text-xs font-semibold text-mutedInk">
-            Current Ledger Balance
+            {activity ? "Balance today" : "Opening balance (not saved yet)"}
           </p>
           <div className="mt-1.5 flex items-center gap-2">
             <span className="tabular-nums text-lg font-semibold tabular-nums text-ink">
@@ -80,7 +106,9 @@ export function AdminEditorTabWidget({
             {isCustomer ? "Last Invoice Posted" : "Last Supplier Bill"}
           </p>
           <p className="mt-1.5 tabular-nums text-base font-semibold tabular-nums text-ink">
-            {isCustomer ? "₦640,000 · Oct 28" : "₦480,000 · Oct 24"}
+            {last
+              ? `${formatNairaAmount(last.amount)} · ${last.reference} · ${last.date}`
+              : "None yet"}
           </p>
         </div>
 
@@ -90,8 +118,10 @@ export function AdminEditorTabWidget({
           </p>
           <p className="mt-1.5 tabular-nums text-base font-semibold text-ink">
             {isCustomer
-              ? details.creditLimit || "₦2,500,000"
-              : details.whtType || "2% Corporate"}
+              ? limit > 0
+                ? `${formatNairaAmount(owed)} used of ${formatNairaAmount(limit)}`
+                : "No limit set"
+              : details.whtType || "Not set"}
           </p>
         </div>
       </div>
@@ -365,13 +395,26 @@ export function AdminEditorTabWidget({
   }
 
   // journal-pair-preview
-  const amt = Math.max(0, Number(details.amountNgn ?? 450000) || 0);
+  // The amount is the record's "Amount per Run" (older records kept it in details.amountNgn).
+  const amt = Math.max(0, parseStrictNaira(balanceAmount || details.amountNgn || "0") ?? 0);
+  const dr = details.debitAccount?.trim() ?? "";
+  const cr = details.creditAccount?.trim() ?? "";
+  const problem = !dr || !cr
+    ? "Pick a debit and a credit account."
+    : dr === cr
+      ? "Debit and credit must be different accounts."
+      : amt <= 0
+        ? "Enter an amount above ₦0."
+        : null;
   return (
-    <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-borderSubtle bg-surfaceAlt p-4">
+    <div
+      data-testid="journal-pair-preview"
+      className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-borderSubtle bg-surfaceAlt p-4"
+    >
       <div className="flex items-center gap-2">
         <CheckCircle2 className="h-4 w-4 text-mutedInk" aria-hidden="true" />
         <span className="text-xs font-semibold text-ink">
-          Double-Entry Balanced Recurring Pair
+          {problem ?? `DR ${dr} / CR ${cr}`}
         </span>
       </div>
       <span className="tabular-nums text-xs font-semibold text-positive">

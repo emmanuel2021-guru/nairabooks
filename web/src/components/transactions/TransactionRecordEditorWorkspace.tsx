@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "framer-motion";
 import {
@@ -9,11 +9,17 @@ import {
   ChevronDown,
   Lock,
   Plus,
+  Printer,
+  ReceiptText,
   Save,
   Sparkles,
   Trash2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import {
+  isPrintableDocumentType,
+  supportsPosReceipt,
+} from "@/components/transactions/print/print-documents";
 import { DepthOrbs } from "@/components/ui/DepthOrbs";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -37,7 +43,26 @@ import {
   loadTransactions,
   upsertTransaction,
 } from "@/components/transactions/transactions-store";
-import { loadAdminRecords } from "@/components/admin/admin-store";
+import { ADMIN_STORE_EVENT, loadAdminRecords } from "@/components/admin/admin-store";
+import {
+  canTransactWith,
+  addDays,
+  checkCustomerCredit,
+  customerInvoiceDefaults,
+  discountedPrice,
+  paymentTermsDays,
+  pricingDiscountPct,
+  vendorBillDefaults,
+} from "@/components/admin/party-rules";
+import { stockItemUnitPrice } from "@/lib/posting-rules";
+import { livePartyBalance } from "@/components/admin/party-balances";
+
+/** Sales documents that take the customer's payment terms, VAT rule and income account. */
+const CUSTOMER_DEFAULT_TYPES = new Set(["sales-invoicing", "invoice-time-expenses", "quotes-sales-orders"]);
+/** Documents that put the customer in debt to us, so credit hold and credit limit apply. */
+/** Purchase documents that take the vendor's purchase terms, WHT rate, expense account and TIN. */
+const VENDOR_DEFAULT_TYPES = new Set(["bills"]);
+const CREDIT_CONTROLLED_TYPES = new Set(["sales-invoicing", "invoice-time-expenses"]);
 import { openDocumentsForParty, type OpenDocument } from "@/components/reports/ledger-report-rows";
 import { PLAIN_TYPE_NAMES } from "@/components/transactions/plain-language";
 import type { AdminRecord } from "@/components/admin/admin-maintain-data";
@@ -81,6 +106,10 @@ function isoDate(offsetDays = 0): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 import type { RecordModuleId } from "@/components/admin/admin-maintain-data";
+import {
+  counterpartyModuleFor,
+  findCounterpartyRecord,
+} from "@/components/transactions/party-links";
 import { getNextTransactionReference } from "@/lib/numbering-service";
 
 export type TxCreationDetailMode = "simple" | "full";
@@ -245,26 +274,18 @@ function TransactionRecordEditorForm({
     [mode, recordId],
   );
 
-  const targetCounterpartyModule = useMemo<RecordModuleId>(() => {
-    if (
-      meta.pillar === "money-in" ||
-      typeId === "quotes-sales-orders" ||
-      typeId === "sales-invoicing" ||
-      typeId === "receive-money" ||
-      typeId === "credit-memos" ||
-      typeId === "invoice-time-expenses"
-    ) {
-      return "customers";
-    }
-    if (meta.pillar === "time-payroll") {
-      return "employees";
-    }
-    return "vendors";
-  }, [meta.pillar, typeId]);
+  const targetCounterpartyModule = useMemo<RecordModuleId>(
+    () => counterpartyModuleFor(typeId),
+    [typeId],
+  );
 
   const [liveAdminRecords, setLiveAdminRecords] = useState(() => loadAdminRecords());
   useEffect(() => {
-    setLiveAdminRecords(loadAdminRecords());
+    // Customers / vendors arrive from the server shortly after a fresh page load.
+    const refresh = () => setLiveAdminRecords(loadAdminRecords());
+    refresh();
+    window.addEventListener(ADMIN_STORE_EVENT, refresh);
+    return () => window.removeEventListener(ADMIN_STORE_EVENT, refresh);
   }, []);
 
   const liveCounterparties = useMemo(() => {
@@ -298,25 +319,152 @@ function TransactionRecordEditorForm({
 
   const [counterpartySearchOpen, setCounterpartySearchOpen] = useState(false);
 
+  // New transactions can't be raised for inactive records, and prospects only get quotes.
+  const selectableCounterparties = useMemo(
+    () => liveCounterparties.filter((c) => canTransactWith(c, typeId)),
+    [liveCounterparties, typeId],
+  );
+
   const filteredCounterparties = useMemo(() => {
     if (!form.counterparty.trim()) {
-      return liveCounterparties.slice(0, 8);
+      return selectableCounterparties.slice(0, 8);
     }
     const q = form.counterparty.toLowerCase();
-    return liveCounterparties.filter(
+    return selectableCounterparties.filter(
       (c) =>
         c.name.toLowerCase().includes(q) ||
         c.code.toLowerCase().includes(q) ||
         (c.contactOrNote && c.contactOrNote.toLowerCase().includes(q)),
     );
-  }, [liveCounterparties, form.counterparty]);
+  }, [selectableCounterparties, form.counterparty]);
 
   const displayChips = useMemo(() => {
     if (liveCounterparties.length > 0) {
-      return liveCounterparties.slice(0, 5).map((c) => c.name);
+      return selectableCounterparties.slice(0, 5).map((c) => c.name);
     }
     return blueprint.counterpartySuggestions;
-  }, [liveCounterparties, blueprint.counterpartySuggestions]);
+  }, [liveCounterparties.length, selectableCounterparties, blueprint.counterpartySuggestions]);
+
+  const pickedParty = useMemo(
+    () => findCounterpartyRecord(liveAdminRecords, targetCounterpartyModule, form.counterparty.trim()),
+    [liveAdminRecords, targetCounterpartyModule, form.counterparty],
+  );
+
+  // A new sales document takes the customer's settings when the customer is picked: due date
+  // from their payment terms, VAT on/off from their VAT rule, and their income account on the
+  // lines still on the default account. Changing the date later moves the due date with it.
+  const appliedPartyId = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (mode !== "create" || !CUSTOMER_DEFAULT_TYPES.has(typeId) || pickedParty?.module !== "customers") {
+      appliedPartyId.current = undefined;
+      return;
+    }
+    if (appliedPartyId.current === pickedParty.id) return;
+    appliedPartyId.current = pickedParty.id;
+    const defaults = customerInvoiceDefaults(pickedParty, form.date);
+    const terms = pickedParty.details?.paymentTerms;
+    const defaultAccount = blueprint.defaultAccountOptions[0];
+    setForm((p) => ({
+      ...p,
+      ...(defaults.dueDate ? { dueDate: defaults.dueDate } : {}),
+      ...(terms ? { details: { ...p.details, paymentTerms: terms } } : {}),
+      ...(defaults.vatEnabled !== undefined && blueprint.supportsVat ? { vatEnabled: defaults.vatEnabled } : {}),
+      ...(defaults.incomeAccount
+        ? {
+            lineItems: p.lineItems.map((l) =>
+              !l.accountCode || parseAccountCode(l.accountCode) === parseAccountCode(defaultAccount ?? "")
+                ? { ...l, accountCode: defaults.incomeAccount! }
+                : l,
+            ),
+          }
+        : {}),
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickedParty?.id, mode, typeId]);
+
+  // A new bill takes the vendor's settings when the vendor is picked: due date from their
+  // purchase terms, their WHT rate, their TIN, and their expense account on lines still on the
+  // automatic account (or on the previous vendor's account). Lines picked by hand stay.
+  const appliedVendorId = useRef<string | undefined>(undefined);
+  const appliedVendorAccount = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (mode !== "create" || !VENDOR_DEFAULT_TYPES.has(typeId) || pickedParty?.module !== "vendors") {
+      appliedVendorId.current = undefined;
+      return;
+    }
+    if (appliedVendorId.current === pickedParty.id) return;
+    appliedVendorId.current = pickedParty.id;
+    const defaults = vendorBillDefaults(pickedParty, form.date);
+    const terms = pickedParty.details?.paymentTerms;
+    const expenseCode = parseAccountCode(defaults.expenseAccount ?? "");
+    const expense = expenseCode ? liveChart.find((a) => a.code === expenseCode) : undefined;
+    const automatic = suggestLineAccountCode(typeId, liveChart);
+    const previous = appliedVendorAccount.current;
+    appliedVendorAccount.current = expense?.code;
+    setForm((p) => ({
+      ...p,
+      ...(defaults.dueDate ? { dueDate: defaults.dueDate } : {}),
+      ...(defaults.whtRatePct !== undefined && blueprint.supportsWht ? { whtRatePct: defaults.whtRatePct } : {}),
+      details: {
+        ...p.details,
+        ...(terms ? { paymentTerms: terms } : {}),
+        ...(defaults.tin ? { vendorTin: defaults.tin } : {}),
+      },
+      ...(expense
+        ? {
+            lineItems: p.lineItems.map((l) => {
+              const code = parseAccountCode(l.accountCode);
+              const onAutomatic = !code || code === automatic || code === previous;
+              return onAutomatic ? { ...l, accountCode: `${expense.code} ${expense.name}` } : l;
+            }),
+          }
+        : {}),
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickedParty?.id, mode, typeId]);
+
+  // Pricing level: stock items on a new sales document are priced at the item's list price less
+  // the customer's trade discount (picking or changing the customer re-prices them). Prices
+  // typed by hand are left alone.
+  const pricingLevel = pickedParty?.module === "customers" ? pickedParty.details?.pricingLevel : undefined;
+  const discountPct = CUSTOMER_DEFAULT_TYPES.has(typeId) ? pricingDiscountPct(pricingLevel) : 0;
+  function customerPriceFor(itemId: string | undefined, pct: number): number | null {
+    if (!itemId) return null;
+    const item = liveAdminRecords.find((r) => r.id === itemId && r.module === "inventory");
+    const list = item ? stockItemUnitPrice(item) : 0;
+    return list > 0 ? discountedPrice(list, pct) : null;
+  }
+  const lastDiscountPct = useRef(discountPct);
+  useEffect(() => {
+    const previousPct = lastDiscountPct.current;
+    if (previousPct === discountPct) return;
+    lastDiscountPct.current = discountPct;
+    if (mode !== "create") return;
+    setForm((p) => ({
+      ...p,
+      lineItems: p.lineItems.map((l) => {
+        // Only lines still at the (previously discounted) list price: a typed price stays.
+        if (l.unitPriceNgn !== customerPriceFor(l.itemId, previousPct)) return l;
+        const price = customerPriceFor(l.itemId, discountPct);
+        return price === null ? l : { ...l, unitPriceNgn: price };
+      }),
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [discountPct, mode]);
+
+  // The due date follows the document's payment terms and date: changing either moves it.
+  // (It can still be typed by hand afterwards.)
+  const termsKey = `${form.details.paymentTerms ?? ""}|${form.date}`;
+  const lastTermsKey = useRef(termsKey);
+  useEffect(() => {
+    if (lastTermsKey.current === termsKey) return;
+    lastTermsKey.current = termsKey;
+    if (!CUSTOMER_DEFAULT_TYPES.has(typeId) && !VENDOR_DEFAULT_TYPES.has(typeId)) return;
+    const days = paymentTermsDays(form.details.paymentTerms);
+    if (days === null || !form.date) return;
+    setForm((p) => ({ ...p, dueDate: addDays(p.date, days) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [termsKey, typeId]);
 
   useEffect(() => {
     const records = loadTransactions();
@@ -407,6 +555,10 @@ function TransactionRecordEditorForm({
   }
 
   function updateLine(index: number, patch: Partial<TransactionLineItem>) {
+    if (patch.itemId && discountPct > 0) {
+      const price = customerPriceFor(patch.itemId, discountPct);
+      if (price !== null) patch = { ...patch, unitPriceNgn: price };
+    }
     setForm((prev) => ({
       ...prev,
       lineItems: prev.lineItems.map((line, i) => (i === index ? { ...line, ...patch } : line)),
@@ -493,8 +645,31 @@ function TransactionRecordEditorForm({
     );
   }
 
+  // Credit control on credit sales: what the customer owes before this document, plus this one.
+  const creditCheck = useMemo(() => {
+    if (!CREDIT_CONTROLLED_TYPES.has(typeId) || pickedParty?.module !== "customers") {
+      return { kind: "ok" } as const;
+    }
+    const others = loadTransactions().filter((t) => t.id !== form.id);
+    const before = livePartyBalance(pickedParty, others) ?? 0;
+    return checkCustomerCredit(pickedParty, before, computedTotals.grandTotal - computedTotals.whtAmount);
+  }, [typeId, pickedParty, form.id, computedTotals.grandTotal, computedTotals.whtAmount]);
+
   async function handleSave(saveAndNew = false) {
     setErrorBanner(null);
+
+    if (mode === "create" && pickedParty && !canTransactWith(pickedParty, typeId)) {
+      setErrorBanner(
+        !pickedParty.isActive
+          ? `${pickedParty.name} is marked Inactive. Make them Active in Admin before raising new transactions.`
+          : `${pickedParty.name} is still a prospect. Raise a quote, or turn off Prospect in Admin before invoicing.`,
+      );
+      return;
+    }
+    if (mode === "create" && creditCheck.kind === "hold") {
+      setErrorBanner(creditCheck.message);
+      return;
+    }
 
     if (blueprint.editorLayout === "journal-grid" && !computedTotals.isBalanced) {
       setErrorBanner("General Journal Debits must equal Credits before posting.");
@@ -509,6 +684,12 @@ function TransactionRecordEditorForm({
       typeId,
       reference: form.reference.trim() || `${meta.refPrefix}NEW`,
       counterparty: cleanCounterparty,
+      // Link to the Admin record by ID so a later rename keeps this transaction attached.
+      counterpartyId: findCounterpartyRecord(
+        liveAdminRecords,
+        targetCounterpartyModule,
+        cleanCounterparty,
+      )?.id,
       date: form.date,
       dueDate: form.dueDate,
       status: form.status,
@@ -736,6 +917,25 @@ function TransactionRecordEditorForm({
                 <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{statusBanner}</span>
               </motion.div>
+            )}
+            {discountPct > 0 && (
+              <div
+                role="note"
+                data-testid="pricing-discount-note"
+                className="rounded-2xl border border-borderSubtle bg-surfaceAlt px-4 py-3 text-xs font-medium text-ink"
+              >
+                {pickedParty?.name} is on {pricingLevel}: stock items are priced at {discountPct}% off list
+                price. Prices you type yourself aren&apos;t changed.
+              </div>
+            )}
+            {creditCheck.kind !== "ok" && !errorBanner && (
+              <div
+                role="status"
+                data-testid="credit-warning"
+                className="rounded-2xl border border-warning/40 bg-warningSoft px-4 py-3 text-xs font-semibold text-ink"
+              >
+                {creditCheck.message}
+              </div>
             )}
             {errorBanner && (
               <motion.div
@@ -1183,6 +1383,28 @@ function TransactionRecordEditorForm({
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Remove</span>
                 </button>
+              )}
+
+              {mode === "edit" && recordId && isPrintableDocumentType(typeId) && (
+                <Link
+                  href={`/transactions/${typeId}/${encodeURIComponent(recordId)}/print`}
+                  title="Opens the saved version on your letterhead, ready to print or save as PDF"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-borderInteractive bg-surface px-4 py-2 text-sm font-medium text-ink transition hover:bg-surfaceAlt"
+                >
+                  <Printer className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
+                  <span>Print / PDF</span>
+                </Link>
+              )}
+
+              {mode === "edit" && recordId && supportsPosReceipt(typeId) && (
+                <Link
+                  href={`/transactions/${typeId}/${encodeURIComponent(recordId)}/pos`}
+                  title="A narrow slip for 58 mm or 80 mm POS printers, including Bluetooth printers paired with a phone"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-borderInteractive bg-surface px-4 py-2 text-sm font-medium text-ink transition hover:bg-surfaceAlt"
+                >
+                  <ReceiptText className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
+                  <span>POS receipt</span>
+                </Link>
               )}
 
               {mode === "create" && (

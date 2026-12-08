@@ -1,7 +1,13 @@
 import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import type { NextRequest } from "next/server";
 
-import { certifyPeriodCamaInLocalLedger, fetchFiscalPeriods } from "@/lib/bff-client";
+import {
+  certifyPeriodCamaInLocalLedger,
+  closeFiscalYearInLocalLedger,
+  fetchFiscalPeriods,
+  reopenFiscalYearInLocalLedger,
+  type FiscalYearChangeResult,
+} from "@/lib/bff-client";
 import type {
   ActorRole,
   AuditChainVerification,
@@ -16,9 +22,10 @@ import type {
   WorkspaceMemberRecord,
   WorkspaceMembershipSummary,
 } from "@/types/auth";
-import type { AuthSecurityError, CrossTenantAccessError, ValidationError } from "@/types/ledger";
+import type { AuthSecurityError, CrossTenantAccessError, MutationError, ValidationError } from "@/types/ledger";
 import { resolveAuthRuntimeConfig } from "@/lib/auth-config";
 import { readDocument, writeDocument } from "@/lib/persistence";
+import { appBaseUrl, isEmailDeliveryAvailable, sendEmail, simpleEmailHtml } from "@/lib/email";
 
 const AUTH_DOCUMENT_KEY = "auth";
 
@@ -1097,6 +1104,76 @@ export function assignWorkspaceMemberViaBff(
   };
 }
 
+const ROLE_LABELS: Readonly<Record<ActorRole, string>> = {
+  OWNER_MANAGING_DIRECTOR: "Owner / Managing Director",
+  CHARTERED_ACCOUNTANT_CFO: "Accountant / CFO",
+  BOOKKEEPER: "Bookkeeper",
+  BRANCH_OUTLET_CASHIER: "Cashier",
+  EXTERNAL_AUDITOR_READONLY: "External Auditor (read only)",
+};
+
+/**
+ * Invite or re-assign a member and email them. A new person gets a link to choose their own
+ * password (valid 7 days) instead of a one-time password. When email cannot be sent, the
+ * one-time password is returned for the owner to pass on privately, as before.
+ */
+export async function inviteWorkspaceMemberViaBff(
+  ctx: AuthorizedActorContext,
+  rawJsonText: string,
+  requestOrigin?: string,
+): Promise<ReturnType<typeof assignWorkspaceMemberViaBff> & { emailSent?: boolean; emailError?: string }> {
+  const result = assignWorkspaceMemberViaBff(ctx, rawJsonText);
+  if (result.status !== 201 || !("userId" in result.body)) return result;
+  if (!isEmailDeliveryAvailable()) return { ...result, emailSent: false };
+
+  const member = result.body;
+  const state = getLocalAuthState();
+  const company = state.workspaces.find((w) => w.id === ctx.workspaceId)?.legalName ?? "your company";
+  const base = appBaseUrl(requestOrigin);
+  const role = ROLE_LABELS[member.role] ?? member.role;
+  const isNewUser = Boolean(member.temporaryPassword);
+  const link = isNewUser
+    ? `${base}/reset-password?invite=1&token=${encodeURIComponent(issuePasswordToken(member.userId, "invite"))}`
+    : `${base}/login`;
+  const sent = await sendEmail({
+    to: member.email,
+    subject: `${ctx.fullName} added you to ${company} on NairaBooks`,
+    replyTo: ctx.email,
+    text: isNewUser
+      ? `Hello ${member.fullName},
+
+${ctx.fullName} has invited you to ${company} on NairaBooks as ${role}.
+
+Choose your password within 7 days to get started:
+
+${link}
+
+You will then sign in with ${member.email}.`
+      : `Hello ${member.fullName},
+
+${ctx.fullName} has given you access to ${company} on NairaBooks as ${role}.
+
+Sign in with your usual password and switch to ${company} in Settings:
+
+${link}`,
+    html: simpleEmailHtml({
+      heading: `You're invited to ${company}`,
+      paragraphs: [
+        `Hello ${member.fullName},`,
+        isNewUser
+          ? `${ctx.fullName} has invited you to ${company} on NairaBooks as ${role}. Choose your password within 7 days to get started. You will sign in with ${member.email}.`
+          : `${ctx.fullName} has given you access to ${company} on NairaBooks as ${role}. Sign in with your usual password and switch to ${company} in Settings.`,
+      ],
+      button: { label: isNewUser ? "Choose your password" : "Sign in", url: link },
+    }),
+  });
+  if (!sent.ok) return { ...result, emailSent: false, emailError: sent.error };
+
+  // The emailed link replaces the one-time password; it is never shown to the inviter.
+  const { temporaryPassword: _hidden, ...withoutPassword } = member;
+  return { status: result.status, body: withoutPassword, emailSent: true };
+}
+
 export function recordAuditTrailForMutation(input: {
   workspaceId: string;
   actorUserId: string;
@@ -1329,6 +1406,61 @@ export async function certifyCamaSec405ViaBff(
   }
 }
 
+/**
+ * Year-end close or reopen of a fiscal year (Owner or Accountant), written to the audit
+ * trail. Body: `{ "periodId": string, "action": "close" | "reopen" }`.
+ */
+export async function changeFiscalYearStatusViaBff(
+  ctx: AuthorizedActorContext,
+  rawJsonText: string,
+): Promise<{ status: number; body: FiscalYearChangeResult | AuthSecurityError | ValidationError | MutationError }> {
+  if (!ctx.permissions.includes("LEDGER_PERIOD_CLOSE")) {
+    return {
+      status: 403,
+      body: authError(
+        "AuthorizationError",
+        "AUTHORIZATION_ERROR",
+        "Only an Owner or Accountant can close or reopen a financial year.",
+      ),
+    };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJsonText);
+  } catch {
+    return { status: 400, body: validationErr("Malformed JSON payload.", "body") };
+  }
+  const obj = (typeof parsed === "object" && parsed !== null ? parsed : {}) as Record<string, unknown>;
+  const periodId = typeof obj.periodId === "string" ? obj.periodId : "";
+  const action = obj.action;
+  if (!periodId) return { status: 400, body: validationErr("periodId is required.", "periodId") };
+  if (action !== "close" && action !== "reopen") {
+    return { status: 400, body: validationErr("action must be 'close' or 'reopen'.", "action") };
+  }
+
+  const result =
+    action === "close"
+      ? await closeFiscalYearInLocalLedger(periodId, ctx.workspaceId)
+      : await reopenFiscalYearInLocalLedger(periodId, ctx.workspaceId);
+  if (result.status !== 200 || !("period" in result.body)) {
+    return result;
+  }
+  appendImmutableEvent(getLocalAuthState(), {
+    workspaceId: ctx.workspaceId,
+    actorUserId: ctx.userId,
+    actorRole: ctx.role,
+    action: action === "close" ? "FISCAL_YEAR_CLOSED" : "FISCAL_YEAR_REOPENED",
+    entityType: "FiscalPeriod",
+    entityId: result.body.period.id,
+    payload: {
+      periodLabel: result.body.period.label,
+      netProfitNgn: result.body.netProfitNgn,
+      nextPeriodLabel: result.body.nextPeriod?.label ?? null,
+    },
+  });
+  return result;
+}
+
 /** Anonymous (demo) security dashboard data; `null` when there is no demo context to show. */
 export async function fetchSecurityWorkspaceInitialData(): Promise<SecurityWorkspaceInitialData | null> {
   const state = getLocalAuthState();
@@ -1505,6 +1637,11 @@ export function registerWorkspaceAccountViaBff(rawJsonText: string): {
     baseCurrency: "NGN",
     businessType,
     customModules,
+    fiscalStartMonth,
+    fiscalYear,
+    ...(tinNumber ? { tinNumber } : {}),
+    ...(address ? { address } : {}),
+    ...(businessState ? { state: businessState } : {}),
   };
 
   if (!existingUser) state.users.push(newUser);
@@ -1576,9 +1713,127 @@ export function registerWorkspaceAccountViaBff(rawJsonText: string): {
 }
 
 
-export function resetPasswordViaBff(rawJsonText: string): {
+// ---------------------------------------------------------------------------------------
+// Password reset and invite links (one-time tokens sent by email)
+// ---------------------------------------------------------------------------------------
+
+const PASSWORD_TOKENS_KEY = "auth-password-tokens";
+const RESET_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
+const INVITE_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const RESET_REQUESTS_PER_HOUR = 3;
+
+interface PasswordTokenRecord {
+  readonly tokenHash: string;
+  readonly userId: string;
+  readonly purpose: "reset" | "invite";
+  readonly createdAt: string;
+  readonly expiresAt: string;
+  usedAt: string | null;
+}
+
+function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function loadPasswordTokens(): PasswordTokenRecord[] {
+  const now = Date.now();
+  // Drop tokens that expired more than a day ago.
+  return (readDocument<PasswordTokenRecord[]>(PASSWORD_TOKENS_KEY) ?? []).filter(
+    (t) => Date.parse(t.expiresAt) > now - 24 * 60 * 60 * 1000,
+  );
+}
+
+/**
+ * A new one-time link token for the user; earlier unused tokens of the same purpose stop
+ * working. Only the token's hash is stored.
+ */
+function issuePasswordToken(userId: string, purpose: "reset" | "invite"): string {
+  const token = randomBytes(32).toString("base64url");
+  const now = new Date();
+  const ttl = purpose === "invite" ? INVITE_TOKEN_TTL_MS : RESET_TOKEN_TTL_MS;
+  const tokens = loadPasswordTokens().map((t) =>
+    t.userId === userId && t.purpose === purpose && !t.usedAt ? { ...t, usedAt: now.toISOString() } : t,
+  );
+  tokens.push({
+    tokenHash: hashToken(token),
+    userId,
+    purpose,
+    createdAt: now.toISOString(),
+    expiresAt: new Date(now.getTime() + ttl).toISOString(),
+    usedAt: null,
+  });
+  writeDocument(PASSWORD_TOKENS_KEY, tokens);
+  return token;
+}
+
+const RESET_REQUESTED_MESSAGE =
+  "If an account exists for that email, we have sent a link to reset the password. It works for one hour.";
+
+/**
+ * Step 1 of a password reset: email a one-time link. The reply is the same whether or not
+ * the address has an account, so it cannot be used to find out who has one.
+ */
+export async function requestPasswordResetViaBff(
+  rawJsonText: string,
+  requestOrigin?: string,
+): Promise<{ status: number; body: { success: boolean; message: string } | ValidationError }> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJsonText);
+  } catch {
+    return { status: 400, body: validationErr("Malformed JSON reset payload.", "body") };
+  }
+  const obj = (typeof parsed === "object" && parsed !== null ? parsed : {}) as Record<string, unknown>;
+  const email = typeof obj.email === "string" ? obj.email.trim().toLowerCase() : "";
+  if (!email || !email.includes("@")) {
+    return { status: 400, body: validationErr("Enter the email address you sign in with.", "email") };
+  }
+  if (!isEmailDeliveryAvailable()) {
+    return {
+      status: 503,
+      body: {
+        success: false,
+        message: "Password reset by email is not set up on this server yet. Ask your company owner for help.",
+      },
+    };
+  }
+
+  const state = getLocalAuthState();
+  const user = state.users.find((u) => u.email.toLowerCase() === email);
+  if (user && !DEMO_USER_IDS.has(user.id)) {
+    const hourAgo = Date.now() - 60 * 60 * 1000;
+    const recent = loadPasswordTokens().filter(
+      (t) => t.userId === user.id && t.purpose === "reset" && Date.parse(t.createdAt) > hourAgo,
+    ).length;
+    if (recent < RESET_REQUESTS_PER_HOUR) {
+      const token = issuePasswordToken(user.id, "reset");
+      const link = `${appBaseUrl(requestOrigin)}/reset-password?token=${encodeURIComponent(token)}`;
+      const sent = await sendEmail({
+        to: user.email,
+        subject: "Reset your NairaBooks password",
+        text: `Hello ${user.fullName},\n\nSomeone asked to reset the password for your NairaBooks account. To choose a new password, open this link within one hour:\n\n${link}\n\nIf you did not ask for this, you can ignore this email; your password stays the same.`,
+        html: simpleEmailHtml({
+          heading: "Reset your NairaBooks password",
+          paragraphs: [
+            `Hello ${user.fullName},`,
+            "Someone asked to reset the password for your NairaBooks account. Choose a new password within one hour using the button below.",
+          ],
+          button: { label: "Choose a new password", url: link },
+          footer: "If you did not ask for this, you can ignore this email; your password stays the same.",
+        }),
+      });
+      if (!sent.ok) {
+        return { status: 502, body: { success: false, message: `We could not send the email: ${sent.error}` } };
+      }
+    }
+  }
+  return { status: 200, body: { success: true, message: RESET_REQUESTED_MESSAGE } };
+}
+
+/** Step 2 (also used by invite links): set a new password with a valid one-time token. */
+export function completePasswordResetViaBff(rawJsonText: string): {
   status: number;
-  body: { success: boolean; message: string } | ValidationError;
+  body: { success: boolean; message: string; email?: string } | ValidationError;
 } {
   let parsed: unknown;
   try {
@@ -1586,38 +1841,51 @@ export function resetPasswordViaBff(rawJsonText: string): {
   } catch {
     return { status: 400, body: validationErr("Malformed JSON reset payload.", "body") };
   }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return { status: 400, body: validationErr("Request body must be a JSON object.", "body") };
-  }
-  // Without emailed reset links, anyone knowing an address could take the account over.
-  // Disabled in production until verified password reset exists; dev/test keep the shortcut.
-  if (resolveAuthRuntimeConfig().isProduction) {
-    return {
-      status: 403,
-      body: {
-        success: false,
-        message: "Password reset is disabled until email verification is configured.",
-      },
-    };
-  }
-  const obj = parsed as Record<string, unknown>;
-  const email = typeof obj.email === "string" ? obj.email.trim().toLowerCase() : "";
+  const obj = (typeof parsed === "object" && parsed !== null ? parsed : {}) as Record<string, unknown>;
+  const token = typeof obj.token === "string" ? obj.token.trim() : "";
   const password = typeof obj.password === "string" ? obj.password : "";
-  if (!email || !email.includes("@")) {
-    return { status: 400, body: validationErr("Valid email is required.", "email") };
-  }
-  if (!password || password.length < 8) {
+  if (!token) return { status: 400, body: validationErr("This reset link is incomplete.", "token") };
+  if (password.length < 8) {
     return { status: 400, body: validationErr("Password must be at least 8 characters long.", "password") };
   }
-  const state = getLocalAuthState();
-  const user = state.users.find((u) => u.email.toLowerCase() === email);
-  if (!user) {
-    return { status: 404, body: validationErr("No account found with this email address.", "email") };
+
+  const tokens = loadPasswordTokens();
+  const hash = hashToken(token);
+  const record = tokens.find((t) => t.tokenHash === hash);
+  if (!record || record.usedAt || Date.parse(record.expiresAt) <= Date.now()) {
+    return {
+      status: 400,
+      body: validationErr("This link has expired or was already used. Ask for a new one.", "token"),
+    };
   }
+  const state = getLocalAuthState();
+  const user = state.users.find((u) => u.id === record.userId);
+  if (!user) {
+    return { status: 400, body: validationErr("This link has expired or was already used. Ask for a new one.", "token") };
+  }
+
   user.passwordPhc = hashPasswordScrypt(password);
+  record.usedAt = new Date().toISOString();
+  writeDocument(PASSWORD_TOKENS_KEY, tokens);
+  state.failedAttempts.delete(user.email.toLowerCase());
+  for (const m of state.memberships.filter((mm) => mm.userId === user.id && mm.isActive)) {
+    appendImmutableEvent(state, {
+      workspaceId: m.workspaceId,
+      actorUserId: user.id,
+      actorRole: m.role,
+      action: record.purpose === "invite" ? "INVITE_PASSWORD_SET" : "PASSWORD_RESET",
+      entityType: "User",
+      entityId: user.id,
+      payload: { email: user.email },
+    });
+  }
   savePersistedAuthState(state);
   return {
     status: 200,
-    body: { success: true, message: "Password updated successfully." },
+    body: {
+      success: true,
+      message: record.purpose === "invite" ? "Your password is set. You can sign in now." : "Your password has been changed. You can sign in now.",
+      email: user.email,
+    },
   };
 }

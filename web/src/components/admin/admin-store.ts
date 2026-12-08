@@ -3,6 +3,8 @@
 import {
   INITIAL_ADMIN_RECORDS,
   createInitialCompanySettings,
+  withCompanyDefaults,
+  type CompanySettingsDefaults,
   type AdminRecord,
   type CompanySettingsBundle,
   type IfrsElement,
@@ -12,6 +14,8 @@ import {
   getIfrsGroupForAccount,
 } from "@/components/onboarding/company-wizard-data";
 import { pullRecordCollection, scheduleRecordPush } from "@/components/records/records-sync";
+import { renamePartyInTransactions } from "@/components/transactions/party-links";
+import { loadTransactions, saveTransactions } from "@/components/transactions/transactions-store";
 
 const DEMO_WORKSPACE_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa0001";
 export const ADMIN_STORE_EVENT = "nairabooks:admin-store-updated";
@@ -261,7 +265,13 @@ export function upsertAdminRecord(
   workspaceId?: string,
 ): readonly AdminRecord[] {
   const current = loadAdminRecords(workspaceId);
-  const exists = current.some((r) => r.id === record.id);
+  const previous = current.find((r) => r.id === record.id);
+  if (previous && previous.name !== record.name) {
+    // Renaming a customer/vendor/employee carries the new name onto its past transactions.
+    const renamed = renamePartyInTransactions(loadTransactions(workspaceId), previous, record);
+    if (renamed) saveTransactions(renamed, workspaceId);
+  }
+  const exists = Boolean(previous);
   const next = exists
     ? current.map((r) => (r.id === record.id ? record : r))
     : [record, ...current];
@@ -307,6 +317,7 @@ export function loadCompanySettings(
   workspaceName: string,
   workspaceRc: string,
   workspaceId?: string,
+  defaults?: CompanySettingsDefaults,
 ): CompanySettingsBundle {
   const targetWs = resolveWorkspaceId(workspaceId);
   if (typeof window !== "undefined") {
@@ -315,8 +326,9 @@ export function loadCompanySettings(
       if (raw) {
         const parsed = JSON.parse(raw) as CompanySettingsBundle;
         if (parsed && typeof parsed.legalName === "string") {
-          memoryCompanyByWorkspace.set(targetWs, parsed);
-          return parsed;
+          const filled = withCompanyDefaults(parsed, defaults);
+          memoryCompanyByWorkspace.set(targetWs, filled);
+          return filled;
         }
       }
     } catch {
@@ -327,7 +339,7 @@ export function loadCompanySettings(
   if (cached) {
     return cached;
   }
-  const initial = createInitialCompanySettings(workspaceName, workspaceRc);
+  const initial = createInitialCompanySettings(workspaceName, workspaceRc, defaults);
   memoryCompanyByWorkspace.set(targetWs, initial);
   return initial;
 }

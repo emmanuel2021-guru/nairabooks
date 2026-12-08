@@ -19,9 +19,19 @@ You never need to remember complex commands—just type natural English or use a
 - **`1`** — Run the next recommended stage or feature slice from `docs/WORKFLOW_PLAN.md`
 - **`@SaveContext`** *(or **`2`**)* — Save context checkpoint (`docs/STATE.md` + `docs/SESSION_HANDOFF.md`) for a fresh chat
 - **`@Status`** *(or **`3`**)* — Show stage progress, updated docs, and remaining wizard skills in `docs/SKILL_COVERAGE.md`
+- **`@LoadSkills [names]`** *(or **`@LoadPreset [name]`**)* — Lock specific skills (Method 1) so the AI **MUST always use them** for every task
+- **`@UnloadSkills`** — Unload locked skills and revert to normal stage-by-stage mode
+- **`@SkillStatus`** — Check which skills are currently locked
 - **`@Docs`** — Sync `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/USER_GUIDE.md`, and `docs/STAGE_LOG.md` now
 - **`@Verify`** — Run `python scripts/verify_workflow.py` plus project tests to verify 100% skill coverage & working code
 - **`@Fix [describe bug]`** — Activate your debugging & traceback skills (or rollback if needed) to isolate and fix the root cause
+
+---
+
+<!-- ACTIVE_MANDATORY_SKILLS_START -->
+## 🔒 Active Mandatory Skills
+*No specific mandatory skills are currently locked. The AI follows standard stage-by-stage workflow.*
+<!-- ACTIVE_MANDATORY_SKILLS_END -->
 
 ---
 

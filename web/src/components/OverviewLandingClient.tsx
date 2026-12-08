@@ -164,13 +164,40 @@ export function OverviewLandingClient({
   const noExpenses = activePeriod.topExpenses.length === 0;
   const noOverdue = OVERDUE_INVOICES.length === 0;
 
-  function handleSendReminder(invoice: OverdueInvoiceItem) {
-    if (!remindedIds.includes(invoice.id)) {
-      setRemindedIds((prev) => [...prev, invoice.id]);
+  const [reminderIsError, setReminderIsError] = useState(false);
+  const [sendingReminderId, setSendingReminderId] = useState<string | null>(null);
+
+  async function handleSendReminder(invoice: OverdueInvoiceItem) {
+    // The demo company's overdue invoices are samples; nothing is emailed for them.
+    if (!liveOverview) {
+      setRemindedIds((prev) => (prev.includes(invoice.id) ? prev : [...prev, invoice.id]));
+      setReminderIsError(false);
+      setReminderNotice(`Sample company: no email is sent for ${invoice.invoiceRef}.`);
+      return;
     }
-    setReminderNotice(
-      `Payment reminder queued for ${invoice.clientName} (${invoice.invoiceRef} · ${invoice.amountNgn}).`,
-    );
+    setSendingReminderId(invoice.id);
+    setReminderNotice(null);
+    try {
+      const res = await fetch("/api/reminders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ transactionId: invoice.id }),
+      });
+      const body = (await res.json()) as { sentTo?: string; message?: string };
+      if (!res.ok) {
+        setReminderIsError(true);
+        setReminderNotice(body.message ?? "The reminder could not be sent.");
+        return;
+      }
+      setRemindedIds((prev) => (prev.includes(invoice.id) ? prev : [...prev, invoice.id]));
+      setReminderIsError(false);
+      setReminderNotice(`Reminder for ${invoice.invoiceRef} (${invoice.amountNgn}) emailed to ${body.sentTo}.`);
+    } catch {
+      setReminderIsError(true);
+      setReminderNotice("Could not reach the server. Please try again.");
+    } finally {
+      setSendingReminderId(null);
+    }
   }
 
   const zero = isZeroState || voucherCount === 0;
@@ -389,7 +416,15 @@ export function OverviewLandingClient({
               <p className="text-[24px] font-bold leading-tight tracking-tight tabular-nums text-ink sm:text-[28px]">{naira(receivablesNgn)}</p>
               <p className="text-xs text-mutedInk">Total receivables · open customer invoices</p>
               {reminderNotice ? (
-                <p role="status" aria-live="polite" className="rounded-xl bg-positiveSoft px-3 py-2 text-sm text-positiveSoftInk">
+                <p
+                  role={reminderIsError ? "alert" : "status"}
+                  aria-live="polite"
+                  className={
+                    reminderIsError
+                      ? "rounded-xl bg-destructiveSoft px-3 py-2 text-sm text-destructiveSoftInk"
+                      : "rounded-xl bg-positiveSoft px-3 py-2 text-sm text-positiveSoftInk"
+                  }
+                >
                   {reminderNotice}
                 </p>
               ) : null}
@@ -425,10 +460,13 @@ export function OverviewLandingClient({
                             type="button"
                             size="sm"
                             variant={reminded ? "soft" : "outline"}
-                            onClick={() => handleSendReminder(inv)}
+                            onClick={() => void handleSendReminder(inv)}
+                            disabled={sendingReminderId !== null}
                             className="min-h-[44px] bg-surface"
                           >
-                            {reminded ? (
+                            {sendingReminderId === inv.id ? (
+                              "Sending…"
+                            ) : reminded ? (
                               <>
                                 <Check aria-hidden="true" />
                                 Reminded

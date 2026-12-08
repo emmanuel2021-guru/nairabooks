@@ -306,6 +306,37 @@
   border-color: #D1D1D6 !important;
 }
 
+/* Printable invoices are paper too: keep their light colours in dark mode. */
+.dark .invoice-document {
+  background-color: #FFFFFF !important;
+  color: #0F172A !important;
+}
+.dark .invoice-document h1,
+.dark .invoice-document .text-slate-900 {
+  color: #0F172A !important;
+}
+.dark .invoice-document .text-slate-700 {
+  color: #334155 !important;
+}
+.dark .invoice-document .text-slate-600 {
+  color: #475569 !important;
+}
+.dark .invoice-document .text-slate-500 {
+  color: #64748B !important;
+}
+.dark .pos-receipt,
+.dark .pos-receipt * {
+  background-color: #FFFFFF !important;
+  color: #000000 !important;
+}
+.dark .pos-receipt .border-black {
+  border-color: #000000 !important;
+}
+.dark .invoice-document .invoice-balance {
+  background-color: #0F172A !important;
+  color: #FFFFFF !important;
+}
+
 html {
   scroll-behavior: smooth;
 }

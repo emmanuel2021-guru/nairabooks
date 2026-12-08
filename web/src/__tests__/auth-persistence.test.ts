@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   registerWorkspaceAccountViaBff,
   loginWithCredentialsViaBff,
-  resetPasswordViaBff,
+  requestPasswordResetViaBff,
+  completePasswordResetViaBff,
   resetLocalAuthStateForTesting,
   getLocalAuthState,
 } from "@/lib/auth-bff";
+import { listOutbox } from "@/lib/email";
 
 describe("Auth State Disk Persistence & Password Reset", () => {
   it("persists registered user across simulated server restarts and permits login", () => {
@@ -50,7 +52,7 @@ describe("Auth State Disk Persistence & Password Reset", () => {
     }
   });
 
-  it("resets password via resetPasswordViaBff and allows login with new password", () => {
+  it("resets the password through an emailed one-time link and allows login with the new one", async () => {
     const testEmail = `reset-user-${Date.now()}@testcorp.ng`;
     const initialPassword = "OldPassword#123";
     const newPassword = "NewPassword#456";
@@ -67,13 +69,15 @@ describe("Auth State Disk Persistence & Password Reset", () => {
     );
     expect(regRes.status).toBe(201);
 
-    // 2. Reset password
-    const resetRes = resetPasswordViaBff(
-      JSON.stringify({
-        email: testEmail,
-        password: newPassword,
-      }),
-    );
+    // 2. Ask for a reset: the link goes to the dev outbox
+    const requestRes = await requestPasswordResetViaBff(JSON.stringify({ email: testEmail }));
+    expect(requestRes.status).toBe(200);
+    const mail = listOutbox().find((m) => m.to === testEmail);
+    const token = decodeURIComponent(/token=([^&\s"]+)/.exec(mail?.text ?? "")?.[1] ?? "");
+    expect(token).not.toBe("");
+
+    // 3. Use the link to choose a new password
+    const resetRes = completePasswordResetViaBff(JSON.stringify({ token, password: newPassword }));
     expect(resetRes.status).toBe(200);
 
     // 3. Old password should fail

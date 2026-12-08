@@ -218,14 +218,116 @@ function createInitialState(): LocalBffState {
   };
 }
 
+// ---------------------------------------------------------------------------------------
+// Fiscal years
+// ---------------------------------------------------------------------------------------
+
+const FISCAL_MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+] as const;
+
+/** The demo company's certified FY2025, which older company ledgers were seeded with. */
+const DEMO_FY2025_PERIOD_ID = "22222222-2222-4222-8222-222222220001";
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function isoDate(year: number, month: number, day: number): string {
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function lastDayOfMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+/** The twelve-month fiscal year starting on the 1st of `startMonth` (1-12) in `startYear`. */
+export function fiscalYearPeriod(startYear: number, startMonth: number): FiscalPeriod {
+  const endMonth = startMonth === 1 ? 12 : startMonth - 1;
+  const endYear = startMonth === 1 ? startYear : startYear + 1;
+  const startDate = isoDate(startYear, startMonth, 1);
+  return {
+    id: `fy-${startDate}`,
+    label: startMonth === 1 ? `FY${startYear}` : `FY${startYear}/${String(endYear).slice(-2)}`,
+    startDate,
+    endDate: isoDate(endYear, endMonth, lastDayOfMonth(endYear, endMonth)),
+    status: "OPEN",
+    camaCertification: null,
+  };
+}
+
+/** The first fiscal year the company chose at sign-up (January 2026 when it chose nothing). */
+function firstFiscalYearFor(workspaceId: string): FiscalPeriod {
+  const auth = readDocument<{
+    workspaces?: Array<{ id: string; fiscalStartMonth?: string; fiscalYear?: number }>;
+  }>("auth");
+  const ws = auth?.workspaces?.find((w) => w.id === workspaceId);
+  const monthIdx = FISCAL_MONTH_NAMES.findIndex(
+    (m) => m.toLowerCase() === (ws?.fiscalStartMonth ?? "").trim().toLowerCase(),
+  );
+  const year =
+    typeof ws?.fiscalYear === "number" && Number.isInteger(ws.fiscalYear) && ws.fiscalYear >= 2000
+      ? ws.fiscalYear
+      : 2026;
+  return fiscalYearPeriod(year, monthIdx >= 0 ? monthIdx + 1 : 1);
+}
+
+/** Latest date a fiscal year may be opened for automatically: one year from today. */
+function latestAutoOpenDate(): string {
+  const today = todayIso();
+  return `${Number(today.slice(0, 4)) + 1}${today.slice(4)}`;
+}
+
 /**
- * A freshly registered workspace starts with its sector chart of accounts, the shared
- * fiscal calendar, and an empty journal — never the demo company's vouchers.
+ * Add the following fiscal years, each one starting the day after the last ends, until a
+ * year covers `throughDate`. Returns true if any year was added.
+ */
+function extendFiscalYearsThrough(state: LocalBffState, throughDate: string): boolean {
+  let added = false;
+  for (;;) {
+    const last = [...state.periods].sort((a, b) => a.endDate.localeCompare(b.endDate)).at(-1);
+    if (!last || last.endDate >= throughDate) return added;
+    const end = new Date(`${last.endDate}T00:00:00Z`);
+    end.setUTCDate(end.getUTCDate() + 1);
+    state.periods.push(fiscalYearPeriod(end.getUTCFullYear(), end.getUTCMonth() + 1));
+    added = true;
+  }
+}
+
+/**
+ * Bring a loaded ledger's fiscal years up to date: drop the demo company's FY2025 from
+ * company ledgers that were seeded with it (no company could post into it), and make sure
+ * the year containing today exists.
+ */
+function prepareFiscalYears(state: LocalBffState, workspaceId: string): void {
+  if (workspaceId !== WORKSPACE_ID) {
+    const stale = state.periods.find((p) => p.id === DEMO_FY2025_PERIOD_ID);
+    if (
+      stale &&
+      state.periods.length > 1 &&
+      !state.vouchers.some((v) => v.postingDate >= stale.startDate && v.postingDate <= stale.endDate)
+    ) {
+      state.periods = state.periods.filter((p) => p !== stale);
+    }
+  }
+  extendFiscalYearsThrough(state, todayIso());
+  state.periods.sort((a, b) => a.startDate.localeCompare(b.startDate));
+}
+
+/** Fiscal years oldest first, as stored after `prepareFiscalYears`. */
+function sortedPeriods(state: LocalBffState): FiscalPeriod[] {
+  return [...state.periods].sort((a, b) => a.startDate.localeCompare(b.startDate));
+}
+
+/**
+ * A freshly registered workspace starts with its sector chart of accounts, its own fiscal
+ * calendar from sign-up, and an empty journal — never the demo company's vouchers.
  */
 function createTenantState(workspaceId: string): LocalBffState {
   return {
     accounts: getTailoredBffAccounts(workspaceId),
-    periods: createInitialState().periods.map((p) => ({ ...p })),
+    periods: [firstFiscalYearFor(workspaceId)],
     vouchers: [],
     idempotency: new Map(),
     sequence: 0,
@@ -293,6 +395,7 @@ function getLocalState(workspaceId: string = WORKSPACE_ID): LocalBffState {
       : workspaceId === WORKSPACE_ID
         ? createInitialState()
         : createTenantState(workspaceId);
+    prepareFiscalYears(state, workspaceId);
     states.set(workspaceId, state);
   }
   return state;
@@ -350,13 +453,27 @@ function formatScaledRate(scaled: bigint): string {
   return `${whole.toString()}.${frac}`;
 }
 
-function ensurePeriodOpen(periods: readonly FiscalPeriod[], postingDate: string): FiscalPeriod {
+/**
+ * The open fiscal year a posting dated `postingDate` belongs to. The next years are opened
+ * automatically for dates up to a year from today.
+ */
+function ensurePeriodOpen(state: LocalBffState, postingDate: string): FiscalPeriod {
+  if (!isIsoDate(postingDate)) {
+    throw validationError(`'${postingDate}' is not a valid date (use YYYY-MM-DD).`, "postingDate");
+  }
+  if (postingDate <= latestAutoOpenDate()) {
+    extendFiscalYearsThrough(state, postingDate);
+  }
+  const periods = sortedPeriods(state);
   const match = periods.find(
     (period) => postingDate >= period.startDate && postingDate <= period.endDate,
   );
   if (!match) {
+    const first = periods[0];
     throw validationError(
-      `No fiscal period covers posting date ${postingDate}.`,
+      first && postingDate < first.startDate
+        ? `Your books start on ${first.startDate}, so nothing can be dated ${postingDate}.`
+        : `${postingDate} is more than a year ahead. Check the date.`,
       "postingDate",
     );
   }
@@ -364,7 +481,10 @@ function ensurePeriodOpen(periods: readonly FiscalPeriod[], postingDate: string)
     const err: MutationError = {
       __typename: "ClosedPeriodError",
       code: "CLOSED_PERIOD",
-      message: `Fiscal period '${match.label}' is ${match.status} and does not accept postings.`,
+      message:
+        match.status === "CLOSED_CAMA_CERTIFIED"
+          ? `${match.label} is closed and certified under CAMA s.405, so it cannot be changed.`
+          : `${match.label} is closed. Reopen it in Settings → Financial years to change it.`,
       periodLabel: match.label,
       periodStatus: match.status as PeriodStatus,
     };
@@ -461,7 +581,9 @@ export async function fetchFiscalPeriods(
   sessionToken?: string,
 ): Promise<FiscalPeriod[]> {
   const targetWs = workspaceId || WORKSPACE_ID;
-  return [...getLocalState(targetWs).periods];
+  const state = getLocalState(targetWs);
+  extendFiscalYearsThrough(state, todayIso()); // saved with the next change to the books
+  return sortedPeriods(state);
 }
 
 export async function fetchJournalVouchers(
@@ -581,7 +703,7 @@ export async function postJournalVoucherViaBff(
       throw validationError("Voucher sourceModule cannot be blank.", "sourceModule");
     }
 
-    ensurePeriodOpen(state.periods, postingDate);
+    ensurePeriodOpen(state, postingDate);
 
     if (!Array.isArray(payload.lines) || payload.lines.length < 2) {
       throw validationError(
@@ -767,7 +889,7 @@ export async function reverseJournalVoucherViaBff(
       );
     }
 
-    ensurePeriodOpen(state.periods, reversalDate);
+    ensurePeriodOpen(state, reversalDate);
 
     const flippedLines: JournalLineDraft[] = original.lines.map((line) => ({
       accountId: line.accountId,
@@ -869,6 +991,23 @@ function shareRateString(part: bigint, total: bigint): string {
   return `${isNeg ? "-" : ""}${whole.toString()}.${frac}`;
 }
 
+/** The equity account earlier years' profit is carried into (3100 Retained Earnings). */
+function retainedEarningsAccount(accounts: readonly ChartOfAccount[]): ChartOfAccount {
+  return (
+    accounts.find((a) => a.category === "EQUITY" && a.code === "3100") ??
+    accounts.find((a) => a.category === "EQUITY" && /retained/i.test(a.name)) ?? {
+      id: "retained-earnings-brought-forward",
+      code: "3100",
+      name: "Retained Earnings",
+      category: "EQUITY",
+      ifrsTag: "RETAINED_EARNINGS",
+      sourcePrimitive: "BOOKKEEPING_AND_LEDGER",
+      isSystemLocked: true,
+      isActive: true,
+    }
+  );
+}
+
 export async function fetchFrcnPackage(
   fiscalPeriodId: string,
   workspaceId?: string,
@@ -885,11 +1024,32 @@ export async function fetchFrcnPackage(
     };
   }
 
-  const sortedAccounts = [...state.accounts].sort((a, b) => a.code.localeCompare(b.code));
   const periodVouchers = state.vouchers.filter(
     (v) => v.postingDate >= period.startDate && v.postingDate <= period.endDate,
   );
+  // Profit of every earlier year, carried into Retained Earnings at the start of this one.
+  const priorNets = aggregateNetKobo(
+    state.accounts,
+    state.vouchers.filter((v) => v.postingDate < period.startDate),
+  );
+  let priorProfit = 0n;
+  for (const acct of state.accounts) {
+    if (acct.category === "REVENUE" || acct.category === "EXPENSE") {
+      priorProfit -= priorNets.get(acct.id) ?? 0n;
+    }
+  }
+  const retainedAccount = retainedEarningsAccount(state.accounts);
+  const sortedAccounts = [
+    ...state.accounts,
+    ...(state.accounts.includes(retainedAccount) ? [] : [retainedAccount]),
+  ].sort((a, b) => a.code.localeCompare(b.code));
   const periodNets = aggregateNetKobo(sortedAccounts, periodVouchers);
+  // Balance sheet accounts carry their balance through the end of the year.
+  const cumVouchers = state.vouchers.filter((v) => v.postingDate <= period.endDate);
+  const cumNets = aggregateNetKobo(sortedAccounts, cumVouchers);
+  cumNets.set(retainedAccount.id, (cumNets.get(retainedAccount.id) ?? 0n) - priorProfit);
+  const closingNet = (acct: ChartOfAccount): bigint =>
+    (acct.category === "REVENUE" || acct.category === "EXPENSE" ? periodNets : cumNets).get(acct.id) ?? 0n;
 
   const trialBalance: TrialBalanceRow[] = [];
   let totalDebits = 0n;
@@ -905,7 +1065,7 @@ export async function fetchFrcnPackage(
   let depr = 0n;
 
   for (const acct of sortedAccounts) {
-    const net = periodNets.get(acct.id) ?? 0n;
+    const net = closingNet(acct);
     if (net === 0n) {
       continue;
     }
@@ -1001,24 +1161,18 @@ export async function fetchFrcnPackage(
     },
   ];
 
-  // Cumulative Financial Position as at period.endDate
-  const cumVouchers = state.vouchers.filter((v) => v.postingDate <= period.endDate);
-  const cumNets = aggregateNetKobo(sortedAccounts, cumVouchers);
+  // Financial Position as at period.endDate
   const assetLines: StatementLineItem[] = [];
   const liabilityLines: StatementLineItem[] = [];
   const equityLines: StatementLineItem[] = [];
   let totalAssets = 0n;
   let totalLiab = 0n;
   let totalEqAccts = 0n;
-  let cumRev = 0n;
-  let cumExp = 0n;
 
   for (const acct of sortedAccounts) {
     const net = cumNets.get(acct.id) ?? 0n;
-    if (acct.category === "REVENUE") {
-      cumRev += -net;
-    } else if (acct.category === "EXPENSE") {
-      cumExp += net;
+    if (acct.category === "REVENUE" || acct.category === "EXPENSE") {
+      continue;
     } else if (net !== 0n) {
       if (acct.category === "ASSET") {
         totalAssets += net;
@@ -1032,7 +1186,8 @@ export async function fetchFrcnPackage(
       }
     }
   }
-  const retainedCum = cumRev - cumExp;
+  // Earlier years' profit sits in Retained Earnings above; this is this year's profit.
+  const retainedCum = netProfit;
   const totalEquity = totalEqAccts + retainedCum;
 
   // Five-Year Summary up to target period
@@ -1453,6 +1608,115 @@ export async function certifyPeriodCamaInLocalLedger(
   };
 }
 
+export interface FiscalYearChangeResult {
+  readonly period: FiscalPeriod;
+  /** The year the profit was carried into (on close). */
+  readonly nextPeriod: FiscalPeriod | null;
+  /** That year's profit (negative for a loss), carried into Retained Earnings. */
+  readonly netProfitNgn: string;
+}
+
+/**
+ * Year-end close: lock a fiscal year so nothing dated in it can be posted, edited or
+ * deleted, and open the following year. No closing journal is posted: every report works
+ * out Retained Earnings brought forward from the profit of the earlier years, so the
+ * closed year's income statement keeps its figures.
+ */
+export async function closeFiscalYearInLocalLedger(
+  periodId: string,
+  workspaceId: string = WORKSPACE_ID,
+): Promise<{ status: number; body: FiscalYearChangeResult | MutationError }> {
+  const state = getLocalState(workspaceId);
+  const periods = sortedPeriods(state);
+  const period = periods.find((p) => p.id === periodId);
+  if (!period) {
+    return { status: 404, body: validationError(`Fiscal year '${periodId}' was not found.`, "periodId") };
+  }
+  if (period.status !== "OPEN") {
+    return { status: 409, body: validationError(`${period.label} is already closed.`, "periodId") };
+  }
+  const earlierOpen = periods.find((p) => p.endDate < period.startDate && p.status === "OPEN");
+  if (earlierOpen) {
+    return {
+      status: 409,
+      body: validationError(`Close ${earlierOpen.label} first; years are closed in order.`, "periodId"),
+    };
+  }
+  if (todayIso() <= period.endDate) {
+    return {
+      status: 409,
+      body: validationError(
+        `${period.label} runs until ${period.endDate}. You can close it once the year has ended.`,
+        "periodId",
+      ),
+    };
+  }
+
+  const report = await fetchFrcnPackage(period.id, workspaceId);
+  if (report.status !== 200 || !("profitAndLoss" in report.body)) {
+    return { status: report.status, body: report.body as MutationError };
+  }
+  const nextStart = new Date(`${period.endDate}T00:00:00Z`);
+  nextStart.setUTCDate(nextStart.getUTCDate() + 1);
+  extendFiscalYearsThrough(state, nextStart.toISOString().slice(0, 10));
+
+  const closed: FiscalPeriod = { ...period, status: "SOFT_LOCKED" };
+  state.periods = state.periods.map((p) => (p.id === period.id ? closed : p));
+  persistLedger(workspaceId, state);
+  return {
+    status: 200,
+    body: {
+      period: closed,
+      nextPeriod: sortedPeriods(state).find((p) => p.startDate > period.endDate) ?? null,
+      netProfitNgn: report.body.profitAndLoss.netProfitNgn,
+    },
+  };
+}
+
+/** Undo a year-end close: only the latest closed year, and never a CAMA-certified one. */
+export async function reopenFiscalYearInLocalLedger(
+  periodId: string,
+  workspaceId: string = WORKSPACE_ID,
+): Promise<{ status: number; body: FiscalYearChangeResult | MutationError }> {
+  const state = getLocalState(workspaceId);
+  const periods = sortedPeriods(state);
+  const period = periods.find((p) => p.id === periodId);
+  if (!period) {
+    return { status: 404, body: validationError(`Fiscal year '${periodId}' was not found.`, "periodId") };
+  }
+  if (period.status === "OPEN") {
+    return { status: 409, body: validationError(`${period.label} is already open.`, "periodId") };
+  }
+  if (period.status === "CLOSED_CAMA_CERTIFIED") {
+    return {
+      status: 409,
+      body: validationError(
+        `${period.label} is certified under CAMA s.405 and cannot be reopened.`,
+        "periodId",
+      ),
+    };
+  }
+  const laterClosed = periods.find((p) => p.startDate > period.endDate && p.status !== "OPEN");
+  if (laterClosed) {
+    return {
+      status: 409,
+      body: validationError(`Reopen ${laterClosed.label} first; years are reopened newest first.`, "periodId"),
+    };
+  }
+  const reopened: FiscalPeriod = { ...period, status: "OPEN" };
+  state.periods = state.periods.map((p) => (p.id === period.id ? reopened : p));
+  persistLedger(workspaceId, state);
+  const report = await fetchFrcnPackage(period.id, workspaceId);
+  return {
+    status: 200,
+    body: {
+      period: reopened,
+      nextPeriod: null,
+      netProfitNgn: "profitAndLoss" in report.body ? report.body.profitAndLoss.netProfitNgn : "0.00",
+    },
+  };
+}
+
 // ---------------------------------------------------------------------------------------
 // Transactions Hub → ledger
 // ---------------------------------------------------------------------------------------
@@ -1576,7 +1840,7 @@ async function postLinkedVoucher(
   }
 
   try {
-    ensurePeriodOpen(state.periods, input.postingDate);
+    ensurePeriodOpen(state, input.postingDate);
   } catch (err) {
     const error = isMutationError(err) ? err : validationError("Invalid posting date.", "date");
     return { ok: false, status: httpStatusForError(error), error };
@@ -1764,6 +2028,27 @@ interface AdminAccountLike {
   readonly balanceSide?: unknown;
 }
 
+/** Trade Receivables (customers) or Trade Payables (vendors), added to the chart if missing. */
+function partyControlAccount(state: LocalBffState, workspaceId: string, isCustomer: boolean): string {
+  const found = isCustomer
+    ? state.accounts.find((a) => a.code === "1120") ??
+      state.accounts.find(
+        (a) => a.category === "ASSET" && /receivable/i.test(a.name) && !/wht|tax/i.test(a.name),
+      )
+    : state.accounts.find((a) => a.code === "2110") ??
+      state.accounts.find(
+        (a) => a.category === "LIABILITY" && /payable/i.test(a.name) && /trade|supplier|account/i.test(a.name),
+      );
+  if (found) return found.code;
+  return addAccountToChart(
+    state,
+    workspaceId,
+    isCustomer
+      ? { code: "1120", name: "Trade Accounts Receivable", category: "ASSET", ifrsTag: "TRADE_RECEIVABLES" }
+      : { code: "2110", name: "Trade Accounts Payable", category: "LIABILITY", ifrsTag: "TRADE_PAYABLES" },
+  ).code;
+}
+
 /**
  * Keep the ledger's chart in step with the Admin chart of accounts: new accounts become
  * postable, renamed accounts are renamed, and typed beginning balances are posted as one
@@ -1839,6 +2124,47 @@ export async function syncChartFromAdminRecords(
     opening.push({ accountCode: code, debitKobo: kobo, creditKobo: 0, memo: `Opening stock - ${item.name}` });
   }
 
+  // Customers' and vendors' opening balances: what each one owed (or was owed) on the day
+  // the books start, on Trade Receivables / Trade Payables, one line per party. Skipped when
+  // that control account already has a typed opening balance (it would count twice).
+  const partyOpening = (module: "customers" | "vendors"): PlannedLine[] => {
+    const isCustomer = module === "customers";
+    const parties = records.filter(
+      (r): r is AdminAccountLike & { name: string } =>
+        typeof r === "object" &&
+        r !== null &&
+        (r as AdminAccountLike).module === module &&
+        typeof (r as AdminAccountLike).name === "string",
+    );
+    const out: PlannedLine[] = [];
+    let control: string | undefined;
+    for (const party of parties) {
+      const metric = typeof party.primaryMetricValue === "string" ? party.primaryMetricValue : "";
+      const kobo = toKobo(toAmount(metric.replace(/\s*(DR|CR)\s*$/i, "")));
+      if (kobo <= 0) continue;
+      control ??= partyControlAccount(state, workspaceId, isCustomer);
+      if (typedOpening.has(control)) return [];
+      const side =
+        party.balanceSide === "CR" || party.balanceSide === "DR"
+          ? party.balanceSide
+          : /CR\s*$/i.test(metric)
+            ? "CR"
+            : /DR\s*$/i.test(metric)
+              ? "DR"
+              : isCustomer
+                ? "DR"
+                : "CR";
+      out.push({
+        accountCode: control,
+        debitKobo: side === "DR" ? kobo : 0,
+        creditKobo: side === "CR" ? kobo : 0,
+        memo: `Opening balance - ${party.name.trim()}`,
+      });
+    }
+    return out;
+  };
+  opening.push(...partyOpening("customers"), ...partyOpening("vendors"));
+
   // The demo company's Admin balances are illustrative; its books carry their own history.
   if (workspaceId !== WORKSPACE_ID) {
     const lines = [...opening];
@@ -1859,12 +2185,13 @@ export async function syncChartFromAdminRecords(
         memo: "Opening balance offset",
       });
     }
-    const openPeriod = state.periods.find((p) => p.status === "OPEN");
+    // Opening balances are dated the day the books start.
+    const firstYear = sortedPeriods(state)[0];
     const link = state.postedTransactions.get(OPENING_BALANCES_KEY);
-    if (lines.length >= 2 && openPeriod) {
+    if (lines.length >= 2 && firstYear) {
       const res = await postLinkedVoucher(state, workspaceId, actor, {
         linkKey: OPENING_BALANCES_KEY,
-        postingDate: openPeriod.startDate,
+        postingDate: firstYear.startDate,
         reference: "OPENING-BALANCES",
         sourceModule: "OPENING_BALANCES",
         lines,

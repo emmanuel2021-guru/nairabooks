@@ -73,6 +73,7 @@ Copy-Item (Join-Path $KitRoot "templates\.agents\rules\*") (Join-Path $ResolvedT
 Copy-Item (Join-Path $KitRoot "kit_skills\*") (Join-Path $ResolvedTarget ".agents\skills") -Recurse -Force
 Copy-Item (Join-Path $KitRoot "scripts\generate_workflow.py") (Join-Path $ResolvedTarget ".agents\kit\scripts\generate_workflow.py") -Force
 Copy-Item (Join-Path $KitRoot "scripts\verify_workflow.py") (Join-Path $ResolvedTarget ".agents\kit\scripts\verify_workflow.py") -Force
+Copy-Item (Join-Path $KitRoot "scripts\manage_skills.py") (Join-Path $ResolvedTarget ".agents\kit\scripts\manage_skills.py") -Force
 Copy-Item (Join-Path $KitRoot "catalog\*") (Join-Path $ResolvedTarget ".agents\kit\catalog") -Recurse -Force
 Copy-Item (Join-Path $KitRoot "templates\*") (Join-Path $ResolvedTarget ".agents\kit\templates") -Recurse -Force
 Copy-Item (Join-Path $KitRoot "kit_skills\*") (Join-Path $ResolvedTarget ".agents\kit\kit_skills") -Recurse -Force

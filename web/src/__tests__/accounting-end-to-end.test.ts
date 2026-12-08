@@ -262,7 +262,9 @@ describe("5. every transaction type", () => {
     });
     expect(unknown.status).toBe(422);
     expect((await post({ typeId: "bills", lineItems: [line(0)] })).status).toBe(422);
-    expect((await post({ typeId: "bills", date: "2025-06-01", lineItems: [line(10)] })).status).toBe(422); // closed year
+    const beforeBooks = await post({ typeId: "bills", date: "2025-06-01", lineItems: [line(10)] });
+    expect(beforeBooks.status).toBe(400); // the company's books start on 2026-01-01
+    expect(JSON.stringify(beforeBooks.body)).toMatch(/books start on 2026-01-01/);
   });
 
   it("replaces the voucher when a record is edited and reverses it when deleted", async () => {

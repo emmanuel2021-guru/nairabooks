@@ -37,6 +37,7 @@ from nairabooks.ledger.domain import (
     FrcnFinancialStatementPackage,
     FxRevaluationReport,
     ImmutableVoucherError,
+    InvalidStateTransitionError,
     JournalLine,
     JournalVoucher,
     LedgerDomainError,
@@ -45,6 +46,7 @@ from nairabooks.ledger.domain import (
     StatementLineItem,
     UnbalancedJournalError,
     ValidationError,
+    WorkspaceKpiSummary,
 )
 from nairabooks.packs.domain import (
     FlagshipPackPreset,
@@ -265,6 +267,20 @@ def serialize_frcn_package(pkg: FrcnFinancialStatementPackage) -> dict[str, obje
         "snapshotHash": pkg.snapshot_hash,
         "trialBalanceCsv": pkg.to_trial_balance_csv(),
         "generatedAt": pkg.generated_at.isoformat(),
+    }
+
+
+def serialize_kpi_summary(summary: WorkspaceKpiSummary) -> dict[str, object]:
+    """Serialize live tenant KPI summary."""
+    return {
+        "workspaceId": str(summary.workspace_id),
+        "bankBalanceNgn": format_decimal(summary.bank_balance_ngn, 2),
+        "receivablesNgn": format_decimal(summary.receivables_ngn, 2),
+        "payablesNgn": format_decimal(summary.payables_ngn, 2),
+        "netIncomeNgn": format_decimal(summary.net_income_ngn, 2),
+        "accountCount": summary.account_count,
+        "voucherCount": summary.voucher_count,
+        "isZeroState": summary.is_zero_state,
     }
 
 
@@ -775,6 +791,15 @@ def serialize_domain_error(exc: LedgerDomainError) -> tuple[int, dict[str, objec
             "code": exc.code,
             "message": exc.message,
             "field": "originalVoucherId",
+        }
+    if isinstance(exc, InvalidStateTransitionError):
+        return 422, {
+            "__typename": "ValidationError",
+            "code": exc.code,
+            "message": exc.message,
+            "field": "status",
+            "currentStatus": exc.current_status,
+            "targetStatus": exc.target_status,
         }
     if isinstance(exc, ValidationError):
         return 400, {

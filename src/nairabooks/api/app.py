@@ -22,6 +22,7 @@ from nairabooks.api.serializers import (
     serialize_flagship_pack_preset,
     serialize_frcn_package,
     serialize_fx_revaluation,
+    serialize_kpi_summary,
     serialize_multilayer_indirect_tax,
     serialize_period,
     serialize_primitive_capability,
@@ -56,6 +57,8 @@ from nairabooks.auth.application import (
     LogoutUseCase,
     ManageWorkspaceMemberUseCase,
     RefreshSessionUseCase,
+    RegisterWorkspaceCommand,
+    RegisterWorkspaceUseCase,
     ResolveAuthContextUseCase,
     SessionResult,
     SwitchWorkspaceUseCase,
@@ -72,11 +75,16 @@ from nairabooks.auth.domain import (
 from nairabooks.config import get_settings
 from nairabooks.ledger.application import (
     CalculateFxRevaluationUseCase,
+    CreateDraftJournalVoucherCommand,
+    CreateDraftJournalVoucherUseCase,
     GenerateFrcnPackageUseCase,
+    GetWorkspaceKpiSummaryUseCase,
     LedgerStore,
     ListChartOfAccountsUseCase,
     ListFiscalPeriodsUseCase,
     ListJournalVouchersUseCase,
+    PostDraftJournalVoucherCommand,
+    PostDraftJournalVoucherUseCase,
     PostJournalVoucherCommand,
     PostJournalVoucherUseCase,
     PostStandardTransactionCommand,
@@ -86,6 +94,8 @@ from nairabooks.ledger.application import (
     ReverseJournalVoucherUseCase,
     StandardTransactionLineItemInput,
     StandardTransactionPostingResult,
+    VoidDraftJournalVoucherCommand,
+    VoidDraftJournalVoucherUseCase,
 )
 from nairabooks.ledger.domain import (
     AccountCategory,
@@ -227,6 +237,11 @@ class LedgerApiApplication:
         self._token_service: TokenService = token_service or TokenService()
         self._require_auth = require_auth
         self._login_uc = LoginUseCase(store=self._auth_store, token_service=self._token_service)
+        self._register_uc = RegisterWorkspaceUseCase(
+            auth_store=self._auth_store,
+            token_service=self._token_service,
+            ledger_store=store,
+        )
         self._refresh_uc = RefreshSessionUseCase(
             store=self._auth_store, token_service=self._token_service
         )
@@ -248,6 +263,9 @@ class LedgerApiApplication:
             audit_store=self._audit_store,
         )
         self._post_uc = PostJournalVoucherUseCase(store)
+        self._draft_uc = CreateDraftJournalVoucherUseCase(store)
+        self._post_draft_uc = PostDraftJournalVoucherUseCase(store)
+        self._void_draft_uc = VoidDraftJournalVoucherUseCase(store)
         self._post_std_tx_uc = PostStandardTransactionUseCase(
             store=store, post_voucher_uc=self._post_uc
         )
@@ -255,6 +273,7 @@ class LedgerApiApplication:
         self._list_accounts_uc = ListChartOfAccountsUseCase(store)
         self._list_periods_uc = ListFiscalPeriodsUseCase(store)
         self._list_vouchers_uc = ListJournalVouchersUseCase(store)
+        self._kpi_summary_uc = GetWorkspaceKpiSummaryUseCase(store)
         self._frcn_uc = GenerateFrcnPackageUseCase(store)
         self._reconcile_uc = ReconcileBankStatementUseCase(store)
         self._fx_reval_uc = CalculateFxRevaluationUseCase(store)
@@ -305,6 +324,8 @@ class LedgerApiApplication:
         """Dispatch an HTTP request and return (status_code, response_headers, json_payload)."""
         parsed_url = urlsplit(path)
         route = parsed_url.path
+        if route.startswith("/api/") and not route.startswith("/api/v1/"):
+            route = "/api/v1" + route[4:]
         upper_method = method.upper()
         ip_address, user_agent = self._extract_client_meta(headers)
 
@@ -312,6 +333,43 @@ class LedgerApiApplication:
             return 200, [], {"status": "ok", "service": "nairabooks-ledger-api"}
 
         try:
+            if upper_method == "POST" and route == "/api/v1/auth/register":
+                payload = strict_json_loads(body)
+                email = _parse_str(payload.get("email"), field="email")
+                password = _parse_str(payload.get("password"), field="password")
+                company_name = _parse_str(
+                    payload.get("companyName")
+                    or payload.get("company_name")
+                    or payload.get("workspaceName"),
+                    field="companyName",
+                )
+                full_name = (
+                    _parse_optional_str(
+                        payload.get("fullName") or payload.get("full_name"),
+                        field="fullName",
+                    )
+                    or ""
+                )
+                session = self._register_uc.execute(
+                    RegisterWorkspaceCommand(
+                        email=email,
+                        password=password,
+                        company_name=company_name,
+                        full_name=full_name,
+                        ip_address=ip_address,
+                    )
+                )
+                self._record_audit(
+                    session.context,
+                    action="AUTH_WORKSPACE_REGISTERED",
+                    entity_type="Workspace",
+                    entity_id=session.context.workspace_id,
+                    payload={"email": session.context.email, "companyName": company_name},
+                    ip_address=ip_address,
+                    user_agent=user_agent,
+                )
+                return 201, self._session_cookie_headers(session), serialize_auth_session(session)
+
             if upper_method == "POST" and route == "/api/v1/auth/login":
                 payload = strict_json_loads(body)
                 email = _parse_str(payload.get("email"), field="email")
@@ -460,6 +518,11 @@ class LedgerApiApplication:
                 periods = self._list_periods_uc.execute(workspace_id=workspace_id)
                 return 200, [], {"items": [serialize_period(period) for period in periods]}
 
+            if upper_method == "GET" and route == "/api/v1/ledger/kpi-summary":
+                require_permission(ctx, Permission.LEDGER_READ)
+                summary = self._kpi_summary_uc.execute(workspace_id=workspace_id)
+                return 200, [], serialize_kpi_summary(summary)
+
             if upper_method == "GET" and route == "/api/v1/ledger/vouchers":
                 require_permission(ctx, Permission.LEDGER_READ)
                 qs = parse_qs(parsed_url.query)
@@ -497,6 +560,88 @@ class LedgerApiApplication:
                     user_agent=user_agent,
                 )
                 return 201, [], serialize_voucher(voucher)
+
+            if upper_method == "POST" and route == "/api/v1/ledger/vouchers/draft":
+                require_permission(ctx, Permission.LEDGER_POST_VOUCHER)
+                payload = strict_json_loads(body)
+                parsed_lines = self._parse_journal_lines(payload.get("lines"))
+                posting_date = _parse_date(payload.get("postingDate"), field="postingDate")
+                reference = _parse_str(payload.get("reference", "Draft Entry"), field="reference")
+                source_module = _parse_str(
+                    payload.get("sourceModule", "GENERAL_LEDGER"), field="sourceModule"
+                )
+                draft = self._draft_uc.execute(
+                    CreateDraftJournalVoucherCommand(
+                        workspace_id=workspace_id,
+                        actor_user_id=actor_user_id,
+                        posting_date=posting_date,
+                        reference=reference,
+                        source_module=source_module,
+                        lines=tuple(parsed_lines),
+                    )
+                )
+                self._record_audit(
+                    ctx,
+                    action="DRAFT_VOUCHER_CREATED",
+                    entity_type="JournalVoucher",
+                    entity_id=draft.id,
+                    payload={"voucherNumber": draft.voucher_number},
+                    ip_address=ip_address,
+                    user_agent=user_agent,
+                )
+                return 201, [], serialize_voucher(draft)
+
+            post_draft_match = re.match(r"^/api/v1/ledger/vouchers/([0-9a-fA-F-]+)/post$", route)
+            if upper_method == "POST" and post_draft_match:
+                require_permission(ctx, Permission.LEDGER_POST_VOUCHER)
+                v_id = UUID(post_draft_match.group(1))
+                payload = strict_json_loads(body) if body.strip() else {}
+                approved_raw = payload.get("approvedByUserId")
+                approved_by = (
+                    _parse_uuid(approved_raw, field="approvedByUserId")
+                    if approved_raw is not None
+                    else None
+                )
+                posted = self._post_draft_uc.execute(
+                    PostDraftJournalVoucherCommand(
+                        workspace_id=workspace_id,
+                        voucher_id=v_id,
+                        actor_user_id=actor_user_id,
+                        approved_by_user_id=approved_by,
+                    )
+                )
+                self._record_audit(
+                    ctx,
+                    action="DRAFT_VOUCHER_POSTED",
+                    entity_type="JournalVoucher",
+                    entity_id=posted.id,
+                    payload={"voucherNumber": posted.voucher_number},
+                    ip_address=ip_address,
+                    user_agent=user_agent,
+                )
+                return 200, [], serialize_voucher(posted)
+
+            void_draft_match = re.match(r"^/api/v1/ledger/vouchers/([0-9a-fA-F-]+)/void$", route)
+            if upper_method == "POST" and void_draft_match:
+                require_permission(ctx, Permission.LEDGER_POST_VOUCHER)
+                v_id = UUID(void_draft_match.group(1))
+                voided = self._void_draft_uc.execute(
+                    VoidDraftJournalVoucherCommand(
+                        workspace_id=workspace_id,
+                        voucher_id=v_id,
+                        actor_user_id=actor_user_id,
+                    )
+                )
+                self._record_audit(
+                    ctx,
+                    action="DRAFT_VOUCHER_VOIDED",
+                    entity_type="JournalVoucher",
+                    entity_id=voided.id,
+                    payload={"voucherNumber": voided.voucher_number},
+                    ip_address=ip_address,
+                    user_agent=user_agent,
+                )
+                return 200, [], serialize_voucher(voided)
 
             if upper_method == "POST" and route == "/api/v1/ledger/vouchers/reverse":
                 require_permission(ctx, Permission.LEDGER_REVERSE_VOUCHER)
@@ -1175,13 +1320,7 @@ class LedgerApiApplication:
             )
         )
 
-    def _execute_post(
-        self,
-        workspace_id: UUID,
-        actor_user_id: UUID,
-        payload: dict[str, object],
-    ) -> JournalVoucher:
-        raw_lines = payload.get("lines")
+    def _parse_journal_lines(self, raw_lines: object) -> list[JournalLineInput]:
         if not isinstance(raw_lines, list):
             raise ValidationError("Field 'lines' must be an array.", field="lines")
 
@@ -1216,6 +1355,15 @@ class LedgerApiApplication:
                     memo=_parse_optional_str(line_dict.get("memo"), field="memo"),
                 )
             )
+        return parsed_lines
+
+    def _execute_post(
+        self,
+        workspace_id: UUID,
+        actor_user_id: UUID,
+        payload: dict[str, object],
+    ) -> JournalVoucher:
+        parsed_lines = self._parse_journal_lines(payload.get("lines"))
 
         approved_raw = payload.get("approvedByUserId")
         approved_by = (

@@ -41,6 +41,7 @@ import { ReportIconBadge } from "./ReportIconBadge";
 import { ReportViewer } from "./ReportViewer";
 import { FrcnAnnualReportModal } from "./FrcnAnnualReportModal";
 import { exportFrcnPackageToExcel } from "@/lib/excel-export";
+import type { CompanyProfile } from "@/lib/company-profile";
 
 interface ReportsHubWorkspaceProps {
   readonly periods: readonly FiscalPeriod[];
@@ -48,6 +49,7 @@ interface ReportsHubWorkspaceProps {
   readonly defaultReportId?: string | null;
   readonly workspaceName?: string;
   readonly workspaceRc?: string;
+  readonly company?: CompanyProfile;
 }
 
 /** "935000.00" -> "₦935,000.00" for the page summary line. */
@@ -71,6 +73,7 @@ export function ReportsHubWorkspace({
   defaultReportId = null,
   workspaceName = "Lagos Trading & Hospitality Ltd",
   workspaceRc = "RC 1482910",
+  company,
 }: ReportsHubWorkspaceProps) {
   const { mode } = useWorkspaceMode();
   const prefersReduced = useReducedMotion();
@@ -145,7 +148,8 @@ export function ReportsHubWorkspace({
     exportFrcnPackageToExcel(
       pkg,
       activePeriodLabel,
-      workspaceName,
+      company?.legalName || workspaceName,
+      company?.signatories,
     );
   };
 
@@ -174,6 +178,7 @@ export function ReportsHubWorkspace({
           workspaceMode={mode}
           workspaceName={workspaceName}
           workspaceRc={workspaceRc}
+          company={company}
         />
       ) : (
         /* CATALOG MODE: Browse 15 FRCN & IFRS Reports across 10 Pillars */
@@ -463,6 +468,7 @@ export function ReportsHubWorkspace({
         onYearSelect={handlePeriodChange}
         workspaceName={workspaceName}
         workspaceRc={workspaceRc}
+        company={company}
       />
     </div>
   );

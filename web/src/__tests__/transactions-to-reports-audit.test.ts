@@ -78,7 +78,7 @@ function adminRecords(): AdminRecord[] {
         priceLevel1: "₦30,000",
         lastUnitCost: "₦20,000",
         qtyOnHand: "10",
-        glInventoryAcct: "1200 — Retail Merchandise Inventory",
+        glInventoryAcct: "1310 — Retail Merchandise Inventory",
         glCogsAcct: "5010 — Cost of Goods Sold",
       },
     },
@@ -207,7 +207,7 @@ describe("opening balances", () => {
     const p = await pkg();
     expect(ledgerNet(p, "1110")).toBe(1_000_000);
     expect(ledgerNet(p, "3010")).toBe(-1_000_000);
-    expect(ledgerNet(p, "1200")).toBe(200_000); // 10 bags x 20,000
+    expect(ledgerNet(p, "1310")).toBe(200_000); // 10 bags x 20,000
     expect(ledgerNet(p, "3900")).toBe(-200_000);
     expect(p.isBalanced).toBe(true);
   });
@@ -321,24 +321,24 @@ describe("every transaction type posts to the right accounts", () => {
     const c = code;
     const expected: Record<string, Record<string, number>> = {
       // 2 bags @30,000 + 7.5% VAT, customer withholds 5% WHT; stock issued at cost 20,000
-      "INV-1": { "4010": -60_000, "2210": -4_500, "1120": 61_500, [c.whtRec!]: 3_000, "5010": 40_000, "1200": -40_000 },
-      "RCT-1": { "1110": 61_500, "1120": -61_500 },
-      "INV-2": { "4010": -100_000, "2210": -7_500, "1120": 107_500 },
+      "INV-1": { "4010": -60_000, "2210": -4_500, "1210": 61_500, [c.whtRec!]: 3_000, "5010": 40_000, "1310": -40_000 },
+      "RCT-1": { "1110": 61_500, "1210": -61_500 },
+      "INV-2": { "4010": -100_000, "2210": -7_500, "1210": 107_500 },
       // Customer withholds 5% when paying: less cash, WHT credit, invoice fully settled
-      "RCT-2": { "1110": 102_125, [c.whtRec!]: 5_375, "1120": -107_500 },
+      "RCT-2": { "1110": 102_125, [c.whtRec!]: 5_375, "1210": -107_500 },
       // Return of 1 bag: revenue reversed with VAT, stock back at cost
-      "CM-1": { [c.returns!]: 30_000, "2210": 2_250, "1120": -32_250, "1200": 20_000, "5010": -20_000 },
+      "CM-1": { [c.returns!]: 30_000, "2210": 2_250, "1210": -32_250, "1310": 20_000, "5010": -20_000 },
       // Finance charges carry no WHT (the editor offers none)
-      "FC-1": { [c.finIncome!]: -1_000, "1120": 1_000 },
-      "TI-1": { "4010": -5_000, "1120": 4_750, [c.whtRec!]: 250 },
+      "FC-1": { [c.finIncome!]: -1_000, "1210": 1_000 },
+      "TI-1": { "4010": -5_000, "1210": 4_750, [c.whtRec!]: 250 },
       // Cash sale: revenue + output VAT straight to the bank; receivables untouched
-      "RCT-3": { "4010": -30_000, "2210": -2_250, "1110": 32_250, "5010": 20_000, "1200": -20_000 },
+      "RCT-3": { "4010": -30_000, "2210": -2_250, "1110": 32_250, "5010": 20_000, "1310": -20_000 },
       "BILL-1": { "6175": 50_000, [c.inputVat!]: 3_750, "2110": -51_250, [c.whtPay!]: -2_500 },
-      "PO-1": { "1200": 100_000, "2110": -100_000 },
+      "PO-1": { "1310": 100_000, "2110": -100_000 },
       "PAY-1": { "2110": 51_250, "1110": -51_250 },
       // 2% WHT withheld at payment: supplier paid less, WHT owed to NRS
       "PAY-2": { "2110": 100_000, "1110": -98_000, [c.whtPay!]: -2_000 },
-      "VCM-1": { "1200": -20_000, "2110": 20_000 },
+      "VCM-1": { "1310": -20_000, "2110": 20_000 },
       "CHK-1": { "6120": 10_000, "1110": -9_000, [c.whtPay!]: -1_000 },
       "BILL-2": { "6175": 3_000, "2110": -3_000 },
       "SFP-1": { "2110": 3_000, "1110": -3_000 },
@@ -353,7 +353,7 @@ describe("every transaction type posts to the right accounts", () => {
       "SLIP-1": { [c.salaries!]: 495_000, [c.paye!]: -40_000, [c.pension!]: -81_000, [c.nhf!]: -7_500, "1110": -366_500 },
       "BATCH-1": { [c.salaries!]: 100_000, "1110": -100_000 },
       "GJ-1": { "6190": 8_000, "1590": -8_000 },
-      "ADJ-1": { [c.variance!]: 20_000, "1200": -20_000 },
+      "ADJ-1": { [c.variance!]: 20_000, "1310": -20_000 },
       "ASM-1": { [c.fg!]: 2_000, [c.rm!]: -2_000 },
     };
     for (const [ref, want] of Object.entries(expected)) {
@@ -396,7 +396,7 @@ describe("every report agrees with the ledger", () => {
   });
 
   it("aged receivables equals the receivables account, per customer", () => {
-    const ar = ledgerNet(p, "1120"); // 61,500 -61,500 +107,500 -107,500 -32,250 +1,000 +4,750
+    const ar = ledgerNet(p, "1210"); // 61,500 -61,500 +107,500 -107,500 -32,250 +1,000 +4,750
     expect(ar).toBe(-26_500);
     const rows = gen("aged-receivables").rows;
     expect(rows.find((r) => r.values.customer === CUSTOMER)?.values.totalDue).toBe(ar);
@@ -425,7 +425,7 @@ describe("every report agrees with the ledger", () => {
     const inv = gen("inventory-valuation");
     // 10 opening -2 invoiced +1 returned -1 cash sale +5 bought -1 back to supplier -1 count shortage = 11
     expect(inv.rows.find((r) => r.id === RICE)?.values).toMatchObject({ qtyOnHand: 11, assetValue: 220_000 });
-    expect(inv.rows.find((r) => r.isTotal)?.values.assetValue).toBe(ledgerNet(p, "1200"));
+    expect(inv.rows.find((r) => r.isTotal)?.values.assetValue).toBe(ledgerNet(p, "1310"));
   });
 
   it("payroll register equals the payroll accounts", () => {
@@ -442,7 +442,7 @@ describe("every report agrees with the ledger", () => {
     expect(bank).toBe(558_000);
     const rows = gen("bank-reconciliation-summary").rows;
     expect(rows.find((r) => r.id === "br-1110")?.values.amountNgn).toBe(bank);
-    expect(rows.some((r) => r.id === "br-1120" || r.id === "br-1200")).toBe(false); // not cash
+    expect(rows.some((r) => r.id === "br-1210" || r.id === "br-1310")).toBe(false); // not cash
   });
 
   it("Transactions Hub money in / out matches the bank account's movement", () => {

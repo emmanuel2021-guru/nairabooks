@@ -58,6 +58,9 @@ export interface AuthSessionPayload {
   readonly permissions: readonly Permission[];
 }
 
+/** Period close rights: sign off (with a second person where there is one), propose only, or view. */
+export type ClosePermission = "ALLOWED" | "PROPOSE" | "VIEW";
+
 export interface WorkspaceMemberRecord {
   readonly userId: string;
   readonly email: string;
@@ -65,6 +68,50 @@ export interface WorkspaceMemberRecord {
   readonly role: ActorRole;
   readonly frcRegNumber: string | null;
   readonly isActive: boolean;
+  /** Largest single payment this member may post; null = no limit. */
+  readonly approvalLimitNgn?: number | null;
+  readonly closePermission?: ClosePermission;
+  /** Must pass a second sign-in step. */
+  readonly mfaRequired?: boolean;
+  /** With mfaRequired: an e-mailed code is enough (otherwise an authenticator app or passkey). */
+  readonly mfaAllowEmail?: boolean;
+  /** Has set up an authenticator app or a passkey. */
+  readonly mfaEnrolled?: boolean;
+}
+
+/** A year-end close proposed by one member, waiting for a second member to approve it. */
+export interface FiscalCloseRequest {
+  readonly workspaceId: string;
+  readonly periodId: string;
+  readonly requestedByUserId: string;
+  readonly requestedByName: string;
+  readonly requestedAt: string;
+}
+
+/** A way to pass the second sign-in step. */
+export type MfaMethod = "totp" | "passkey" | "email" | "recovery";
+
+/**
+ * Sign-in needs a second step. `methods` lists what this person can use; `setupSecret` /
+ * `setupUri` are set when they must first set up an authenticator app (or a passkey).
+ */
+export interface MfaChallenge {
+  readonly __typename: "MfaChallenge";
+  readonly code: "MFA_REQUIRED" | "MFA_SETUP_REQUIRED" | "INVALID_MFA_CODE";
+  readonly message: string;
+  readonly methods: readonly MfaMethod[];
+  readonly setupSecret?: string;
+  readonly setupUri?: string;
+}
+
+/** A signed-in person's own second-step setup (Settings → Security). */
+export interface MfaStatus {
+  readonly email: string;
+  readonly authenticatorApp: boolean;
+  readonly passkeys: readonly { readonly id: string; readonly name: string; readonly createdAt: string }[];
+  readonly recoveryCodesLeft: number;
+  readonly required: boolean;
+  readonly allowEmail: boolean;
 }
 
 export interface AuditEventRecord {

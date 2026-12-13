@@ -629,8 +629,8 @@ export const TRANSACTION_EDITOR_BLUEPRINTS: Record<
     defaultVatEnabled: false,
     supportsWht: false,
     defaultWhtRatePct: 0,
-    simpleIntro: "Calculate staff salary, 8%/10% PenCom pension, NHF, and PAYE tax automatically.",
-    fullIntro: "Nigerian Payroll Entry computing Basic/Housing/Transport, Employee 8% + Employer 10% PenCom, 2.5% NHF, and PAYE.",
+    simpleIntro: "Calculate staff salary, PenCom pension, NHF and PAYE tax at the rates in your Payroll Defaults.",
+    fullIntro: "Nigerian payroll entry: basic, housing and transport, with PenCom (employee + employer), NHF and NSITF at the rates in your Payroll Defaults, and PAYE.",
     primaryActionLabel: "Post Payroll Slip",
     extraFields: [
       { key: "payFrequency", label: "Pay Cycle", type: "select", options: ["Monthly", "Bi-Weekly", "Bonus / 13th Month"], defaultValue: "Monthly", includeInSimple: true, tab: "details" },

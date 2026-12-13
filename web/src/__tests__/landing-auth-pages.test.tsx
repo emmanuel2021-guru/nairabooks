@@ -151,7 +151,7 @@ describe("Google Stitch Product Landing, Login & Create Account Flows", () => {
     });
     fireEvent.click(glSwitch);
     expect(screen.getByText(/Property, Plant and Equipment \(Fixed Assets\)/i)).toBeTruthy();
-    expect(screen.getByText(/1120 · Contract Milestones Receivable/i)).toBeTruthy();
+    expect(screen.getByText(/1210 · Contract Milestones Receivable/i)).toBeTruthy();
     expect(screen.getByText(/6130 · Power, Diesel & Generator Maintenance/i)).toBeTruthy();
 
     let results = await axe.run(container);
@@ -525,13 +525,15 @@ describe("Google Stitch Product Landing, Login & Create Account Flows", () => {
     });
     expect(editEkoLink.getAttribute("href")).toBe("/admin/customers/cust-1");
 
-    // Toggle Active / Inactive state directly on record
-    fireEvent.click(
-      screen.getByRole("switch", {
-        name: /Toggle active state for Eko Atlantic Suites Ltd/i,
-      }),
+    // A customer who still owes money can't be made inactive: the switch stays on and says why.
+    const ekoSwitch = screen.getByRole("switch", {
+      name: /Toggle active state for Eko Atlantic Suites Ltd/i,
+    });
+    fireEvent.click(ekoSwitch);
+    expect(screen.getByRole("alert").textContent).toMatch(
+      /Can't pause Eko Atlantic Suites Ltd: this customer has an open balance/i,
     );
-    expect(screen.getByText(/Marked "Eko Atlantic Suites Ltd" as Inactive safely\./i)).toBeTruthy();
+    expect(ekoSwitch.getAttribute("aria-checked")).toBe("true");
 
     // Switch pillars to Books & Budgets -> Chart of Accounts: verify IFRS Group & Individual hierarchy
     fireEvent.click(screen.getByRole("tab", { name: /Books & Budgets/i }));
@@ -660,7 +662,7 @@ describe("Google Stitch Product Landing, Login & Create Account Flows", () => {
       />,
     );
     fireEvent.click(screen.getByRole("tab", { name: /Pay & Statutory/i }));
-    expect(screen.getByText(/Employee PenCom \(8%\)/i)).toBeTruthy();
+    expect(screen.getByText(/Employee pension \(8%\)/i)).toBeTruthy();
     editEmployee.unmount();
   }, 35000);
 });

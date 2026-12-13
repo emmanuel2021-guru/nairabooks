@@ -13,12 +13,16 @@ import {
   buildPostingPlan,
   categoryFromIfrsElement,
   computePayslip,
-  computeStockOnHand,
+  runInventoryCosting,
+  stockItemCostFormula,
+  stockItemUnitPrice,
   isPostingTransaction,
   isTrackedStockItem,
+  parseAccountCode,
   settledDocumentsAmount,
   stockItemUnitCost,
   toAmount,
+  type PostingTransactionInput,
 } from "@/lib/posting-rules";
 
 export interface BuiltRow {
@@ -259,50 +263,129 @@ interface JournalEntry {
   readonly credit: number;
 }
 
+export interface AccountMonthActivity {
+  /** "2026-08" */
+  readonly month: string;
+  readonly debits: number;
+  readonly credits: number;
+}
+
+/** One account's posted debits and credits per month, from this company's posted records. */
+export function accountMonthlyActivity(code: string): AccountMonthActivity[] {
+  if (!/^\d{3,6}$/.test(code)) return [];
+  const byMonth = new Map<string, { debits: number; credits: number }>();
+  for (const e of journalFromLocalRecords().entries) {
+    if (e.account !== code && !e.account.startsWith(`${code} `)) continue;
+    const month = e.postDate.slice(0, 7);
+    const m = byMonth.get(month) ?? { debits: 0, credits: 0 };
+    m.debits += e.debit;
+    m.credits += e.credit;
+    byMonth.set(month, m);
+  }
+  return [...byMonth.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([month, m]) => ({ month, debits: round2(m.debits), credits: round2(m.credits) }));
+}
+
+interface PostingContext {
+  readonly chart: { code: string; name: string; category: AccountCategory }[];
+  readonly names: Map<string, string>;
+  readonly stockItems: AdminRecord[];
+  readonly history: readonly PostingTransactionInput[];
+}
+
+function postingContext(): PostingContext {
+  const records = loadAdminRecords();
+  const chart = buildChart(undefined, records).map((c) => ({ code: c.code, name: c.name, category: c.category }));
+  return {
+    chart,
+    names: new Map(chart.map((c) => [c.code, c.name])),
+    stockItems: records.filter((r) => r.module === "inventory"),
+    history: loadTransactions(),
+  };
+}
+
+/** The journal entries one transaction posts, or null when it doesn't post. */
+function entriesForTransaction(tx: PostingTransactionInput & { voucherNumber?: string; memo?: string }, ctx: PostingContext): JournalEntry[] | null {
+  const ref = tx.voucherNumber || tx.reference;
+  const id = tx.id ?? "draft";
+  if (tx.typeId === "general-journal") {
+    return (tx.lineItems ?? []).map((l, i) => ({
+      id: `${id}-${i}`,
+      voucherRef: ref,
+      postDate: tx.date,
+      account: l.accountCode ?? "",
+      memo: l.description || tx.memo || "",
+      debit: l.debitNgn ?? 0,
+      credit: l.creditNgn ?? 0,
+    }));
+  }
+  const plan = buildPostingPlan(tx, { chart: ctx.chart, stockItems: ctx.stockItems, history: ctx.history });
+  if (plan.kind !== "post") return null;
+  return plan.lines.map((l, i) => ({
+    id: `${id}-${i}`,
+    voucherRef: ref,
+    postDate: tx.date,
+    account: `${l.accountCode} ${ctx.names.get(l.accountCode) ?? ""}`.trim(),
+    memo: l.memo,
+    debit: l.debitKobo / 100,
+    credit: l.creditKobo / 100,
+  }));
+}
+
 /**
  * Before the ledger package has loaded (offline / first paint), show the entries this
  * browser's posted records produce, using the same posting rules as the ledger.
  */
 function journalFromLocalRecords(): { entries: JournalEntry[]; vouchers: number } {
-  const records = loadAdminRecords();
-  const chart = buildChart(undefined, records).map((c) => ({ code: c.code, name: c.name, category: c.category }));
-  const names = new Map(chart.map((c) => [c.code, c.name]));
-  const stockItems = records.filter((r) => r.module === "inventory");
+  const ctx = postingContext();
   const entries: JournalEntry[] = [];
   let vouchers = 0;
   for (const tx of postedTransactions()) {
-    const ref = tx.voucherNumber || tx.reference;
-    if (tx.typeId === "general-journal") {
-      vouchers += 1;
-      tx.lineItems.forEach((l, i) =>
-        entries.push({
-          id: `${tx.id}-${i}`,
-          voucherRef: ref,
-          postDate: tx.date,
-          account: l.accountCode,
-          memo: l.description || tx.memo,
-          debit: l.debitNgn ?? 0,
-          credit: l.creditNgn ?? 0,
-        }),
-      );
-      continue;
-    }
-    const plan = buildPostingPlan(tx, { chart, stockItems });
-    if (plan.kind !== "post") continue;
+    const txEntries = entriesForTransaction(tx, ctx);
+    if (!txEntries) continue;
     vouchers += 1;
-    plan.lines.forEach((l, i) =>
-      entries.push({
-        id: `${tx.id}-${i}`,
-        voucherRef: ref,
-        postDate: tx.date,
-        account: `${l.accountCode} ${names.get(l.accountCode) ?? ""}`.trim(),
-        memo: l.memo,
-        debit: l.debitKobo / 100,
-        credit: l.creditKobo / 100,
-      }),
-    );
+    entries.push(...txEntries);
   }
   return { entries, vouchers };
+}
+
+/** One posted debit / credit on an account, as budgets compare it (account code only). */
+export interface LedgerMovement {
+  readonly txId: string;
+  readonly code: string;
+  /** "YYYY-MM-DD" */
+  readonly date: string;
+  readonly debit: number;
+  readonly credit: number;
+}
+
+function toMovements(txId: string, entries: readonly JournalEntry[]): LedgerMovement[] {
+  const out: LedgerMovement[] = [];
+  for (const e of entries) {
+    const code = parseAccountCode(e.account);
+    if (code) out.push({ txId, code, date: e.postDate, debit: e.debit, credit: e.credit });
+  }
+  return out;
+}
+
+/** Every posted movement in this company's books, optionally leaving one transaction out. */
+export function postedLedgerMovements(excludeTxId?: string): LedgerMovement[] {
+  const ctx = postingContext();
+  const out: LedgerMovement[] = [];
+  for (const tx of postedTransactions()) {
+    if (tx.id === excludeTxId) continue;
+    const entries = entriesForTransaction(tx, ctx);
+    if (entries) out.push(...toMovements(tx.id, entries));
+  }
+  return out;
+}
+
+/** What a transaction being edited would post (empty when its type or status doesn't post). */
+export function draftLedgerMovements(tx: PostingTransactionInput): LedgerMovement[] {
+  if (!isPostingTransaction(tx)) return [];
+  const entries = entriesForTransaction(tx, postingContext());
+  return entries ? toMovements(tx.id ?? "draft", entries) : [];
 }
 
 export function generalJournalRows(pkg?: FrcnFinancialStatementPackage, opts?: Options): BuiltReport {
@@ -691,15 +774,28 @@ export function invoiceRegisterRows(_pkg?: FrcnFinancialStatementPackage, opts?:
 // Inventory & payroll
 // ---------------------------------------------------------------------------------------
 
+/**
+ * IAS 2 carries stock at the lower of cost and net realisable value. A selling price below
+ * cost is the usual sign NRV has fallen below cost; the write-down itself is a judgement
+ * (selling costs, damage, obsolescence), booked with a stock adjustment or journal.
+ */
+function nrvCheck(price: number, cost: number): string {
+  if (price <= 0) return "No selling price";
+  if (cost <= 0) return "No cost yet";
+  return price < cost ? `Below cost by ${naira(round2(cost - price))}` : "Above cost";
+}
+
 export function inventoryValuationRows(): BuiltReport {
   const items = loadAdminRecords().filter((r) => r.module === "inventory" && isTrackedStockItem(r));
-  const onHand = computeStockOnHand(items, loadTransactions());
+  // IAS 2: stock at cost under each item's formula (FIFO or weighted average).
+  const { positions } = runInventoryCosting(items, loadTransactions());
   let totalValue = 0;
   let totalUnits = 0;
   const rows: BuiltRow[] = items.map((item) => {
-    const qty = onHand.get(item.id) ?? 0;
-    const cost = stockItemUnitCost(item);
-    const value = round2(qty * cost);
+    const position = positions.get(item.id);
+    const qty = position?.qty ?? 0;
+    const value = round2(position?.value ?? 0);
+    const cost = qty !== 0 ? round2(value / qty) : round2(position?.unitCost ?? stockItemUnitCost(item));
     totalValue += value;
     totalUnits += qty;
     return {
@@ -711,9 +807,15 @@ export function inventoryValuationRows(): BuiltReport {
         unitCost: cost,
         assetValue: value,
         reorderLevel: toAmount(item.details?.minStock ?? item.details?.reorderPoint ?? "0"),
+        costFormula: stockItemCostFormula(item) === "WAC" ? "Weighted average" : "FIFO",
+        nrvCheck: nrvCheck(stockItemUnitPrice(item), cost),
+        warehouse: item.details?.warehouseLocation ?? "",
+        unit: item.details?.stockingUnit ?? "",
+        preferredVendor: item.details?.preferredVendor ?? "",
       },
     };
   });
+  const belowCost = rows.filter((r) => String(r.values.nrvCheck).startsWith("Below cost")).length;
   rows.push({
     id: "inv-total",
     isTotal: true,
@@ -724,7 +826,7 @@ export function inventoryValuationRows(): BuiltReport {
     summaryKpis: [
       { label: "Total Inventory Value", value: naira(totalValue) },
       { label: "Total Physical Units", value: `${totalUnits.toLocaleString("en-NG")} units` },
-      { label: "Valuation Standard", value: "IAS 2 Lower of Cost / NRV" },
+      { label: "Priced Below Cost", value: belowCost === 0 ? "None" : `${belowCost} item${belowCost === 1 ? "" : "s"}: review for NRV write-down` },
     ],
   };
 }

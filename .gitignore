@@ -31,3 +31,4 @@ web/.data/
 
 # Local reference material (screenshots, PDFs, Sage 50 captures) kept off git
 _reference/
+.neon

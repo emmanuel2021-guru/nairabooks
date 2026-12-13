@@ -10,7 +10,7 @@ import {
 import { listOutbox } from "@/lib/email";
 
 describe("Auth State Disk Persistence & Password Reset", () => {
-  it("persists registered user across simulated server restarts and permits login", () => {
+  it("persists registered user across simulated server restarts and permits login", async () => {
     const testEmail = `persistent-${Date.now()}@testcorp.ng`;
     const testPassword = "SuperSecret#2026";
 
@@ -38,12 +38,12 @@ describe("Auth State Disk Persistence & Password Reset", () => {
     expect(userFound?.fullName).toBe("Tunde Ojo");
 
     // 4. Verify login succeeds with the persisted credentials
-    const loginResult = loginWithCredentialsViaBff(
+    const loginResult = (await loginWithCredentialsViaBff(
       JSON.stringify({
         email: testEmail,
         password: testPassword,
       }),
-    );
+    ));
     expect(loginResult.status).toBe(200);
     if ("authenticated" in loginResult.body) {
       expect(loginResult.body.authenticated).toBe(true);
@@ -81,21 +81,21 @@ describe("Auth State Disk Persistence & Password Reset", () => {
     expect(resetRes.status).toBe(200);
 
     // 3. Old password should fail
-    const oldLoginRes = loginWithCredentialsViaBff(
+    const oldLoginRes = (await loginWithCredentialsViaBff(
       JSON.stringify({
         email: testEmail,
         password: initialPassword,
       }),
-    );
+    ));
     expect(oldLoginRes.status).toBe(401);
 
     // 4. New password should succeed
-    const newLoginRes = loginWithCredentialsViaBff(
+    const newLoginRes = (await loginWithCredentialsViaBff(
       JSON.stringify({
         email: testEmail,
         password: newPassword,
       }),
-    );
+    ));
     expect(newLoginRes.status).toBe(200);
   });
 });

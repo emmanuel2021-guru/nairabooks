@@ -96,8 +96,8 @@ describe("password reset by emailed link", () => {
     const token = tokenIn(mail?.text);
 
     expect(completePasswordResetViaBff(JSON.stringify({ token, password: "Brand#New2026" })).status).toBe(200);
-    expect(loginWithCredentialsViaBff(JSON.stringify({ email, password: "Brand#New2026" })).status).toBe(200);
-    expect(loginWithCredentialsViaBff(JSON.stringify({ email, password: "Owner#2026pass" })).status).toBe(401);
+    expect((await loginWithCredentialsViaBff(JSON.stringify({ email, password: "Brand#New2026" }))).status).toBe(200);
+    expect((await loginWithCredentialsViaBff(JSON.stringify({ email, password: "Owner#2026pass" }))).status).toBe(401);
     // Used once: a second use is refused.
     expect(completePasswordResetViaBff(JSON.stringify({ token, password: "Another#2026x" })).status).toBe(400);
   });
@@ -141,7 +141,7 @@ describe("invites by email", () => {
     expect(mail?.text).toContain("invite=1");
     const token = tokenIn(mail?.text);
     expect(completePasswordResetViaBff(JSON.stringify({ token, password: "Bola#Set2026" })).status).toBe(200);
-    expect(loginWithCredentialsViaBff(JSON.stringify({ email: invitee, password: "Bola#Set2026" })).status).toBe(200);
+    expect((await loginWithCredentialsViaBff(JSON.stringify({ email: invitee, password: "Bola#Set2026" }))).status).toBe(200);
     const state = getLocalAuthState();
     expect(
       state.auditEvents.some((e) => e.action === "INVITE_PASSWORD_SET" && e.workspaceId === workspaceId),
@@ -362,7 +362,7 @@ describe("party opening balances in the ledger", () => {
     );
     expect(res.status).toBe(200);
     const lines = openingLines(workspaceId);
-    expect(total(lines, "1120", "debit")).toBe(50_000);
+    expect(total(lines, "1210", "debit")).toBe(50_000);
     expect(total(lines, "2110", "credit")).toBe(25_000);
     expect(total(lines, "3900", "credit")).toBe(25_000);
     expect(lines.find((l) => l.memo === "Opening balance - Chika Foods")).toBeDefined();
@@ -375,10 +375,10 @@ describe("party opening balances in the ledger", () => {
       workspaceId,
       JSON.stringify([
         {
-          id: "acct-1120",
+          id: "acct-1210",
           module: "accounts",
           name: "Trade Accounts Receivable",
-          code: "1120",
+          code: "1210",
           category: "Assets",
           ifrsElement: "Assets",
           accountLevel: "POSTING",
@@ -391,6 +391,6 @@ describe("party opening balances in the ledger", () => {
       ]),
     );
     const lines = openingLines(workspaceId);
-    expect(total(lines, "1120", "debit")).toBe(50_000);
+    expect(total(lines, "1210", "debit")).toBe(50_000);
   });
 });

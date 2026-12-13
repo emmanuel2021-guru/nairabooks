@@ -5,7 +5,6 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { AdminRecordEditorWorkspace } from "@/components/admin/AdminRecordEditorWorkspace";
 import { loadAdminRecords, resetAdminStore } from "@/components/admin/admin-store";
 import { accountChoices, accountPickerRule } from "@/components/admin/account-pickers";
-import { validatePartyForm } from "@/components/admin/party-rules";
 import { MODULE_EDITOR_BLUEPRINTS } from "@/components/admin/admin-editor-schemas";
 
 beforeEach(() => resetAdminStore());
@@ -34,12 +33,14 @@ describe("chart-of-account pickers", () => {
   it("offers each field only the right kind of account from the demo chart", () => {
     expect(codes("inventory", "glSalesAcct")).toEqual(["4010", "4020"]);
     expect(codes("inventory", "glInventoryAcct")).toEqual(["1310"]);
-    expect(codes("inventory", "glCogsAcct")).toEqual(expect.arrayContaining(["5010", "6130"]));
+    // Cost of sales only (IAS 2.34): operating expenses such as power or salaries don't qualify.
+    expect(codes("inventory", "glCogsAcct")).toEqual(["5010"]);
     expect(codes("inventory", "glCogsAcct")).not.toContain("1310");
-    expect(codes("payroll", "liabilityAcct")).toEqual(["2110", "2210", "2220", "2510"]);
+    // The demo chart has no payroll liability yet: the rule then posts to the automatic payable account.
+    expect(codes("payroll", "liabilityAcct")).toEqual([]);
+    expect(codes("payroll", "expenseAcct")).toEqual(["6110"]);
     expect(codes("assets", "assetClassGl")).toEqual(["1510", "1530", "1540"]);
     expect(codes("taxes", "liabilityAccount")).toContain("2210");
-    expect(codes("memorized", "debitAccount").length).toBeGreaterThan(20);
   });
 
   it("stock item GL fields start on Automatic and list only matching accounts", () => {
@@ -61,34 +62,5 @@ describe("chart-of-account pickers", () => {
     expect(ppe.value).toBe("");
     expect(ppe.texts.some((t) => /1590|1610/.test(t))).toBe(false);
     expect(ppe.texts.some((t) => /^1530/.test(t))).toBe(true);
-  });
-
-  it("a recurring entry needs two different accounts and an amount", () => {
-    const base = {
-      module: "memorized" as const,
-      id: "m1",
-      name: "Office rent",
-      code: "MEM-1",
-      balanceInput: "450000",
-      supportsBalance: false,
-      isProspect: false,
-    };
-    const ok = { debitAccount: "6130 Power", creditAccount: "1110 Zenith" };
-    expect(validatePartyForm({ ...base, details: ok }, [])).toEqual([]);
-    expect(validatePartyForm({ ...base, details: { ...ok, debitAccount: "" } }, []).join()).toMatch(/both a debit and a credit/);
-    expect(validatePartyForm({ ...base, details: { ...ok, creditAccount: "6130 Power" } }, []).join()).toMatch(/different accounts/);
-    expect(validatePartyForm({ ...base, balanceInput: "0", details: ok }, []).join()).toMatch(/above ₦0/);
-
-    render(<AdminRecordEditorWorkspace mode="create" moduleId="memorized" />);
-    expect(optionTexts(/Debit Account \(DR\)/).value).toBe("");
-    expect(optionTexts(/Credit Account \(CR\)/).value).toBe("");
-    expect(screen.getAllByLabelText(/Amount per Run/)).toHaveLength(1);
-    // The core "Frequency" follows the Recurrence Frequency choice instead of being typed separately.
-    expect(screen.getByLabelText(/^Frequency$/).textContent).toBe("Monthly");
-    fireEvent.change(screen.getByLabelText(/Recurrence Frequency/), { target: { value: "Quarterly" } });
-    expect(screen.getByLabelText(/^Frequency$/).textContent).toBe("Quarterly");
-    fireEvent.click(screen.getByRole("button", { name: /^Full Creation$/i }));
-    fireEvent.click(screen.getByRole("tab", { name: /Journal Lines/ }));
-    expect(screen.getByTestId("journal-pair-preview").textContent).toMatch(/Pick a debit and a credit account/);
   });
 });

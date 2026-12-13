@@ -30,10 +30,10 @@ export interface ComposableModuleOption {
  * merged cleanly with each sector's operational & revenue accounts.
  */
 const CORE_NIGERIAN_BACKBONE: readonly AccountPreviewItem[] = [
-  { code: "1010", simpleName: "Cash on Hand / Petty Cash", accountName: "Cash in Hand & Till Float", group: "Assets" },
+  { code: "1105", simpleName: "Cash on Hand / Petty Cash", accountName: "Cash in Hand & Till Float", group: "Assets" },
   { code: "1110", simpleName: "Cash in Zenith / GTBank", accountName: "Operating Bank Accounts (NGN)", group: "Assets" },
   { code: "1115", simpleName: "USD Domiciliary Account", accountName: "Foreign Currency Domiciliary Bank", group: "Assets" },
-  { code: "1130", simpleName: "Rent Paid in Advance", accountName: "Prepaid Rent & Insurance", group: "Assets" },
+  { code: "1230", simpleName: "Rent Paid in Advance", accountName: "Prepaid Rent & Insurance", group: "Assets" },
   { code: "1510", simpleName: "Computers, POS & Fixtures", accountName: "Office Equipment & Shop Fixtures", group: "Assets" },
   { code: "1520", simpleName: "Generators, Solar & Vehicles", accountName: "Plant, Vehicles & Generators", group: "Assets" },
   { code: "1590", simpleName: "Accumulated Wear & Tear", accountName: "Accumulated Depreciation", group: "Assets" },
@@ -76,9 +76,9 @@ export const SECTOR_TEMPLATES: readonly [SectorTemplateOption, ...SectorTemplate
     iconKey: "store",
     enabledBooks: ["Daily POS Close", "Sales Invoice", "7.5% VAT Pot", "Stock Count"],
     accounts: mergeAccounts([
-      { code: "1120", simpleName: "Unpaid Credit Sales", accountName: "Trade Accounts Receivable", group: "Assets" },
+      { code: "1210", simpleName: "Unpaid Credit Sales", accountName: "Trade Accounts Receivable", group: "Assets" },
       { code: "1125", simpleName: "Moniepoint & Paystack Clearing", accountName: "POS & PSP Clearing Receivable", group: "Assets" },
-      { code: "1200", simpleName: "Goods Sitting in Store", accountName: "Retail Merchandise Inventory (IAS 2)", group: "Assets" },
+      { code: "1310", simpleName: "Goods Sitting in Store", accountName: "Retail Merchandise Inventory (IAS 2)", group: "Assets" },
       { code: "4010", simpleName: "Walk-in & Online Sales", accountName: "Retail Store & Online Revenue", group: "Income" },
       { code: "4050", simpleName: "Sales Discounts & Returns", accountName: "Discounts Allowed & Sales Returns", group: "Income" },
       { code: "5010", simpleName: "Cost of Stock Sold", accountName: "Cost of Goods Sold (COGS)", group: "Expenses" },
@@ -93,9 +93,9 @@ export const SECTOR_TEMPLATES: readonly [SectorTemplateOption, ...SectorTemplate
     iconKey: "truck",
     enabledBooks: ["Customer Credit Aging", "Purchase Order", "Warehouse Transfer", "Lorry Freight Log"],
     accounts: mergeAccounts([
-      { code: "1120", simpleName: "Money Distributors Owe", accountName: "Distributor Trade Receivables", group: "Assets" },
-      { code: "1210", simpleName: "Depot Stock Valuation", accountName: "Wholesale Warehouse Inventory", group: "Assets" },
-      { code: "1250", simpleName: "Goods in Transit / Port", accountName: "Imported Stock in Transit (IAS 21)", group: "Assets" },
+      { code: "1210", simpleName: "Money Distributors Owe", accountName: "Distributor Trade Receivables", group: "Assets" },
+      { code: "1310", simpleName: "Depot Stock Valuation", accountName: "Wholesale Warehouse Inventory", group: "Assets" },
+      { code: "1350", simpleName: "Goods in Transit / Port", accountName: "Imported Stock in Transit (IAS 21)", group: "Assets" },
       { code: "4100", simpleName: "Bulk Carton & Depot Sales", accountName: "Wholesale Distribution Revenue", group: "Income" },
       { code: "5010", simpleName: "Landed Cost of Stock Sold", accountName: "Wholesale Cost of Goods Sold", group: "Expenses" },
       { code: "5060", simpleName: "Waybill, Clearing & Haulage", accountName: "Inward Freight & Lorry Logistics", group: "Expenses" },
@@ -109,10 +109,10 @@ export const SECTOR_TEMPLATES: readonly [SectorTemplateOption, ...SectorTemplate
     iconKey: "factory",
     enabledBooks: ["Bill of Materials", "Factory Production Run", "Diesel & Utility Cost", "Finished Goods"],
     accounts: mergeAccounts([
-      { code: "1120", simpleName: "Trade Customer Balances", accountName: "Factory Trade Receivables", group: "Assets" },
-      { code: "1215", simpleName: "Raw Materials in Store", accountName: "Raw Materials Inventory", group: "Assets" },
-      { code: "1220", simpleName: "Unfinished Factory Batch", accountName: "Work-in-Progress (WIP)", group: "Assets" },
-      { code: "1230", simpleName: "Finished Goods Ready to Sell", accountName: "Finished Goods Inventory", group: "Assets" },
+      { code: "1210", simpleName: "Trade Customer Balances", accountName: "Factory Trade Receivables", group: "Assets" },
+      { code: "1320", simpleName: "Raw Materials in Store", accountName: "Raw Materials Inventory", group: "Assets" },
+      { code: "1330", simpleName: "Unfinished Factory Batch", accountName: "Work-in-Progress (WIP)", group: "Assets" },
+      { code: "1340", simpleName: "Finished Goods Ready to Sell", accountName: "Finished Goods Inventory", group: "Assets" },
       { code: "4200", simpleName: "Manufactured Goods Sales", accountName: "Factory Product Revenue", group: "Income" },
       { code: "5100", simpleName: "Cost per Produced Unit", accountName: "Cost of Goods Manufactured (COGM)", group: "Expenses" },
       { code: "5140", simpleName: "Factory Floor Wages & Direct Power", accountName: "Direct Labor & Factory Overheads", group: "Expenses" },
@@ -126,9 +126,9 @@ export const SECTOR_TEMPLATES: readonly [SectorTemplateOption, ...SectorTemplate
     iconKey: "hammer",
     enabledBooks: ["Milestone Certificate", "Site Expense Log", "WHT 2%/5% Tracker", "Retention Pot"],
     accounts: mergeAccounts([
-      { code: "1120", simpleName: "Client Progress Bills", accountName: "Contract Milestones Receivable", group: "Assets" },
-      { code: "1140", simpleName: "Retention Held by Client", accountName: "Contract Retention Asset (IFRS 15)", group: "Assets" },
-      { code: "1340", simpleName: "WHT Certificates Held", accountName: "Withholding Tax Credit Asset", group: "Assets" },
+      { code: "1210", simpleName: "Client Progress Bills", accountName: "Contract Milestones Receivable", group: "Assets" },
+      { code: "1250", simpleName: "Retention Held by Client", accountName: "Contract Retention Asset (IFRS 15)", group: "Assets" },
+      { code: "1220", simpleName: "WHT Certificates Held", accountName: "Withholding Tax Credit Asset", group: "Assets" },
       { code: "2150", simpleName: "Client Advance Mobilization", accountName: "Unearned Mobilization Liability", group: "Liabilities" },
       { code: "4300", simpleName: "Certified Site Revenue", accountName: "Contract Revenue Recognized", group: "Income" },
       { code: "5210", simpleName: "Cement, Steel & Subcontractors", accountName: "Direct Project Site Costs", group: "Expenses" },
@@ -143,8 +143,8 @@ export const SECTOR_TEMPLATES: readonly [SectorTemplateOption, ...SectorTemplate
     iconKey: "briefcase",
     enabledBooks: ["Client Retainer Invoice", "WHT 10% Credit Tracker", "Payroll & Pension", "Fee Notes"],
     accounts: mergeAccounts([
-      { code: "1120", simpleName: "Unpaid Client Invoices", accountName: "Fee Notes Receivable", group: "Assets" },
-      { code: "1340", simpleName: "10% WHT Tax Credits", accountName: "Recoverable WHT Asset (FIRS)", group: "Assets" },
+      { code: "1210", simpleName: "Unpaid Client Invoices", accountName: "Fee Notes Receivable", group: "Assets" },
+      { code: "1220", simpleName: "10% WHT Tax Credits", accountName: "Recoverable WHT Asset (FIRS)", group: "Assets" },
       { code: "2155", simpleName: "Client Pre-Paid Retainers", accountName: "Deferred Retainer Revenue", group: "Liabilities" },
       { code: "4400", simpleName: "Consulting & Retainer Fees", accountName: "Professional Service Revenue", group: "Income" },
       { code: "5320", simpleName: "External Consultants & Freelancers", accountName: "Subcontracted Advisory Costs", group: "Expenses" },
@@ -160,7 +160,7 @@ export const SECTOR_TEMPLATES: readonly [SectorTemplateOption, ...SectorTemplate
     enabledBooks: ["Donor Grant Pots", "Program Spend Log", "WHT Vendor Check", "Donor Audit Export"],
     accounts: mergeAccounts([
       { code: "1112", simpleName: "Ring-Fenced Donor Bank", accountName: "Restricted Donor Bank Account", group: "Assets" },
-      { code: "1135", simpleName: "Pledged Grant Tranches", accountName: "Grants & Pledges Receivable", group: "Assets" },
+      { code: "1240", simpleName: "Pledged Grant Tranches", accountName: "Grants & Pledges Receivable", group: "Assets" },
       { code: "3050", simpleName: "Restricted Donor Reserves", accountName: "Restricted Program Net Assets", group: "Equity" },
       { code: "4500", simpleName: "Grants & Donations Received", accountName: "Restricted & Unrestricted Grants", group: "Income" },
       { code: "5400", simpleName: "Direct Field Program Spend", accountName: "Program Delivery Expenses", group: "Expenses" },
@@ -175,8 +175,8 @@ export const SECTOR_TEMPLATES: readonly [SectorTemplateOption, ...SectorTemplate
     iconKey: "briefcase",
     enabledBooks: ["Term Tuition Schedule", "School Bus Log", "Teacher Payroll", "Uniform & Books Store"],
     accounts: mergeAccounts([
-      { code: "1120", simpleName: "Unpaid Tuition & Term Fees", accountName: "Student Tuition Fees Receivable", group: "Assets" },
-      { code: "1240", simpleName: "Books, Uniforms & Stationery", accountName: "School Books & Uniform Inventory", group: "Assets" },
+      { code: "1210", simpleName: "Unpaid Tuition & Term Fees", accountName: "Student Tuition Fees Receivable", group: "Assets" },
+      { code: "1310", simpleName: "Books, Uniforms & Stationery", accountName: "School Books & Uniform Inventory", group: "Assets" },
       { code: "1530", simpleName: "School Buses & Science Labs", accountName: "School Buses & Laboratory Equipment", group: "Assets" },
       { code: "2160", simpleName: "School Fees Paid in Advance", accountName: "Unearned Term Fees Liability", group: "Liabilities" },
       { code: "4700", simpleName: "Term Tuition & Exam Fees", accountName: "Tuition & Academic Term Revenue", group: "Income" },
@@ -204,7 +204,7 @@ export const COMPOSABLE_MODULES: readonly ComposableModuleOption[] = [
     label: "Restaurant & Kitchen",
     subtitle: "Food cost %, bar stock & consumption tax",
     extraAccounts: [
-      { code: "1205", simpleName: "Kitchen Food & Bar Stock", accountName: "Perishable Food & Beverage Inventory", group: "Assets" },
+      { code: "1360", simpleName: "Kitchen Food & Bar Stock", accountName: "Perishable Food & Beverage Inventory", group: "Assets" },
       { code: "2218", simpleName: "State Consumption Tax (5%)", accountName: "Hotel & Restaurant Consumption Tax", group: "Liabilities" },
       { code: "4630", simpleName: "Diner, Takeout & Bar Sales", accountName: "Food & Beverage Sales Revenue", group: "Income" },
       { code: "5310", simpleName: "Kitchen Ingredients & Cooking Gas", accountName: "Kitchen COGS & Food Cost", group: "Expenses" },
@@ -280,12 +280,17 @@ export interface IfrsGroupClassification {
   readonly ifrsStandard: string;
 }
 
+/**
+ * Each group owns a number block (group code without its trailing zeros): 1100 → 1101–1199,
+ * 1200 → 1201–1299, 3000 → 3001–3999. An account's code decides its group, so the chart
+ * always passes the GL Account editor's range check.
+ */
 const IFRS_GROUP_RULES: readonly {
   readonly match: (code: string) => boolean;
   readonly meta: IfrsGroupClassification;
 }[] = [
   {
-    match: (c) => c.startsWith("10") || c === "1110" || c === "1112" || c === "1115" || c === "1125",
+    match: (c) => c.startsWith("11"),
     meta: {
       groupCode: "1100",
       groupName: "Cash and Cash Equivalents",
@@ -294,7 +299,7 @@ const IFRS_GROUP_RULES: readonly {
     },
   },
   {
-    match: (c) => c === "1120" || c === "1130" || c === "1135" || c === "1140" || c === "1340",
+    match: (c) => c.startsWith("12"),
     meta: {
       groupCode: "1200",
       groupName: "Trade and Other Receivables",
@@ -303,7 +308,7 @@ const IFRS_GROUP_RULES: readonly {
     },
   },
   {
-    match: (c) => c.startsWith("12"),
+    match: (c) => c.startsWith("13"),
     meta: {
       groupCode: "1300",
       groupName: "Inventories",

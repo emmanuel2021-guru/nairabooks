@@ -331,7 +331,7 @@ export function BankReconciliationWorkspace({
         date: sLine.postedDate,
         payeeOrCustomer: activeBankName,
         memo: sLine.description,
-        glAccountCode: sLine.defaultGlCode || (isDeposit ? "1120" : "5140"),
+        glAccountCode: sLine.defaultGlCode || (isDeposit ? "1210" : "5140"),
         debitNgn: isDeposit ? amt : null,
         creditNgn: isDeposit ? null : amt,
       };

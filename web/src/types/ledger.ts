@@ -39,6 +39,8 @@ export interface ChartOfAccount {
   readonly sourcePrimitive: string;
   readonly isSystemLocked: boolean;
   readonly isActive: boolean;
+  /** Set from Admin's posting policy: subledger control account, no manual journal lines. */
+  readonly controlOnly?: boolean;
 }
 
 export interface FiscalPeriod {

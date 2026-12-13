@@ -83,9 +83,9 @@ describe("/api/records/[collection]", () => {
   });
 
   it("rejects saves from read-only roles", async () => {
-    const auditor = loginWithCredentialsViaBff(
+    const auditor = (await loginWithCredentialsViaBff(
       JSON.stringify({ email: "auditor@icanaudit.ng", password: "NairaBooks#2026" }),
-    );
+    ));
     expect(auditor.status).toBe(200);
     const cookie = auditor.setCookie!.split(";")[0]!;
     expect((await get("transactions", cookie)).status).toBe(200);

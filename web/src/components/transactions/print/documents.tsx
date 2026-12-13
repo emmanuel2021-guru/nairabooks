@@ -378,8 +378,8 @@ export function PayslipDocument({ tx, company, party }: PrintDocumentProps) {
             head={["Deductions", "Amount"]}
             rows={[
               ["PAYE tax", naira(slip.paye)],
-              ["Pension (employee 8%)", naira(slip.employeePension)],
-              ["NHF (2.5% of basic)", naira(slip.nhf)],
+              [`Pension (employee ${slip.rates.pensionEmployee}%)`, naira(slip.employeePension)],
+              [`NHF (${slip.rates.nhf}% of basic)`, naira(slip.nhf)],
               [<strong key="d">Total deductions</strong>, <strong key="dv">{naira(deductions)}</strong>],
             ]}
           />
@@ -388,7 +388,7 @@ export function PayslipDocument({ tx, company, party }: PrintDocumentProps) {
       <TotalsBlock rows={[]} highlight={{ label: "Net pay", value: naira(slip.netPay) }} />
       <AmountInWords amount={slip.netPay} />
       <p className="mt-4 text-xs text-slate-600">
-        Your employer also paid {naira(slip.employerPension)} (10%) into your pension, on top of your pay.
+        Your employer also paid {naira(slip.employerPension)} ({slip.rates.pensionEmployer}%) into your pension, on top of your pay.
       </p>
       <Signatures roles={["Authorised by", "Received by (employee)"]} />
     </Paper>

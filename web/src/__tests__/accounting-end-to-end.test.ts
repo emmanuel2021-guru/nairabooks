@@ -67,7 +67,7 @@ function adminRecords(extra: AdminRecord[] = []): AdminRecord[] {
         priceLevel1: "₦30,000",
         lastUnitCost: "₦20,000",
         qtyOnHand: "10",
-        glInventoryAcct: "1200 — Retail Merchandise Inventory",
+        glInventoryAcct: "1310 — Retail Merchandise Inventory",
         glCogsAcct: "5010 — Cost of Goods Sold",
       },
     },
@@ -155,7 +155,7 @@ beforeAll(() => {
 describe("1. creating a company", () => {
   it("starts with its sector chart of accounts and empty, balanced books", async () => {
     const chart = await fetchChartOfAccounts(workspaceId);
-    expect(chart.map((a) => a.code)).toEqual(expect.arrayContaining(["1010", "1110", "1120", "1200", "2110", "4010", "5010"]));
+    expect(chart.map((a) => a.code)).toEqual(expect.arrayContaining(["1105", "1110", "1210", "1310", "2110", "4010", "5010"]));
     const p = await pkg();
     expect(p.trialBalance).toEqual([]);
     expect(p.isBalanced).toBe(true);
@@ -295,10 +295,10 @@ describe("6. reports reflect what was entered", () => {
     //       -366,500 net pay -100,000 payroll batch +3,000 void -3,000 payment run
     expect(net(p, "1110")).toBe(543_750);
     // Receivables: +64,500 -64,500 -30,000 credit +1,000 finance charge +5,000 time invoice
-    expect(net(p, "1120")).toBe(-24_000);
+    expect(net(p, "1210")).toBe(-24_000);
     // Inventory: +200,000 opening stock (10 bags x 20,000) -40,000 COGS +100,000 received
     //            -20,000 returned to supplier +20,000 customer return -20,000 shrinkage
-    expect(net(p, "1200")).toBe(240_000);
+    expect(net(p, "1310")).toBe(240_000);
     // Payables: +51,250 -51,250 +100,000 -20,000 +3,000 void -3,000 run
     expect(net(p, "2110")).toBe(-80_000);
     expect(net(p, "2210")).toBe(-4_500); // output VAT

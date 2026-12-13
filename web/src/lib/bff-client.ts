@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 import { readDocument, writeDocument } from "@/lib/persistence";
 import { convertToNgnKobo, formatKobo, parseMoneyToKobo, parseRateScaled } from "@/lib/decimal";
+import { CONTROL_ONLY_POLICY } from "@/components/admin/account-rules";
 import {
   SECTOR_TEMPLATES,
   getIfrsGroupForAccount,
@@ -562,7 +563,7 @@ function getTailoredBffAccounts(targetWs: string): ChartOfAccount[] {
       category,
       ifrsTag: groupMeta.ifrsStandard,
       sourcePrimitive: "BOOKKEEPING_AND_LEDGER",
-      isSystemLocked: ["1010", "1110", "2210", "3010"].includes(acc.code),
+      isSystemLocked: ["1105", "1110", "2210", "3010"].includes(acc.code),
       isActive: true,
     };
   });
@@ -1781,6 +1782,19 @@ function stockItemsForWorkspace(workspaceId: string): PostingStockItem[] {
   );
 }
 
+/** The workspace's saved transactions, so stock sold is costed from the purchases before it. */
+function transactionsForWorkspace(workspaceId: string): PostingTransactionInput[] {
+  const records = readDocument<unknown>(`records:transactions:${workspaceId}`);
+  if (!Array.isArray(records)) return [];
+  return records.filter(
+    (r): r is PostingTransactionInput =>
+      typeof r === "object" &&
+      r !== null &&
+      typeof (r as { typeId?: unknown }).typeId === "string" &&
+      typeof (r as { date?: unknown }).date === "string",
+  );
+}
+
 function isIsoDate(value: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
 }
@@ -1930,6 +1944,7 @@ export async function postStandardTransactionViaBff(
   const plan = buildPostingPlan(input, {
     chart: state.accounts,
     stockItems: stockItemsForWorkspace(targetWs),
+    history: transactionsForWorkspace(targetWs),
   });
 
   if (plan.kind === "error") {
@@ -2026,15 +2041,17 @@ interface AdminAccountLike {
   readonly accountLevel?: unknown;
   readonly primaryMetricValue?: unknown;
   readonly balanceSide?: unknown;
+  readonly details?: { readonly allowDirectPosting?: unknown };
 }
+
+const isTradeReceivable = (a: ChartOfAccount) =>
+  a.category === "ASSET" && /receivable|debtor/i.test(a.name) && !/wht|tax|clearing|pos|psp|grant|pledge|retention/i.test(a.name);
 
 /** Trade Receivables (customers) or Trade Payables (vendors), added to the chart if missing. */
 function partyControlAccount(state: LocalBffState, workspaceId: string, isCustomer: boolean): string {
   const found = isCustomer
-    ? state.accounts.find((a) => a.code === "1120") ??
-      state.accounts.find(
-        (a) => a.category === "ASSET" && /receivable/i.test(a.name) && !/wht|tax/i.test(a.name),
-      )
+    ? state.accounts.find((a) => ["1210", "1120"].includes(a.code) && isTradeReceivable(a)) ??
+      state.accounts.find(isTradeReceivable)
     : state.accounts.find((a) => a.code === "2110") ??
       state.accounts.find(
         (a) => a.category === "LIABILITY" && /payable/i.test(a.name) && /trade|supplier|account/i.test(a.name),
@@ -2044,7 +2061,7 @@ function partyControlAccount(state: LocalBffState, workspaceId: string, isCustom
     state,
     workspaceId,
     isCustomer
-      ? { code: "1120", name: "Trade Accounts Receivable", category: "ASSET", ifrsTag: "TRADE_RECEIVABLES" }
+      ? { code: "1210", name: "Trade Accounts Receivable", category: "ASSET", ifrsTag: "TRADE_RECEIVABLES" }
       : { code: "2110", name: "Trade Accounts Payable", category: "LIABILITY", ifrsTag: "TRADE_PAYABLES" },
   ).code;
 }
@@ -2088,6 +2105,12 @@ export async function syncChartFromAdminRecords(
     } else if (state.accounts[idx]!.name !== name) {
       state.accounts[idx] = { ...state.accounts[idx]!, name };
     }
+    // Admin's posting policy: control accounts take no manual journal lines.
+    const controlOnly = rec.details?.allowDirectPosting === CONTROL_ONLY_POLICY;
+    const at = state.accounts.findIndex((a) => a.code === code);
+    if (at !== -1 && (state.accounts[at]!.controlOnly === true) !== controlOnly) {
+      state.accounts[at] = { ...state.accounts[at]!, controlOnly };
+    }
 
     const metric = typeof rec.primaryMetricValue === "string" ? rec.primaryMetricValue : "";
     const kobo = toKobo(toAmount(metric));
@@ -2112,7 +2135,7 @@ export async function syncChartFromAdminRecords(
       typeof r === "object" && r !== null && (r as { module?: unknown }).module === "inventory",
   );
   const inventoryAccount =
-    state.accounts.find((a) => a.code === "1200") ??
+    state.accounts.find((a) => ["1310", "1200"].includes(a.code) && /inventor|stock/i.test(a.name)) ??
     state.accounts.find((a) => a.category === "ASSET" && /inventor|stock/i.test(a.name));
   for (const item of stockItems) {
     if (!isTrackedStockItem(item)) continue;

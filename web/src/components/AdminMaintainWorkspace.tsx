@@ -1,9 +1,11 @@
 "use client";
 
+import { memberPayload } from "@/components/admin/user-rules";
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { MotionConfig, motion, useReducedMotion } from "framer-motion";
 import {
+  AlertTriangle,
   Archive,
   Building2,
   CheckCircle2,
@@ -45,8 +47,28 @@ import {
   saveCompanySettingsInStore,
   toggleAdminRecordActiveInStore,
 } from "@/components/admin/admin-store";
+import {
+  COMPANY_SECTION_FIELDS,
+  FUNCTIONAL_CURRENCY_LABEL,
+  PAYMENT_TERMS_OPTIONS,
+  VAT_RULE_OPTIONS,
+  companySetupChecklist,
+  deactivationBlocker,
+  ledgerBalanceByCode,
+  normalizeCompanySection,
+  setupCompletePct,
+  validateCompanySection,
+  type CompanyField,
+  type CompanySectionId,
+  type FieldErrors,
+} from "@/components/admin/company-settings-rules";
 import { withLivePartyBalances } from "@/components/admin/party-balances";
+import { budgetVsActual, type BudgetResult } from "@/components/admin/budget-actuals";
+import { fiscalStartIndex } from "@/components/admin/budget-rules";
+import { BudgetStatusPill } from "@/components/admin/AdminEditorWidgets";
+import { postedLedgerMovements } from "@/components/reports/ledger-report-rows";
 import { DashboardPageHeader } from "@/components/workspace/DashboardKit";
+import { MemorizedDueBanner } from "@/components/admin/MemorizedEditorParts";
 import {
   loadTransactions,
   TRANSACTIONS_STORE_EVENT,
@@ -81,15 +103,31 @@ function renderMetricWithSide(label: string, value: string, side?: "DR" | "CR") 
   );
 }
 
-export function AdminMaintainWorkspace({
+/**
+ * Records, transactions and company settings live in browser storage, so the server can't know
+ * the counts this page shows. Render after mount so the first client render matches the server HTML.
+ */
+export function AdminMaintainWorkspace(props: React.ComponentProps<typeof AdminMaintainWorkspaceView>) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  if (!mounted) {
+    return <div className="min-h-[50vh]" aria-busy="true" aria-label="Opening Maintain & Admin Studio" />;
+  }
+  return <AdminMaintainWorkspaceView {...props} />;
+}
+
+function AdminMaintainWorkspaceView({
   workspaceId,
   workspaceName,
   workspaceRc,
   businessType,
   initialModule,
   companyDefaults,
+  emailProvider,
 }: {
   readonly companyDefaults?: CompanySettingsDefaults;
+  /** How this server delivers email (from its environment), shown on Email Setup. */
+  readonly emailProvider?: "resend" | "outbox" | "none";
   readonly workspaceId?: string;
   readonly workspaceName: string;
   readonly workspaceRc: string;
@@ -155,6 +193,45 @@ export function AdminMaintainWorkspace({
     loadCompanySettings(workspaceName, workspaceRc, effectiveWsId, companyDefaults),
   );
 
+  // Budgets: live status from the posted books (worked out after mount: it reads browser storage).
+  const [budgetResults, setBudgetResults] = useState<ReadonlyMap<string, BudgetResult>>(new Map());
+  useEffect(() => {
+    const budgets = storedRecords.filter((r) => r.module === "budgets");
+    if (budgets.length === 0) return setBudgetResults(new Map());
+    const movements = postedLedgerMovements();
+    const startIdx = fiscalStartIndex(companySettings.fiscalStartMonth);
+    setBudgetResults(new Map(budgets.map((b) => [b.id, budgetVsActual(b, movements, { startIdx })])));
+  }, [storedRecords, transactions, companySettings.fiscalStartMonth]);
+
+  // Unsaved edits per field, on top of the saved settings. Each tab's Save writes only its own
+  // fields, so edits on another tab stay unsaved (and are marked) until that tab is saved.
+  const [settingsEdits, setSettingsEdits] = useState<Partial<Record<CompanyField, string>>>({});
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const draftSettings = useMemo(
+    () => ({ ...companySettings, ...settingsEdits }) as CompanySettingsBundle,
+    [companySettings, settingsEdits],
+  );
+  const dirtySections = useMemo(() => {
+    const dirty = new Set<CompanySectionId>();
+    for (const [section, fields] of Object.entries(COMPANY_SECTION_FIELDS) as [CompanySectionId, readonly CompanyField[]][]) {
+      if (fields.some((f) => f in settingsEdits && (settingsEdits[f] ?? "") !== ((companySettings[f] as string | undefined) ?? ""))) {
+        dirty.add(section);
+      }
+    }
+    return dirty;
+  }, [settingsEdits, companySettings]);
+  function setSettingField(field: CompanyField, value: string) {
+    setSettingsEdits((e) => ({ ...e, [field]: value }));
+    setFieldErrors((errs) => {
+      if (!errs[field]) return errs;
+      const next = { ...errs };
+      delete next[field];
+      return next;
+    });
+  }
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
+  const [blockedMessage, setBlockedMessage] = useState<string | null>(null);
+
   const [ifrsFilter, setIfrsFilter] = useState<"All" | IfrsElement>("All");
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [isGroupedView, setIsGroupedView] = useState<boolean>(true);
@@ -187,16 +264,21 @@ export function AdminMaintainWorkspace({
   );
 
   const inactiveRecordsCount = records.length - activeRecordsCount;
-  const setupHealthPct =
-    records.length === 0
-      ? 0
-      : Math.min(100, Math.max(10, 82 + Math.min(18, activeRecordsCount - 20)));
+  // Setup is measured by what invoices, statements and tax filings need, not by record counts.
+  const setupChecklist = useMemo(
+    () => companySetupChecklist(companySettings, records),
+    [companySettings, records],
+  );
+  const setupHealthPct = setupCompletePct(setupChecklist);
+  const setupMissing = setupChecklist.filter((i) => !i.done).map((i) => i.label);
 
   const visibleRecords = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     const base =
       activeModule === "inactive"
-        ? records
+        ? records.filter((r) =>
+            statusFilter === "all" ? true : statusFilter === "active" ? r.isActive : !r.isActive,
+          )
         : records.filter((r) => r.module === activeModule);
 
     if (!query) return base;
@@ -208,7 +290,7 @@ export function AdminMaintainWorkspace({
         r.contactOrNote.toLowerCase().includes(query) ||
         (r.ifrsStandard ?? "").toLowerCase().includes(query),
     );
-  }, [records, activeModule, searchQuery]);
+  }, [records, activeModule, searchQuery, statusFilter]);
 
   const accountsHierarchy = useMemo(() => {
     if (activeModule !== "accounts") {
@@ -291,15 +373,61 @@ export function AdminMaintainWorkspace({
     });
   }, [visibleRecords, isGroupableModule]);
 
+  /** Switch tab: clears the search and old messages, and keeps the tab in the URL for reloads. */
+  function selectModule(moduleId: AdminModuleId) {
+    setActiveModule(moduleId);
+    setSearchQuery("");
+    setToastMessage(null);
+    setBlockedMessage(null);
+    setFieldErrors({});
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("module", moduleId);
+      window.history.replaceState(window.history.state, "", url);
+    } catch {
+      // URL update is a convenience only
+    }
+  }
+
   function handleSelectPillar(pillarId: AdminPillarId) {
     setActivePillar(pillarId);
     const firstMod = ADMIN_MODULES.find((m) => m.pillar === pillarId);
     if (firstMod) {
-      setActiveModule(firstMod.id);
+      selectModule(firstMod.id);
     }
   }
 
-  function handleToggleRecordActive(recordId: string) {
+  async function handleToggleRecordActive(recordId: string) {
+    const target = records.find((r) => r.id === recordId);
+    if (target?.isActive) {
+      const blocker = deactivationBlocker(target, records, ledgerBalanceByCode(postedLedgerMovements()));
+      if (blocker) {
+        setToastMessage(null);
+        setBlockedMessage(blocker);
+        return;
+      }
+    }
+    // Team users are sign-ins: switching one off (or on) changes whether they can sign in.
+    if (target?.module === "users" && target.details?.workEmail) {
+      try {
+        const res = await fetch("/api/auth/members", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(memberPayload(target.name, !target.isActive, target.details)),
+        });
+        if (!res.ok) {
+          const body = (await res.json().catch(() => ({}))) as { message?: string };
+          setToastMessage(null);
+          setBlockedMessage(body.message ?? "Their sign-in could not be changed.");
+          return;
+        }
+      } catch {
+        setToastMessage(null);
+        setBlockedMessage("Could not reach the server to change their sign-in. Try again.");
+        return;
+      }
+    }
+    setBlockedMessage(null);
     const { records: nextRecords, updated } = toggleAdminRecordActiveInStore(recordId, effectiveWsId);
     setRecords(nextRecords);
     setRecentlySavedId(recordId);
@@ -319,10 +447,80 @@ export function AdminMaintainWorkspace({
     }));
   }
 
-  function handleSaveCompanySettings(e: React.FormEvent, sectionLabel: string) {
+  function handleSaveCompanySettings(
+    e: React.FormEvent,
+    section: CompanySectionId,
+    sectionLabel: string,
+  ) {
     e.preventDefault();
-    saveCompanySettingsInStore(companySettings, effectiveWsId);
-    setToastMessage(`Saved ${sectionLabel} for ${companySettings.legalName}.`);
+    const errors = validateCompanySection(section, draftSettings);
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      setToastMessage(null);
+      setBlockedMessage(
+        `${sectionLabel} was not saved: fix the ${Object.keys(errors).length === 1 ? "field" : "fields"} marked below.`,
+      );
+      const first = Object.keys(errors)[0];
+      const el = first ? document.querySelector<HTMLElement>(`[data-field="${first}"]`) : null;
+      el?.focus();
+      return;
+    }
+    const next = { ...companySettings, ...normalizeCompanySection(section, draftSettings) };
+    saveCompanySettingsInStore(next, effectiveWsId);
+    setCompanySettings(next);
+    setSettingsEdits((edits) => {
+      const rest = { ...edits };
+      for (const f of COMPANY_SECTION_FIELDS[section]) delete rest[f];
+      return rest;
+    });
+    setFieldErrors({});
+    setBlockedMessage(null);
+    setToastMessage(`Saved ${sectionLabel} for ${next.legalName}.`);
+  }
+
+  /** A labelled text field of the company settings, with its error message. */
+  function settingsInput(
+    field: CompanyField,
+    label: string,
+    id: string,
+    opts: { type?: string; placeholder?: string; inputMode?: "numeric" | "email"; maxLength?: number; required?: boolean; wide?: boolean } = {},
+  ) {
+    const error = fieldErrors[field];
+    return (
+      <div key={field} className={opts.wide ? "sm:col-span-2" : undefined}>
+        <label htmlFor={id} className="block text-xs font-semibold text-ink">
+          {label}
+          {opts.required ? <span className="text-destructive" aria-hidden="true"> *</span> : null}
+        </label>
+        <input
+          id={id}
+          data-field={field}
+          type={opts.type ?? "text"}
+          inputMode={opts.inputMode}
+          maxLength={opts.maxLength}
+          placeholder={opts.placeholder}
+          required={opts.required}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
+          value={(draftSettings[field] as string | undefined) ?? ""}
+          onChange={(e) => setSettingField(field, e.target.value)}
+          className={`mt-1.5 min-h-[44px] w-full rounded-xl border bg-surfaceAlt px-3.5 text-sm text-ink ${
+            error ? "border-destructive" : "border-borderInteractive"
+          }`}
+        />
+        {error ? (
+          <p id={`${id}-error`} className="mt-1 text-xs font-medium text-destructive">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    );
+  }
+
+  function unsavedNote(section: CompanySectionId) {
+    return dirtySections.has(section) ? (
+      <span className="mr-auto self-center text-xs font-medium text-mutedInk">Unsaved changes</span>
+    ) : null;
   }
 
   return (
@@ -371,6 +569,26 @@ export function AdminMaintainWorkspace({
             </motion.div>
           ) : null}
 
+          {/* Blocked action or failed save: says what to fix */}
+          {blockedMessage ? (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-3 rounded-2xl border border-destructive/30 bg-destructiveSoft px-4 py-3 text-xs font-semibold text-destructiveSoftInk"
+            >
+              <span className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {blockedMessage}
+              </span>
+              <button
+                type="button"
+                onClick={() => setBlockedMessage(null)}
+                className="min-h-[32px] shrink-0 rounded-full px-3 text-xs font-semibold hover:bg-white/40"
+              >
+                Dismiss
+              </button>
+            </div>
+          ) : null}
+
           {/* Module selector (segmented track, like Transactions pillars) + search */}
           <section aria-label="Maintain category selector" className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex w-full max-w-full items-center gap-1 overflow-x-auto rounded-full bg-surfaceAlt p-1 no-scrollbar lg:w-auto">
@@ -387,17 +605,34 @@ export function AdminMaintainWorkspace({
                     key={mod.id}
                     type="button"
                     aria-pressed={isModActive}
-                    onClick={() => setActiveModule(mod.id)}
+                    onClick={() => selectModule(mod.id)}
                     className={`inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-full px-4 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
                       isModActive ? "bg-surface text-ink shadow-card" : "text-mutedInk hover:text-ink"
                     }`}
                   >
                     <span>{mod.label}</span>
-                    {count !== null && <span className="tabular-nums text-xs text-mutedInk">{count}</span>}
+                    {count !== null && (
+                      <span
+                        className="tabular-nums text-xs text-mutedInk"
+                        aria-label={mod.mode === "archive" ? `${count} inactive` : undefined}
+                      >
+                        {count}
+                      </span>
+                    )}
+                    {dirtySections.has(mod.id as CompanySectionId) && (
+                      <span
+                        className="h-1.5 w-1.5 rounded-full bg-warning"
+                        role="img"
+                        aria-label="unsaved changes"
+                        title="Unsaved changes"
+                      />
+                    )}
                   </button>
                 );
               })}
             </div>
+            {/* Search filters record lists; the settings forms have nothing to search. */}
+            {currentModuleMeta.mode !== "settings" && (
               <div className="relative w-full shrink-0 lg:w-72">
                 <Search
                   className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-mutedInk "
@@ -415,6 +650,7 @@ export function AdminMaintainWorkspace({
                   className="min-h-[44px] w-full rounded-full border border-borderSubtle bg-surface pl-10 pr-4 text-sm text-ink placeholder:text-mutedInk focus:border-ink focus:outline-none"
                 />
               </div>
+            )}
           </section>
 
           {/* Active Workspace Canvas */}
@@ -442,6 +678,33 @@ export function AdminMaintainWorkspace({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {currentModuleMeta.mode === "archive" && (
+                  <div
+                    role="group"
+                    aria-label="Show records by status"
+                    className="inline-flex items-center rounded-full bg-surfaceAlt p-1"
+                  >
+                    {(
+                      [
+                        ["all", `All (${records.length})`],
+                        ["active", `Active (${activeRecordsCount})`],
+                        ["inactive", `Inactive (${inactiveRecordsCount})`],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={statusFilter === value}
+                        onClick={() => setStatusFilter(value)}
+                        className={`min-h-[36px] rounded-full px-3 text-sm font-medium transition-colors ${
+                          statusFilter === value ? "bg-surface text-ink shadow-card" : "text-mutedInk hover:text-ink"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {isGroupableModule && (
                   <div
                     role="group"
@@ -486,6 +749,8 @@ export function AdminMaintainWorkspace({
                 )}
               </div>
             </div>
+
+            {activeModule === "memorized" && <MemorizedDueBanner records={storedRecords} />}
 
             {/* Mode A & B: Top-to-Down Outline List (with IFRS Group -> Individual Outline for Chart of Accounts) */}
             {(currentModuleMeta.mode === "records" ||
@@ -653,7 +918,7 @@ export function AdminMaintainWorkspace({
                                           </p>
                                           <Switch
                                             checked={acc.isActive}
-                                            onCheckedChange={() => handleToggleRecordActive(acc.id)}
+                                            onCheckedChange={() => void handleToggleRecordActive(acc.id)}
                                             aria-label={`Toggle active state for ${acc.name}`}
                                           />
                                           <Link
@@ -703,7 +968,7 @@ export function AdminMaintainWorkspace({
                                   </p>
                                   <Switch
                                     checked={rec.isActive}
-                                    onCheckedChange={() => handleToggleRecordActive(rec.id)}
+                                    onCheckedChange={() => void handleToggleRecordActive(rec.id)}
                                     aria-label={`Toggle active state for ${rec.name}`}
                                   />
                                   <Link
@@ -833,7 +1098,7 @@ export function AdminMaintainWorkspace({
 
                                       <Switch
                                         checked={rec.isActive}
-                                        onCheckedChange={() => handleToggleRecordActive(rec.id)}
+                                        onCheckedChange={() => void handleToggleRecordActive(rec.id)}
                                         aria-label={`Toggle active state for ${rec.name}`}
                                       />
 
@@ -884,6 +1149,12 @@ export function AdminMaintainWorkspace({
                               <Badge variant={rec.isActive ? "emerald" : "outline"}>
                                 {rec.isActive ? "Active" : "Inactive"}
                               </Badge>
+                              {rec.module === "budgets" && budgetResults.get(rec.id) && (
+                                <BudgetStatusPill
+                                  status={budgetResults.get(rec.id)!.status}
+                                  usedPct={budgetResults.get(rec.id)!.ytdUsedPct}
+                                />
+                              )}
                               {activeModule === "inactive" && (
                                 <span className="rounded bg-surfaceSubtle/70 px-2 py-0.5 tabular-nums text-xs text-mutedInk">
                                   {rec.module}
@@ -910,7 +1181,7 @@ export function AdminMaintainWorkspace({
 
                             <Switch
                               checked={rec.isActive}
-                              onCheckedChange={() => handleToggleRecordActive(rec.id)}
+                              onCheckedChange={() => void handleToggleRecordActive(rec.id)}
                               aria-label={`Toggle active state for ${rec.name}`}
                             />
 
@@ -943,94 +1214,56 @@ export function AdminMaintainWorkspace({
             {/* Mode C1: Company Information Editor */}
             {activeModule === "company" && (
               <form
-                onSubmit={(e) => handleSaveCompanySettings(e, "Company Information")}
+                noValidate
+                onSubmit={(e) => handleSaveCompanySettings(e, "company", "Company Information")}
                 className="mt-6 grid gap-5 sm:grid-cols-2"
               >
+                {setupMissing.length > 0 && (
+                  <p
+                    data-testid="setup-missing"
+                    className="sm:col-span-2 rounded-xl bg-warningSoft px-4 py-2.5 text-xs font-medium text-warningSoftInk"
+                  >
+                    Setup {setupHealthPct}% complete. Still needed on invoices and filings: {setupMissing.join(", ")}.
+                  </p>
+                )}
                 <div className="sm:col-span-2 flex items-center gap-2 text-xs font-semibold text-positive">
                   <Building2 className="h-4 w-4" aria-hidden="true" />
                   <span>CAC Entity Identity &amp; Statutory Registration</span>
                 </div>
+                {settingsInput("legalName", "Legal Business Name", "comp-legal", { required: true })}
+                {settingsInput("rcNumber", "CAC RC Number", "comp-rc", { required: true, placeholder: "RC 1482910" })}
+                {settingsInput("tinNumber", "Federal TIN (NRS)", "comp-tin", { placeholder: "12345678-0001" })}
+                {settingsInput("cityState", "Primary Business Address", "comp-city", {
+                  placeholder: "e.g. 12 Adeola Odeku St, Victoria Island, Lagos",
+                })}
                 <div>
-                  <label htmlFor="comp-legal" className="block text-xs font-semibold text-ink">
-                    Legal Business Name
-                  </label>
-                  <input
-                    id="comp-legal"
-                    value={companySettings.legalName}
-                    onChange={(e) =>
-                      setCompanySettings((s) => ({ ...s, legalName: e.target.value }))
-                    }
-                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 text-sm text-ink"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="comp-rc" className="block text-xs font-semibold text-ink">
-                    CAC RC Number
-                  </label>
-                  <input
-                    id="comp-rc"
-                    value={companySettings.rcNumber}
-                    onChange={(e) =>
-                      setCompanySettings((s) => ({ ...s, rcNumber: e.target.value }))
-                    }
-                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 tabular-nums text-sm text-ink"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="comp-tin" className="block text-xs font-semibold text-ink">
-                    Federal TIN (NRS)
-                  </label>
-                  <input
-                    id="comp-tin"
-                    value={companySettings.tinNumber}
-                    onChange={(e) =>
-                      setCompanySettings((s) => ({ ...s, tinNumber: e.target.value }))
-                    }
-                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 tabular-nums text-sm text-ink"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="comp-city" className="block text-xs font-semibold text-ink">
-                    Primary Business Address
-                  </label>
-                  <input
-                    id="comp-city"
-                    value={companySettings.cityState}
-                    onChange={(e) =>
-                      setCompanySettings((s) => ({ ...s, cityState: e.target.value }))
-                    }
-                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 text-sm text-ink"
-                  />
+                  <p className="block text-xs font-semibold text-ink">Financial year</p>
+                  <p
+                    id="comp-fiscal"
+                    className="mt-1.5 flex min-h-[44px] items-center rounded-xl border border-borderSubtle bg-surface px-3.5 text-sm text-ink"
+                  >
+                    Starts {companySettings.fiscalStartMonth}
+                  </p>
+                  <p className="mt-1 text-xs text-mutedInk">
+                    Set when the company was created. Changing a year end needs a transitional period and a year-end close, so it isn&apos;t edited here.
+                  </p>
                 </div>
                 <div className="sm:col-span-2 pt-2 text-xs font-semibold text-positive">
                   Signatories and bank details for printed statements and invoices
                 </div>
-                {(
-                  [
-                    ["signatoryOneName", "First signatory name", "comp-sig1-name"],
-                    ["signatoryOneTitle", "First signatory title", "comp-sig1-title"],
-                    ["signatoryTwoName", "Second signatory name", "comp-sig2-name"],
-                    ["signatoryTwoTitle", "Second signatory title", "comp-sig2-title"],
-                    ["bankName", "Bank name (for invoices)", "comp-bank-name"],
-                    ["bankAccountName", "Account name", "comp-bank-account-name"],
-                    ["bankAccountNumber", "Account number (NUBAN)", "comp-bank-account-number"],
-                  ] as const
-                ).map(([field, label, id]) => (
-                  <div key={field}>
-                    <label htmlFor={id} className="block text-xs font-semibold text-ink">
-                      {label}
-                    </label>
-                    <input
-                      id={id}
-                      value={companySettings[field] ?? ""}
-                      onChange={(e) =>
-                        setCompanySettings((s) => ({ ...s, [field]: e.target.value }))
-                      }
-                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 text-sm text-ink"
-                    />
-                  </div>
-                ))}
-                <div className="sm:col-span-2 flex justify-end pt-2">
+                {settingsInput("signatoryOneName", "First signatory name", "comp-sig1-name")}
+                {settingsInput("signatoryOneTitle", "First signatory title", "comp-sig1-title")}
+                {settingsInput("signatoryTwoName", "Second signatory name", "comp-sig2-name")}
+                {settingsInput("signatoryTwoTitle", "Second signatory title", "comp-sig2-title")}
+                {settingsInput("bankName", "Bank name (for invoices)", "comp-bank-name")}
+                {settingsInput("bankAccountName", "Account name", "comp-bank-account-name")}
+                {settingsInput("bankAccountNumber", "Account number (NUBAN)", "comp-bank-account-number", {
+                  inputMode: "numeric",
+                  maxLength: 12,
+                  placeholder: "10 digits",
+                })}
+                <div className="sm:col-span-2 flex items-center justify-end gap-3 pt-2">
+                  {unsavedNote("company")}
                   <Button type="submit" variant="emerald" className="rounded-full">
                     Save Company Information
                   </Button>
@@ -1041,54 +1274,39 @@ export function AdminMaintainWorkspace({
             {/* Mode C2: Email Setup Editor */}
             {activeModule === "email" && (
               <form
-                onSubmit={(e) => handleSaveCompanySettings(e, "Email Setup")}
+                noValidate
+                onSubmit={(e) => handleSaveCompanySettings(e, "email", "Email Setup")}
                 className="mt-6 grid gap-5 sm:grid-cols-2"
               >
                 <div className="sm:col-span-2 flex items-center gap-2 text-xs font-semibold text-positive">
                   <Mail className="h-4 w-4" aria-hidden="true" />
                   <span>Invoice Delivery &amp; Payment Reminder Mailer</span>
                 </div>
-                <div>
-                  <label htmlFor="mail-sender" className="block text-xs font-semibold text-ink">
-                    Display Sender Name
-                  </label>
-                  <input
-                    id="mail-sender"
-                    value={companySettings.senderName}
-                    onChange={(e) =>
-                      setCompanySettings((s) => ({ ...s, senderName: e.target.value }))
-                    }
-                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 text-sm text-ink"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="mail-reply" className="block text-xs font-semibold text-ink">
-                    Reply-To Work Email
-                  </label>
-                  <input
-                    id="mail-reply"
-                    type="email"
-                    value={companySettings.replyToEmail}
-                    onChange={(e) =>
-                      setCompanySettings((s) => ({ ...s, replyToEmail: e.target.value }))
-                    }
-                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 text-sm text-ink"
-                  />
-                </div>
+                {settingsInput("senderName", "Display Sender Name", "mail-sender", { required: true })}
+                {settingsInput("replyToEmail", "Reply-To Work Email", "mail-reply", {
+                  type: "email",
+                  inputMode: "email",
+                  placeholder: "accounts@yourcompany.ng",
+                })}
                 <div className="sm:col-span-2">
-                  <label htmlFor="mail-relay" className="block text-xs font-semibold text-ink">
-                    Outbound Delivery Channel
-                  </label>
-                  <input
+                  <p className="block text-xs font-semibold text-ink">Outbound Delivery Channel</p>
+                  <p
                     id="mail-relay"
-                    value={companySettings.relayMode}
-                    onChange={(e) =>
-                      setCompanySettings((s) => ({ ...s, relayMode: e.target.value }))
-                    }
-                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 text-sm text-ink"
-                  />
+                    data-testid="mail-relay-status"
+                    className="mt-1.5 flex min-h-[44px] items-center rounded-xl border border-borderSubtle bg-surface px-3.5 text-sm text-ink"
+                  >
+                    {emailProvider === "resend"
+                      ? "Live delivery through Resend (server email settings are configured)"
+                      : emailProvider === "none"
+                        ? "Not configured: emails can't be sent until the server's email settings are added"
+                        : "Development outbox: emails are kept at /dev/outbox, not sent to customers"}
+                  </p>
+                  <p className="mt-1 text-xs text-mutedInk">
+                    Set by the server&apos;s email settings, not on this page.
+                  </p>
                 </div>
-                <div className="sm:col-span-2 flex justify-end pt-2">
+                <div className="sm:col-span-2 flex items-center justify-end gap-3 pt-2">
+                  {unsavedNote("email")}
                   <Button type="submit" variant="emerald" className="rounded-full">
                     Save Email Setup
                   </Button>
@@ -1099,53 +1317,88 @@ export function AdminMaintainWorkspace({
             {/* Mode C3: Default Information Editor */}
             {activeModule === "defaults" && (
               <form
-                onSubmit={(e) => handleSaveCompanySettings(e, "Default Information")}
+                noValidate
+                onSubmit={(e) => handleSaveCompanySettings(e, "defaults", "Default Information")}
                 className="mt-6 grid gap-5 sm:grid-cols-2"
               >
                 <div className="sm:col-span-2 flex items-center gap-2 text-xs font-semibold text-positive">
                   <Settings2 className="h-4 w-4" aria-hidden="true" />
                   <span>Workspace Currency, Invoice Terms &amp; VAT Handling</span>
                 </div>
-                <div>
-                  <label htmlFor="def-terms" className="block text-xs font-semibold text-ink">
-                    Default Customer Payment Terms
-                  </label>
-                  <input
-                    id="def-terms"
-                    value={companySettings.defaultTerms}
-                    onChange={(e) =>
-                      setCompanySettings((s) => ({ ...s, defaultTerms: e.target.value }))
-                    }
-                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 text-sm text-ink"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="def-vat" className="block text-xs font-semibold text-ink">
-                    Default Tax &amp; VAT Handling
-                  </label>
-                  <input
-                    id="def-vat"
-                    value={companySettings.defaultVatRule}
-                    onChange={(e) =>
-                      setCompanySettings((s) => ({ ...s, defaultVatRule: e.target.value }))
-                    }
-                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 text-sm text-ink"
-                  />
-                </div>
+                {(
+                  [
+                    [
+                      "defaultTerms",
+                      "Default Customer Payment Terms",
+                      "def-terms",
+                      PAYMENT_TERMS_OPTIONS.map((o) => ({ value: o, label: o })),
+                      "New sales invoices and quotes start with these terms and their due date. A customer's own terms replace them.",
+                    ],
+                    [
+                      "defaultVatRule",
+                      "Default Tax & VAT Handling",
+                      "def-vat",
+                      VAT_RULE_OPTIONS,
+                      "Whether new sales documents charge VAT. A customer's own VAT rule replaces it.",
+                    ],
+                  ] as const
+                ).map(([field, label, id, options, hint]) => {
+                  const value = (draftSettings[field] as string) ?? "";
+                  const known = options.some((o) => o.value === value);
+                  const error = fieldErrors[field];
+                  return (
+                    <div key={field}>
+                      <label htmlFor={id} className="block text-xs font-semibold text-ink">
+                        {label}
+                      </label>
+                      <select
+                        id={id}
+                        data-field={field}
+                        value={value}
+                        aria-invalid={error ? true : undefined}
+                        aria-describedby={error ? `${id}-error` : `${id}-hint`}
+                        onChange={(e) => setSettingField(field, e.target.value)}
+                        className={`mt-1.5 min-h-[44px] w-full rounded-xl border bg-surfaceAlt px-3.5 text-sm text-ink ${
+                          error ? "border-destructive" : "border-borderInteractive"
+                        }`}
+                      >
+                        {!known && (
+                          <option value={value} disabled>
+                            {value ? `Not recognised: ${value} (choose one)` : "Choose…"}
+                          </option>
+                        )}
+                        {options.map((o) => (
+                          <option key={o.value} value={o.value}>
+                            {o.label}
+                          </option>
+                        ))}
+                      </select>
+                      {error ? (
+                        <p id={`${id}-error`} className="mt-1 text-xs font-medium text-destructive">
+                          {error}
+                        </p>
+                      ) : (
+                        <p id={`${id}-hint`} className="mt-1 text-xs text-mutedInk">
+                          {hint}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
                 <div className="sm:col-span-2">
-                  <label htmlFor="def-currency" className="block text-xs font-semibold text-ink">
-                    Functional Reporting Currency
-                  </label>
-                  <input
+                  <p className="block text-xs font-semibold text-ink">Functional Reporting Currency</p>
+                  <p
                     id="def-currency"
-                    value={companySettings.baseCurrency}
-                    onChange={(e) =>
-                      setCompanySettings((s) => ({ ...s, baseCurrency: e.target.value }))
-                    }
-                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 tabular-nums text-sm text-ink"
-                  />
+                    className="mt-1.5 flex min-h-[44px] items-center rounded-xl border border-borderSubtle bg-surface px-3.5 tabular-nums text-sm text-ink"
+                  >
+                    {FUNCTIONAL_CURRENCY_LABEL}
+                  </p>
+                  <p className="mt-1 text-xs text-mutedInk">
+                    Fixed: the books are kept in Naira (IAS 21 functional currency). Foreign-currency invoices aren&apos;t supported yet.
+                  </p>
                 </div>
-                <div className="sm:col-span-2 flex justify-end pt-2">
+                <div className="sm:col-span-2 flex items-center justify-end gap-3 pt-2">
+                  {unsavedNote("defaults")}
                   <Button type="submit" variant="emerald" className="rounded-full">
                     Save Default Information
                   </Button>

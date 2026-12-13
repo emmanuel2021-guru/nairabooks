@@ -1,4 +1,15 @@
 import type { RecordModuleId } from "@/components/admin/admin-maintain-data";
+import { STATUTORY_BODY_OPTIONS } from "@/components/admin/payroll-rules";
+import { PAYE_TAX_AUTHORITIES, PFA_SUGGESTIONS } from "@/components/admin/employee-rules";
+import { BUDGET_KIND_OPTIONS, OVER_BUDGET_BLOCK, OVER_BUDGET_WARN } from "@/components/admin/budget-actuals";
+import { JOB_STATUSES, PROGRESS_COST, PROGRESS_METHODS } from "@/components/admin/job-rules";
+import {
+  TAX_AUTHORITIES,
+  TAX_AUTHORITY_FEDERAL,
+  TAX_FILING_SCHEDULES,
+  TAX_OUTPUT_VAT,
+  TAX_TYPES,
+} from "@/components/admin/tax-rules";
 
 export type EditorFieldType =
   | "text"
@@ -7,7 +18,10 @@ export type EditorFieldType =
   | "number"
   | "date"
   | "textarea"
-  | "checkbox";
+  | "checkbox"
+  /** Recurring entries: the balanced journal lines editor (saved as JSON). */
+  | "journal-lines"
+  | "job-phases";
 
 export interface EditorTabSpec {
   readonly id: string;
@@ -23,8 +37,7 @@ export interface EditorTabSpec {
     | "job-progress-kpi"
     | "employee-statutory-kpi"
     | "asset-depreciation-kpi"
-    | "price-preview-kpi"
-    | "journal-pair-preview";
+    | "price-preview-kpi";
 }
 
 export interface EditorFieldSpec {
@@ -34,9 +47,15 @@ export interface EditorFieldSpec {
   readonly type: EditorFieldType;
   readonly placeholder?: string;
   readonly options?: readonly string[];
+  /** Text field with these suggestions (any other value can still be typed). */
+  readonly suggestions?: readonly string[];
   readonly width?: "half" | "full";
   readonly helperText?: string;
   readonly defaultValue?: string;
+  /** Number fields: smallest value the input accepts. */
+  readonly min?: number;
+  /** Number fields: largest value the input accepts. */
+  readonly max?: number;
   /** Shown in Simple Creation mode as well as Full Mode */
   readonly includeInSimple?: boolean;
   /** Section heading inside tab */
@@ -249,17 +268,28 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
           "Income account new invoices for this customer post to. Leave blank to use the invoice's default.",
       },
       {
+        key: "customerSegment",
+        label: "Customer Segment",
+        tab: "sales-info",
+        type: "select",
+        options: ["Corporate Key Accounts", "Wholesale Distributors", "Walk-In Retail"],
+        defaultValue: "",
+        helperText: "Decides which price tiers this customer can be put on.",
+      },
+      {
         key: "pricingLevel",
         label: "Pricing Level",
         tab: "sales-info",
         type: "select",
+        // Price tiers from Item Prices are added to these when the dropdown is drawn.
         options: [
           "Standard Retail Price",
           "Corporate Tier A (-8%)",
           "Wholesale Bulk Tier B (-15%)",
         ],
         defaultValue: "Standard Retail Price",
-        helperText: "Stock items on new invoices and quotes for this customer are priced at this discount off list price.",
+        helperText:
+          "Stock items on new invoices and quotes for this customer are priced at this tier (list price adjusted by its %, before VAT).",
       },
       {
         key: "paymentTerms",
@@ -477,13 +507,13 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
       {
         id: "period-history",
         label: "Period History",
-        hint: "Debits, Credits, Period Activity, and Running Balance across FY 2026.",
+        hint: "Opening balance, then debits, credits and running balance for each month with postings.",
         widget: "account-period-history",
       },
       {
         id: "controls",
         label: "Beginning Balances & Controls",
-        hint: "Opening balance migration, contra flags, and manual journal rules.",
+        hint: "Whether manual journals may post here. Opening balances are dated the first day of your first financial year.",
       },
     ],
     fields: [
@@ -498,6 +528,8 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         ],
         defaultValue: "Debit Normal (Assets / Expenses)",
         includeInSimple: true,
+        helperText:
+          "Set from the parent group. Change it only for a contra account, e.g. Accumulated Depreciation is credit-normal under assets.",
       },
       {
         key: "accountStatementMap",
@@ -508,11 +540,14 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
           "Statement of Financial Position — Non-Current Asset (IAS 1.54a)",
           "Statement of Financial Position — Current Asset (IAS 1.66)",
           "Statement of Financial Position — Current Liability (IAS 1.69)",
+          "Statement of Financial Position — Non-Current Liability (IAS 1.69)",
           "Statement of Financial Position — Equity (IAS 1.54r)",
           "Statement of Profit or Loss — Revenue (IFRS 15)",
+          "Statement of Profit or Loss — Cost of Sales (IAS 1.103)",
           "Statement of Profit or Loss — Operating Expense (IAS 1.99)",
         ],
         defaultValue: "Statement of Financial Position — Non-Current Asset (IAS 1.54a)",
+        helperText: "Follows the IFRS element of the parent group.",
       },
       {
         key: "notes",
@@ -523,13 +558,6 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         placeholder: "Measurement basis (cost model, FIFO, amortized cost, ECL, etc.)",
       },
       {
-        key: "openingBalanceDate",
-        label: "Beginning Balance Cut-Off Date",
-        tab: "controls",
-        type: "date",
-        defaultValue: "2026-01-01",
-      },
-      {
         key: "allowDirectPosting",
         label: "Direct Journal Posting Policy",
         tab: "controls",
@@ -537,9 +565,10 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         options: [
           "Postable Individual Account",
           "Subledger Control Only (AR / AP / Stock)",
-          "Summary Group Roll-Up Only (No Direct Posting)",
         ],
         defaultValue: "Postable Individual Account",
+        helperText:
+          "Control-only accounts are kept off General Journal lines: they move only through invoices, bills, payments and stock documents.",
       },
     ],
   },
@@ -553,23 +582,23 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
     simpleIntro:
       "Set a monthly budget limit and department owner quickly.",
     fullIntro:
-      "Full 12-Month Budget Workbench: live monthly period columns, fiscal year filters, and variance guardrails.",
+      "Full 12-Month Budget: one allocation per month of the fiscal year, with the annual total worked out for you.",
     tabs: [
       {
         id: "grid",
         label: "12-Month Budget Grid",
-        hint: "Enter monthly allocations (Jan–Dec) and watch Annual Total & monthly burn update live.",
+        hint: "Each month starts at the Monthly Cap; change any month and the Annual Total updates.",
         widget: "budget-12m-grid",
       },
       {
         id: "filters",
         label: "Scope & Account Filters",
-        hint: "Account type filter, department segment, fiscal year, and variance alert threshold.",
+        hint: "The fiscal year the budget covers, its type, and the GL accounts it is measured against.",
       },
       {
         id: "controls",
         label: "Approval & Notes",
-        hint: "Cost center owner and auto-lock settings when threshold exceeds 90%.",
+        hint: "Who owns the budget, when it shows Alert, what happens to over-budget postings, and your assumptions.",
       },
     ],
     fields: [
@@ -578,21 +607,29 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         label: "Fiscal Year",
         tab: "filters",
         type: "select",
-        options: ["2026 (Jan–Dec)", "2027 (Jan–Dec)", "FY 2025/2026"],
-        defaultValue: "2026 (Jan–Dec)",
+        // Built from the company's year-start month when the form opens (see budget-rules).
+        options: [],
+        helperText: "Follows the year-start month in Company settings; the grid months follow this year.",
         includeInSimple: true,
       },
       {
         key: "accountFilterType",
-        label: "Account Filter Type",
+        label: "Budget Type",
         tab: "filters",
         type: "select",
-        options: [
-          "Income Statement Accounts (Revenue & Expenses)",
-          "Operating Expenses Only (6000–6999)",
-          "CapEx / Fixed Assets (1500 Group)",
-        ],
-        defaultValue: "Income Statement Accounts (Revenue & Expenses)",
+        options: Object.values(BUDGET_KIND_OPTIONS),
+        defaultValue: BUDGET_KIND_OPTIONS.expense,
+        helperText: "Spending and capital budgets are caps; an income target is compared the other way round.",
+        includeInSimple: true,
+      },
+      {
+        key: "budgetAccounts",
+        label: "Budgeted Accounts",
+        tab: "filters",
+        type: "text",
+        width: "full",
+        helperText: "Actuals are what is posted to these accounts in each month of the fiscal year.",
+        includeInSimple: true,
       },
       {
         key: "budgetOwner",
@@ -608,6 +645,16 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         tab: "controls",
         type: "number",
         defaultValue: "90",
+        helperText: "1–100: when spending to date reaches this share of the budget to date, the budget shows Alert.",
+      },
+      {
+        key: "overBudgetAction",
+        label: "When a Posting Goes Over Budget",
+        tab: "controls",
+        type: "select",
+        options: [OVER_BUDGET_WARN, OVER_BUDGET_BLOCK],
+        defaultValue: OVER_BUDGET_WARN,
+        helperText: "Checked per month when a transaction is saved. Blocking applies to new transactions; edits are warned.",
       },
       {
         key: "notes",
@@ -628,25 +675,25 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
     defaultBalanceSide: "DR",
     supportsCommissionToggle: true,
     simpleIntro:
-      "Add a product SKU, unit price, and warehouse reorder point fast.",
+      "Add a product: its class, selling price, unit cost and opening quantity.",
     fullIntro:
-      "Full Stock Master: dual Sales/Purchase descriptions, IAS 2 FIFO costing, GL mappings, and live stock availability.",
+      "Full Stock Master: sales and purchase descriptions, IAS 2 cost formula (FIFO or weighted average), GL mappings, and stock availability.",
     tabs: [
       {
         id: "general",
         label: "General & Descriptions",
-        hint: "Item class, sales/purchase descriptions, price level 1, cost method (FIFO), and SKU/UPC.",
+        hint: "Item class, sales and purchase descriptions, selling price, unit cost and IAS 2 cost formula.",
         widget: "inventory-stock-kpi",
       },
       {
         id: "gl-stock",
         label: "GL Accounts & Stock",
-        hint: "GL Sales, Inventory Asset, Cost of Sales accounts, warehouse location, and reorder point.",
+        hint: "Sales, inventory and cost of sales accounts, opening quantity, sales-order commitments and reorder point.",
       },
       {
         id: "custom-fields",
         label: "Custom Fields & Attributes",
-        hint: "Unit of measure, weight, NAFDAC/batch attributes, and preferred vendor.",
+        hint: "Warehouse location, stocking unit of measure and preferred vendor.",
       },
     ],
     fields: [
@@ -666,6 +713,7 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         type: "text",
         width: "full",
         placeholder: "Shown on customer invoices",
+        helperText: "Fills the line description when this item is picked on a sale. Blank uses the item name.",
         includeInSimple: true,
       },
       {
@@ -675,6 +723,7 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         type: "text",
         width: "full",
         placeholder: "Shown on supplier purchase orders",
+        helperText: "Fills the line description when this item is picked on a purchase. Blank uses the item name.",
       },
       {
         key: "priceLevel1",
@@ -682,14 +731,16 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         tab: "general",
         type: "text",
         placeholder: "e.g. ₦45,000",
+        helperText: "Default selling price on invoices and cash sales.",
         includeInSimple: true,
       },
       {
         key: "lastUnitCost",
-        label: "Last Unit Cost (₦)",
+        label: "Unit Cost (₦)",
         tab: "general",
         type: "text",
         placeholder: "e.g. ₦31,500",
+        includeInSimple: true,
       },
       {
         key: "costMethod",
@@ -698,6 +749,7 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         type: "select",
         options: ["FIFO (First-In, First-Out)", "Weighted Average Cost"],
         defaultValue: "FIFO (First-In, First-Out)",
+        helperText: "How sales are costed and stock is valued (IAS 2.25). Use the same formula for items of a similar nature.",
       },
       {
         key: "glSalesAcct",
@@ -722,10 +774,11 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
       },
       {
         key: "qtyOnHand",
-        label: "Quantity on Hand",
+        label: "Opening Quantity on Hand",
         tab: "gl-stock",
         type: "number",
         defaultValue: "0",
+        helperText: "Units held on the day the books start. Purchases, sales and stock counts move it from there.",
         includeInSimple: true,
       },
       {
@@ -734,6 +787,7 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         tab: "gl-stock",
         type: "number",
         defaultValue: "0",
+        helperText: "Counted from confirmed sales orders that are open or pending.",
       },
       {
         key: "minStock",
@@ -741,14 +795,14 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         tab: "gl-stock",
         type: "number",
         defaultValue: "0",
+        helperText: "Flags the item as low stock once the quantity available falls to this level.",
       },
       {
         key: "warehouseLocation",
         label: "Warehouse Location",
         tab: "custom-fields",
-        type: "select",
-        options: ["Ikeja Main Hub", "Lekki Showroom", "Abuja Depot"],
-        defaultValue: "Ikeja Main Hub",
+        type: "text",
+        placeholder: "e.g. Main warehouse",
       },
       {
         key: "stockingUnit",
@@ -757,6 +811,7 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         type: "select",
         options: ["Each / Unit", "Carton (12s)", "Litre", "Kilogram", "Bag"],
         defaultValue: "Each / Unit",
+        helperText: "Used for quantities on this item and in the inventory valuation report.",
       },
       {
         key: "preferredVendor",
@@ -764,6 +819,7 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         tab: "custom-fields",
         type: "text",
         placeholder: "e.g. VND-209 · Ikeja Packaging Hub",
+        helperText: "Shown on the inventory valuation report, for reordering.",
       },
     ],
   },
@@ -776,25 +832,25 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
     defaultBalanceSide: "DR",
     supportsPhasesToggle: true,
     simpleIntro:
-      "Create a tracked customer job or project with status and budget value.",
+      "Create a customer job or project: contract value, budget and status. Tag bills, invoices and journals to it to see actual cost and profit.",
     fullIntro:
-      "Full Job Costing Master: phase tracking, start/end timelines, percent-complete progress tracker, and estimated revenue vs cost.",
+      "Full job record: customer, timeline, IFRS 15 progress (cost-to-cost, phases or typed), budget, retention and phases. Actual revenue and cost come from transactions tagged to the job.",
     tabs: [
       {
         id: "general",
         label: "General & Site",
-        hint: "Supervisor, linked customer, job site address, PO number, and timeline dates.",
+        hint: "Customer, supervisor, status, timeline and how progress is measured.",
         widget: "job-progress-kpi",
       },
       {
         id: "estimates",
         label: "Estimated Expenses & Revenue",
-        hint: "Target revenue, budgeted cost, and live projected margin.",
+        hint: "Target revenue, budgeted cost, retention, the client's PO number and, with Track Phases on, the phase budgets.",
       },
       {
         id: "custom-fields",
         label: "Notes & Site Fields",
-        hint: "Second contact, special site instructions, and phase notes.",
+        hint: "Site access, delivery and safety instructions.",
       },
     ],
     fields: [
@@ -803,8 +859,8 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         label: "For Customer",
         tab: "general",
         type: "text",
-        placeholder: "e.g. Eko Atlantic Suites Ltd",
         includeInSimple: true,
+        helperText: "Pick from your customers. Invoices tagged to this job must be for this customer.",
       },
       {
         key: "supervisor",
@@ -819,7 +875,7 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         label: "Job Status",
         tab: "general",
         type: "select",
-        options: ["In Progress", "Pending Kickoff", "On Hold", "Completed"],
+        options: JOB_STATUSES,
         defaultValue: "In Progress",
         includeInSimple: true,
       },
@@ -828,36 +884,54 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         label: "Start Date",
         tab: "general",
         type: "date",
-        defaultValue: "2026-09-01",
       },
       {
         key: "projectedEndDate",
         label: "Projected End Date",
         tab: "general",
         type: "date",
-        defaultValue: "2026-12-15",
+        helperText: "Can't be before the start date.",
+      },
+      {
+        key: "progressMethod",
+        label: "Progress Measured By",
+        tab: "general",
+        type: "select",
+        options: PROGRESS_METHODS,
+        defaultValue: PROGRESS_COST,
+        helperText: "IFRS 15 over-time revenue: cost-to-cost uses posted job costs against the estimated cost.",
       },
       {
         key: "percentComplete",
         label: "Percent Complete (%)",
         tab: "general",
         type: "number",
-        defaultValue: "45",
+        defaultValue: "0",
+        helperText: "Worked out unless progress is typed in. 0–100; a Completed job is 100%.",
       },
       {
         key: "estimatedRevenue",
         label: "Estimated Revenue (₦)",
         tab: "estimates",
         type: "number",
-        defaultValue: "6500000",
         includeInSimple: true,
+        helperText: "Leave Contract Value blank and this becomes the job's contract value in the list.",
       },
       {
         key: "estimatedCost",
         label: "Estimated Cost (₦)",
         tab: "estimates",
         type: "number",
-        defaultValue: "4100000",
+        includeInSimple: true,
+        helperText: "Total budgeted cost to finish the job. With phases, the sum of the phase budgets.",
+      },
+      {
+        key: "retentionPct",
+        label: "Retention Held by Customer (%)",
+        tab: "estimates",
+        type: "number",
+        defaultValue: "0",
+        helperText: "Share of each invoice the customer holds back until the defects period ends (often 5%).",
       },
       {
         key: "poNumber",
@@ -865,6 +939,14 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         tab: "estimates",
         type: "text",
         placeholder: "PO-2026-881",
+      },
+      {
+        key: "phases",
+        label: "Job Phases",
+        tab: "estimates",
+        type: "job-phases",
+        width: "full",
+        helperText: "Each phase's budget and progress. Transactions can be tagged to a phase.",
       },
       {
         key: "siteInstructions",
@@ -886,25 +968,25 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
     defaultBalanceSide: "DR",
     supportsSalesRepToggle: true,
     simpleIntro:
-      "Add a staff member or sales rep with department and monthly gross pay cleanly.",
+      "Add a staff member or sales rep: department, hire date and monthly pay (basic, housing, transport, other).",
     fullIntro:
-      "Complete Employee & Nigerian Statutory Profile: role, PAYE tax state (LIRS/FCT), PenCom PFA/RSA PIN, NHF relief, and salary bank details.",
+      "Complete Employee & Nigerian Statutory Profile: role, pay breakdown, PAYE tax authority, Tax ID, PenCom PFA/RSA PIN, NHF and salary bank details.",
     tabs: [
       {
         id: "general",
         label: "General & Role",
-        hint: "Staff ID, department, sales rep flag, hire date, and contact info.",
+        hint: "Department, job title, work e-mail and hire date.",
       },
       {
         id: "statutory",
         label: "Pay & Statutory (PAYE / PenCom)",
-        hint: "Monthly gross pay, PenCom 8%/10% split preview, LIRS Tax ID, and RSA PIN.",
+        hint: "Monthly pay breakdown. Pension is 8% (employee) + 10% (employer) of basic + housing + transport; NHF is 2.5% of basic.",
         widget: "employee-statutory-kpi",
       },
       {
         id: "bank",
         label: "Salary Bank & Custom",
-        hint: "NUBAN salary account, emergency contact, and employee notes.",
+        hint: "Salary bank and NUBAN, emergency contact, and employee notes.",
       },
     ],
     fields: [
@@ -920,7 +1002,6 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
           "Hospitality Operations",
           "Executive Management",
         ],
-        defaultValue: "Sales & Retail",
         includeInSimple: true,
       },
       {
@@ -944,51 +1025,101 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         label: "Hire Date",
         tab: "general",
         type: "date",
-        defaultValue: "2025-03-01",
-      },
-      {
-        key: "monthlyGross",
-        label: "Monthly Gross Pay (₦)",
-        tab: "statutory",
-        type: "number",
-        defaultValue: "680000",
         includeInSimple: true,
       },
       {
-        key: "pfaName",
-        label: "PenCom PFA Provider",
-        tab: "statutory",
-        type: "select",
-        options: [
-          "ARM Pension Managers",
-          "Stanbic IBTC Pension",
-          "Access Pensions",
-          "Leadway Pensure",
-        ],
-        defaultValue: "ARM Pension Managers",
-      },
-      {
-        key: "rsaPin",
-        label: "PenCom RSA PIN",
+        key: "basicSalary",
+        label: "Basic Salary (₦ / month)",
         tab: "statutory",
         type: "text",
-        placeholder: "PEN100482910422",
+        placeholder: "e.g. 390000",
+        includeInSimple: true,
+      },
+      {
+        key: "housingAllowance",
+        label: "Housing Allowance (₦ / month)",
+        tab: "statutory",
+        type: "text",
+        placeholder: "e.g. 160000",
+        includeInSimple: true,
+      },
+      {
+        key: "transportAllowance",
+        label: "Transport Allowance (₦ / month)",
+        tab: "statutory",
+        type: "text",
+        placeholder: "e.g. 80000",
+        includeInSimple: true,
+      },
+      {
+        key: "otherAllowances",
+        label: "Other Allowances (₦ / month)",
+        tab: "statutory",
+        type: "text",
+        placeholder: "e.g. 50000",
+        helperText: "Not pensionable: counts toward gross pay only.",
+        includeInSimple: true,
       },
       {
         key: "lirsTaxState",
         label: "PAYE State Tax Authority",
         tab: "statutory",
         type: "select",
-        options: ["LIRS (Lagos State)", "FCT-IRS (Abuja)", "Ogun IRS", "Rivers IRS"],
+        options: PAYE_TAX_AUTHORITIES,
         defaultValue: "LIRS (Lagos State)",
+        helperText: "The state where the employee lives: PAYE is remitted there.",
       },
       {
-        key: "salaryBank",
-        label: "Salary Bank & NUBAN Account",
+        key: "taxId",
+        label: "Tax ID (TIN / NIN)",
+        tab: "statutory",
+        type: "text",
+        placeholder: "10–13 digits",
+        helperText: "Needed on PAYE returns.",
+      },
+      {
+        key: "pfaName",
+        label: "PenCom PFA Provider",
+        tab: "statutory",
+        type: "text",
+        suggestions: PFA_SUGGESTIONS,
+        placeholder: "Start typing, e.g. Stanbic IBTC Pension Managers",
+      },
+      {
+        key: "rsaPin",
+        label: "PenCom RSA PIN",
+        tab: "statutory",
+        type: "text",
+        placeholder: "PEN + 12 digits",
+      },
+      {
+        key: "salaryBankName",
+        label: "Salary Bank",
+        tab: "bank",
+        type: "text",
+        placeholder: "e.g. Access Bank",
+      },
+      {
+        key: "salaryAccountNumber",
+        label: "Salary Account Number (NUBAN)",
+        tab: "bank",
+        type: "text",
+        placeholder: "10 digits",
+      },
+      {
+        key: "emergencyContact",
+        label: "Emergency Contact",
         tab: "bank",
         type: "text",
         width: "full",
-        placeholder: "e.g. Access Bank · 0048291820",
+        placeholder: "Name · relationship · phone",
+      },
+      {
+        key: "employeeNotes",
+        label: "Employee Notes",
+        tab: "bank",
+        type: "textarea",
+        width: "full",
       },
     ],
   },
@@ -999,19 +1130,19 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
     idPrefix: "PR-",
     supportsDebitCreditBalance: false,
     defaultBalanceSide: "CR",
-    simpleIntro: "Configure a Nigerian statutory payroll deduction rule quickly.",
+    simpleIntro: "Set the rate for one Nigerian statutory deduction or levy. New payslips use the active rules.",
     fullIntro:
-      "Nigerian Statutory Payroll Configuration: Employer/Employee split percentages, liability GL mapping, and monthly filing deadlines.",
+      "Nigerian statutory payroll rule: employer and employee rates, what they are charged on, the accounts they post to, and the remittance deadline. New payslips record the active rules' rates.",
     tabs: [
       {
         id: "general",
         label: "General & Statutory Rates",
-        hint: "Authority name, employer %, employee %, and wage cap.",
+        hint: "Statutory body, employer %, employee % and what the rates are charged on.",
       },
       {
         id: "gl",
         label: "GL Mapping & Remittance",
-        hint: "Expense & Liability GL accounts plus monthly due date.",
+        hint: "Employer cost and payable accounts, plus the remittance deadline.",
       },
     ],
     fields: [
@@ -1020,9 +1151,10 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         label: "Statutory Body",
         tab: "general",
         type: "select",
-        options: ["PenCom Nigeria", "LIRS / State IRS PAYE", "FMBN NHF (2.5%)", "NSITF ECA (1%)", "ITF"],
+        options: STATUTORY_BODY_OPTIONS,
         defaultValue: "PenCom Nigeria",
         includeInSimple: true,
+        helperText: "Picking a body fills in its statutory rates, base and deadline.",
       },
       {
         key: "employerRatePct",
@@ -1041,23 +1173,31 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         includeInSimple: true,
       },
       {
+        key: "contributionBase",
+        label: "Charged On",
+        tab: "general",
+        type: "text",
+        defaultValue: "Basic + housing + transport",
+        includeInSimple: true,
+      },
+      {
         key: "expenseAcct",
-        label: "Payroll Expense GL Account",
+        label: "Employer Cost Expense Account",
         tab: "gl",
         type: "select",
       },
       {
         key: "liabilityAcct",
-        label: "Payable Liability GL Account",
+        label: "Payable (Liability) Account",
         tab: "gl",
         type: "select",
       },
       {
         key: "dueDay",
-        label: "Monthly Remittance Due Day",
+        label: "Remittance Deadline",
         tab: "gl",
         type: "text",
-        defaultValue: "7th of following month",
+        defaultValue: "Within 7 working days of paying salaries",
         includeInSimple: true,
       },
     ],
@@ -1069,23 +1209,34 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
     idPrefix: "MEM-",
     supportsDebitCreditBalance: false,
     defaultBalanceSide: "DR",
-    simpleIntro: "Save a recurring rent, retainer, or utility voucher in seconds.",
+    simpleIntro:
+      "Save a recurring journal, sales invoice (retainers, service fees) or vendor bill (rent, subscriptions) once; post it each time it falls due.",
     fullIntro:
-      "Memorized Recurring Transaction Builder: cadence scheduler and balanced double-entry Debit/Credit pair preview.",
+      "Recurring template: a journal, a sales invoice or a vendor bill, with its schedule. Every run that falls due is posted as that document, through the same ledger rules as one typed by hand.",
     tabs: [
       {
         id: "schedule",
-        label: "Schedule & Trigger",
-        hint: "Frequency, next run date, and auto-post reminder mode.",
+        label: "Schedule",
+        hint: "How often it repeats, the next run date, and an optional end date.",
       },
       {
         id: "lines",
-        label: "Journal Lines (DR / CR)",
-        hint: "Debit account, Credit account, amount (₦), and balanced entry verification.",
-        widget: "journal-pair-preview",
+        label: "Lines",
+        hint: "Journal: debit and credit lines that balance. Invoice or bill: the customer or vendor and the priced lines.",
       },
     ],
     fields: [
+      {
+        key: "entryType",
+        label: "Entry Type",
+        tab: "schedule",
+        type: "select",
+        options: ["Journal entry", "Sales invoice", "Vendor bill"],
+        defaultValue: "Journal entry",
+        includeInSimple: true,
+        helperText:
+          "Use an invoice or bill when a customer owes you or you owe a vendor: they post to receivables / payables with VAT and WHT.",
+      },
       {
         key: "frequency",
         label: "Recurrence Frequency",
@@ -1100,21 +1251,32 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         label: "Next Run Date",
         tab: "schedule",
         type: "date",
-        defaultValue: "2026-12-01",
+        includeInSimple: true,
+        helperText: "The journal date of the next run. Later runs keep the same day of the month.",
+      },
+      {
+        key: "endDate",
+        label: "End Date (optional)",
+        tab: "schedule",
+        type: "date",
+        helperText: "Leave blank to repeat until you mark the entry Inactive, e.g. set it to the lease's last month.",
+      },
+      {
+        key: "memo",
+        label: "Narration / Memo",
+        tab: "lines",
+        type: "text",
+        width: "full",
+        placeholder: "e.g. Monthly depreciation (IAS 16), or Monthly supply retainer",
+        helperText: "Printed on every document this entry posts. Defaults to the entry name.",
         includeInSimple: true,
       },
       {
-        key: "debitAccount",
-        label: "Debit Account (DR)",
+        key: "journalLines",
+        label: "Lines",
         tab: "lines",
-        type: "select",
-        includeInSimple: true,
-      },
-      {
-        key: "creditAccount",
-        label: "Credit Account (CR)",
-        tab: "lines",
-        type: "select",
+        type: "journal-lines",
+        width: "full",
         includeInSimple: true,
       },
     ],
@@ -1122,24 +1284,24 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
 
   prices: {
     moduleId: "prices",
-    titleSingular: "Price Level",
+    titleSingular: "Price Tier",
     idPrefix: "PRC-",
     supportsDebitCreditBalance: false,
     defaultBalanceSide: "DR",
-    simpleIntro: "Define a wholesale or corporate pricing tier rule quickly.",
+    simpleIntro: "A percentage off (or on) list price for a group of customers.",
     fullIntro:
-      "Dynamic Price Tier Studio: margin/discount adjustment percentages with interactive Naira selling-price simulator.",
+      "A percentage off (or on) each item's list price, rounded to the Naira, for customers put on this tier. Prices exclude VAT, which is added on the invoice.",
     tabs: [
       {
         id: "rule",
         label: "Pricing Rule & Margin",
-        hint: "Base calculation method, percentage adjustment, and minimum margin floor.",
+        hint: "Percentage off or on list price, the item it covers, and the minimum gross margin.",
         widget: "price-preview-kpi",
       },
       {
         id: "eligibility",
-        label: "Eligible Tiers & Rounding",
-        hint: "Which customer groups qualify and Naira rounding rules.",
+        label: "Eligibility, Dates & Rounding",
+        hint: "Which customers qualify, when the tier applies, and how prices are rounded.",
       },
     ],
     fields: [
@@ -1150,7 +1312,7 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         type: "number",
         defaultValue: "-8",
         includeInSimple: true,
-        helperText: "Use negative values (e.g. -8) for discounts off Price Level 1.",
+        helperText: "Negative for a discount off Price Level 1 (e.g. -8), positive for a markup (e.g. 10). Above -100%.",
       },
       {
         key: "floorMarginPct",
@@ -1159,6 +1321,15 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         type: "number",
         defaultValue: "18",
         includeInSimple: true,
+        helperText: "Gross margin on unit cost the tier must keep (0–99%). Invoices warn when a line falls below it. Blank for none.",
+      },
+      {
+        key: "itemId",
+        label: "Applies To Item",
+        tab: "rule",
+        type: "text",
+        defaultValue: "",
+        helperText: "Leave blank to apply the tier to every stock item, or pick one item.",
       },
       {
         key: "roundingRule",
@@ -1176,6 +1347,23 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         options: ["Corporate Key Accounts", "Wholesale Distributors", "Walk-In Retail"],
         defaultValue: "Corporate Key Accounts",
         includeInSimple: true,
+        helperText: "Only customers in this segment can be put on the tier.",
+      },
+      {
+        key: "effectiveFrom",
+        label: "Effective From",
+        tab: "eligibility",
+        type: "date",
+        defaultValue: "",
+        helperText: "First invoice date the tier prices. Blank for no start date.",
+      },
+      {
+        key: "effectiveTo",
+        label: "Effective To",
+        tab: "eligibility",
+        type: "date",
+        defaultValue: "",
+        helperText: "Last invoice date the tier prices. Blank for no end date.",
       },
     ],
   },
@@ -1188,17 +1376,17 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
     defaultBalanceSide: "DR",
     simpleIntro: "Register a vehicle, generator, or equipment asset under IAS 16.",
     fullIntro:
-      "IAS 16 Fixed Asset & Depreciation Register: Group Account link (1500 Fixed Assets), useful life, residual value, and live monthly depreciation formula.",
+      "IAS 16 Fixed Asset & Depreciation Register: PPE account under Group 1500, useful life, residual value, and the live depreciation charge.",
     tabs: [
       {
         id: "acquisition",
         label: "General & IAS 16 Class",
-        hint: "Individual PPE GL account under Group 1500, acquisition date, and cost.",
+        hint: "Individual PPE GL account under Group 1500, acquisition date, and the date it was ready for use.",
       },
       {
         id: "depreciation",
         label: "Depreciation Schedule",
-        hint: "Depreciation method, useful life years, residual value, and live monthly charge.",
+        hint: "Cost, residual value, useful life, method, the accounts the charge posts to, and the live first-year charge.",
         widget: "asset-depreciation-kpi",
       },
       {
@@ -1214,35 +1402,50 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         tab: "acquisition",
         type: "select",
         includeInSimple: true,
+        helperText: "Also sets the Asset Class. Record the purchase itself with a bill or payment to this account.",
       },
       {
         key: "acquisitionDate",
         label: "Acquisition Date",
         tab: "acquisition",
         type: "date",
-        defaultValue: "2026-02-15",
+        // A new asset starts on today's date (set when the form opens).
+        includeInSimple: true,
+      },
+      {
+        key: "availableForUseDate",
+        label: "Available for Use Date",
+        tab: "acquisition",
+        type: "date",
+        helperText: "Depreciation starts here (IAS 16.55). Leave blank if it was ready for use when acquired.",
       },
       {
         key: "acquisitionCost",
         label: "Acquisition Cost (₦)",
         tab: "depreciation",
         type: "number",
-        defaultValue: "14500000",
+        min: 0,
+        placeholder: "e.g. 14500000",
         includeInSimple: true,
+        helperText: "Purchase price plus costs to bring it into use, less trade discounts (IAS 16.16).",
       },
       {
         key: "residualValue",
         label: "Residual / Salvage Value (₦)",
         tab: "depreciation",
         type: "number",
-        defaultValue: "1500000",
+        min: 0,
+        defaultValue: "0",
+        includeInSimple: true,
+        helperText: "What you expect to get for it at the end of its useful life. Must be less than cost.",
       },
       {
         key: "usefulLifeYears",
         label: "Useful Life (Years)",
         tab: "depreciation",
         type: "number",
-        defaultValue: "5",
+        min: 0,
+        placeholder: "e.g. 5",
         includeInSimple: true,
       },
       {
@@ -1252,6 +1455,23 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         type: "select",
         options: ["Straight-Line", "Reducing Balance"],
         defaultValue: "Straight-Line",
+        includeInSimple: true,
+      },
+      {
+        key: "accumDepreciationAccount",
+        label: "Accumulated Depreciation Account",
+        tab: "depreciation",
+        type: "select",
+        includeInSimple: true,
+        helperText: "Contra-asset account credited with each depreciation charge.",
+      },
+      {
+        key: "depreciationExpenseAccount",
+        label: "Depreciation Expense Account",
+        tab: "depreciation",
+        type: "select",
+        includeInSimple: true,
+        helperText: "Expense account debited with each depreciation charge.",
       },
       {
         key: "custodian",
@@ -1267,6 +1487,12 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         tab: "custodian",
         type: "text",
         placeholder: "e.g. KJA-482-XZ",
+      },
+      {
+        key: "insuranceRenewalDate",
+        label: "Insurance Renewal Date",
+        tab: "custodian",
+        type: "date",
       },
     ],
   },
@@ -1288,18 +1514,27 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
       },
       {
         id: "gl",
-        label: "GL Liability & Exemptions",
-        hint: "GL control account mapped on trial balance and tax-exempt notes.",
+        label: "GL Account & Filing",
+        hint: "Tax control account on the trial balance, and when returns are filed.",
       },
     ],
     fields: [
+      {
+        key: "taxType",
+        label: "Tax Type",
+        tab: "general",
+        type: "select",
+        options: TAX_TYPES,
+        defaultValue: TAX_OUTPUT_VAT,
+        includeInSimple: true,
+      },
       {
         key: "taxAuthority",
         label: "Tax Authority",
         tab: "general",
         type: "select",
-        options: ["FIRS / NRS Federal", "LIRS (Lagos State)", "FCT-IRS", "Other State IRS"],
-        defaultValue: "FIRS / NRS Federal",
+        options: TAX_AUTHORITIES,
+        defaultValue: TAX_AUTHORITY_FEDERAL,
         includeInSimple: true,
       },
       {
@@ -1308,6 +1543,9 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         tab: "general",
         type: "number",
         defaultValue: "7.5",
+        min: 0,
+        max: 100,
+        helperText: "Between 0 and 100. Withholding tax doubles for a vendor with no TIN.",
         includeInSimple: true,
       },
       {
@@ -1318,18 +1556,27 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         defaultValue: "2026-01-01",
       },
       {
+        key: "endDate",
+        label: "End Date (optional)",
+        tab: "general",
+        type: "date",
+        helperText: "Leave blank while the rate is in force.",
+      },
+      {
         key: "liabilityAccount",
-        label: "Tax Liability GL Account",
+        label: "Tax Control GL Account",
         tab: "gl",
         type: "select",
+        helperText: "Tax collected or withheld: a current liability. Recoverable input VAT: a current asset.",
         includeInSimple: true,
       },
       {
         key: "filingSchedule",
         label: "Filing Cadence",
         tab: "gl",
-        type: "text",
-        defaultValue: "Monthly by 21st via TaxPro Max",
+        type: "select",
+        options: TAX_FILING_SCHEDULES,
+        defaultValue: TAX_FILING_SCHEDULES[0],
       },
     ],
   },
@@ -1340,14 +1587,14 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
     idPrefix: "USR-",
     supportsDebitCreditBalance: false,
     defaultBalanceSide: "DR",
-    simpleIntro: "Invite a teammate by email and assign their role cleanly.",
+    simpleIntro: "Invite a teammate by e-mail and choose what they can do.",
     fullIntro:
-      "RBAC & CAMA Security Directory: role permissions, approval limits, and Multi-Factor Authentication enforcement.",
+      "Saving creates or updates the person's sign-in: their role, payment approval limit, close sign-off and authenticator-app requirement apply when they use NairaBooks.",
     tabs: [
       {
         id: "general",
         label: "General & RBAC Role",
-        hint: "Work email, assigned RBAC role, department, and voucher approval limit.",
+        hint: "Work e-mail, RBAC role, and the largest payment this user may approve.",
       },
       {
         id: "security",
@@ -1379,6 +1626,7 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         tab: "general",
         type: "text",
         defaultValue: "₦2,000,000",
+        helperText: "Largest single payment this user may post. ₦0 = none; blank = no limit. Larger payments wait as drafts for someone with a higher limit.",
         includeInSimple: true,
       },
       {
@@ -1386,8 +1634,10 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         label: "MFA Enforcement",
         tab: "security",
         type: "select",
-        options: ["Authenticator / Passkey Required", "Email OTP + Passkey", "Pending Setup"],
-        defaultValue: "Authenticator / Passkey Required",
+        options: ["Authenticator app or passkey required", "E-mailed code or stronger required", "Not required"],
+        defaultValue: "Authenticator app or passkey required",
+        helperText:
+          "After their password they confirm with an authenticator-app code or a passkey (set up on first sign-in). The e-mail option also accepts a code sent to their work e-mail, which is weaker. Recovery codes cover a lost phone.",
       },
       {
         key: "camaClosePermission",
@@ -1396,6 +1646,7 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         type: "select",
         options: ["Allowed (Two-Person Control)", "Propose Only", "View Only"],
         defaultValue: "Propose Only",
+        helperText: "Only an Owner / MD or CFO may sign off a close; a second approver is always required.",
       },
     ],
   },

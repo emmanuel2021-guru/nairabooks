@@ -4,6 +4,7 @@ import { loadTransactions } from "@/components/transactions/transactions-store";
 import type { RecordModuleId } from "@/components/admin/admin-maintain-data";
 import { MODULE_EDITOR_BLUEPRINTS } from "@/components/admin/admin-editor-schemas";
 import { loadAdminRecords } from "@/components/admin/admin-store";
+import { suggestAccountCode } from "@/components/admin/account-rules";
 
 function escapeRegex(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -70,26 +71,8 @@ export function getNextAdminRecordCode(
   const allRecords = loadAdminRecords(workspaceId);
 
   if (moduleId === "accounts") {
-    const accountRecords = allRecords.filter((r) => r.module === "accounts");
-    if (parentGroupCode) {
-      const groupBase = Number.parseInt(parentGroupCode, 10);
-      const accountsInGroup = accountRecords.filter((a) => {
-        if (a.parentGroupCode === parentGroupCode) return true;
-        const codeNum = Number.parseInt(a.code, 10);
-        return !Number.isNaN(codeNum) && codeNum >= groupBase && codeNum < groupBase + 100;
-      });
-
-      let maxAccCode = groupBase;
-      for (const a of accountsInGroup) {
-        const num = Number.parseInt(a.code, 10);
-        if (!Number.isNaN(num) && num > maxAccCode) {
-          maxAccCode = num;
-        }
-      }
-      return String(maxAccCode + 10);
-    }
-
-    return "1010";
+    // Next free code under the parent group (1500 → 1510 …), never one already in use.
+    return suggestAccountCode(allRecords, parentGroupCode ?? "1500");
   }
 
   const moduleRecords = allRecords.filter((r) => r.module === moduleId);

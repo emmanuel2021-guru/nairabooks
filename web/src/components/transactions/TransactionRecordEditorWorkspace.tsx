@@ -43,17 +43,19 @@ import {
   loadTransactions,
   upsertTransaction,
 } from "@/components/transactions/transactions-store";
-import { ADMIN_STORE_EVENT, loadAdminRecords } from "@/components/admin/admin-store";
+import { ADMIN_STORE_EVENT, loadAdminRecords, peekCompanySettings } from "@/components/admin/admin-store";
+import { JOB_TAGGABLE_TYPES, jobChoicesFor, readJobPhases, transactionJobIssue } from "@/components/admin/job-rules";
+import { payslipRuleDetails } from "@/components/admin/payroll-rules";
 import {
   canTransactWith,
   addDays,
   checkCustomerCredit,
   customerInvoiceDefaults,
-  discountedPrice,
   paymentTermsDays,
-  pricingDiscountPct,
+  vatAppliesTo,
   vendorBillDefaults,
 } from "@/components/admin/party-rules";
+import { customerPricing, linesBelowMarginFloor, type CustomerPricing } from "@/components/admin/price-rules";
 import { stockItemUnitPrice } from "@/lib/posting-rules";
 import { livePartyBalance } from "@/components/admin/party-balances";
 
@@ -63,9 +65,18 @@ const CUSTOMER_DEFAULT_TYPES = new Set(["sales-invoicing", "invoice-time-expense
 /** Purchase documents that take the vendor's purchase terms, WHT rate, expense account and TIN. */
 const VENDOR_DEFAULT_TYPES = new Set(["bills"]);
 const CREDIT_CONTROLLED_TYPES = new Set(["sales-invoicing", "invoice-time-expenses"]);
-import { openDocumentsForParty, type OpenDocument } from "@/components/reports/ledger-report-rows";
+import {
+  draftLedgerMovements,
+  openDocumentsForParty,
+  postedLedgerMovements,
+  type OpenDocument,
+} from "@/components/reports/ledger-report-rows";
+import { checkPostingAgainstBudgets } from "@/components/admin/budget-actuals";
+import { fiscalStartIndex } from "@/components/admin/budget-rules";
+import { peekCompanyFiscalStartMonth } from "@/components/admin/admin-store";
 import { PLAIN_TYPE_NAMES } from "@/components/transactions/plain-language";
 import type { AdminRecord } from "@/components/admin/admin-maintain-data";
+import { CONTROL_ONLY_POLICY } from "@/components/admin/account-rules";
 import {
   categoryFromIfrsElement,
   computeRecordTotals,
@@ -80,9 +91,22 @@ function chartFromAdminRecords(records: readonly AdminRecord[]): PostingChartAcc
   for (const r of records) {
     if (r.module !== "accounts" || r.accountLevel === "GROUP" || !r.isActive) continue;
     const category = categoryFromIfrsElement(r.ifrsElement ?? r.category);
-    if (category && /^\d{3,6}$/.test(r.code)) chart.push({ code: r.code, name: r.name, category });
+    if (category && /^\d{3,6}$/.test(r.code)) {
+      const controlOnly = r.details?.allowDirectPosting === CONTROL_ONLY_POLICY;
+      chart.push({ code: r.code, name: r.name, category, ...(controlOnly ? { controlOnly } : {}) });
+    }
   }
   return chart.sort((a, b) => a.code.localeCompare(b.code));
+}
+
+function toAmountSafe(value: unknown): number {
+  const n = typeof value === "number" ? value : Number.parseFloat(String(value ?? "").replace(/[^0-9.-]/g, ""));
+  return Number.isFinite(n) ? Math.abs(n) : 0;
+}
+
+function journalControlMessage(lines: readonly { readonly line: number; readonly account: string }[]): string {
+  const list = lines.map((l) => `line ${l.line} (${l.account})`).join(", ");
+  return `This journal posts to a control account: ${list}. Control accounts only move through invoices, bills, payments and stock documents. Move ${lines.length === 1 ? "that line" : "those lines"} to another account to save.`;
 }
 
 /** Point a line at a real account in this company's chart ("" = choose automatically). */
@@ -185,6 +209,11 @@ function buildInitialDetails(
       seeded[field.key] = field.defaultValue;
     }
   }
+  // A new payslip records the rates and accounts of the active Payroll Defaults, so a later rule
+  // change never restates it. Payslips saved before this keep the statutory rates they posted with.
+  if (typeId === "payroll-entry" && !existing) {
+    Object.assign(seeded, payslipRuleDetails(loadAdminRecords()));
+  }
   return { ...seeded, ...(existing?.details ?? {}) };
 }
 
@@ -200,6 +229,27 @@ function createInitialFormState(
       ? existing.reference
       : getNextTransactionReference(typeId);
 
+  // A new sales document starts on the company's Default Information (payment terms and VAT
+  // treatment); picking a customer with their own terms or VAT rule then overrides these.
+  const details = buildInitialDetails(typeId, existing);
+  const startDate = existing?.date ?? isoDate();
+  let dueDate = existing?.dueDate ?? isoDate(30);
+  let vatEnabled = existing ? existing.vatAmountNgn > 0 : blueprint.defaultVatEnabled;
+  if (!existing && CUSTOMER_DEFAULT_TYPES.has(typeId)) {
+    const company = peekCompanySettings();
+    const terms = company?.defaultTerms;
+    const days = paymentTermsDays(terms);
+    if (terms && days !== null) {
+      dueDate = addDays(startDate, days);
+      const termsField = blueprint.extraFields.find((f) => f.key === "paymentTerms");
+      if (termsField && (!termsField.options || termsField.options.includes(terms))) {
+        details.paymentTerms = terms;
+      }
+    }
+    const vat = vatAppliesTo(company?.defaultVatRule);
+    if (vat !== null && blueprint.supportsVat) vatEnabled = vat;
+  }
+
   return {
     id:
       mode === "edit" && existing
@@ -207,18 +257,18 @@ function createInitialFormState(
         : `tx-${typeId}-${Date.now()}`,
     reference: nextReference,
     counterparty: existing?.counterparty ?? "",
-    date: existing?.date ?? isoDate(),
-    dueDate: existing?.dueDate ?? isoDate(30),
+    date: startDate,
+    dueDate,
     status: existing?.status ?? "Posted",
     paymentMethod: existing?.paymentMethod ?? blueprint.defaultPaymentMethod,
-    vatEnabled: existing ? existing.vatAmountNgn > 0 : blueprint.defaultVatEnabled,
+    vatEnabled,
     whtRatePct: existing?.whtRatePct ?? blueprint.defaultWhtRatePct,
     memo: existing?.memo ?? "",
     lineItems:
       existing && existing.lineItems.length > 0
         ? [...existing.lineItems]
         : buildDefaultLines(typeId),
-    details: buildInitialDetails(typeId, existing),
+    details,
   };
 }
 
@@ -293,12 +343,16 @@ function TransactionRecordEditorForm({
   }, [liveAdminRecords, targetCounterpartyModule]);
 
   const liveChart = useMemo(() => chartFromAdminRecords(liveAdminRecords), [liveAdminRecords]);
+  // Control accounts (receivables, payables, stock) move only through their own documents:
+  // they are not offered on manual journal lines.
   const accountOptions = useMemo(
     () =>
       liveChart.length > 0
-        ? liveChart.map((a) => `${a.code} ${a.name}`)
+        ? liveChart
+            .filter((a) => typeId !== "general-journal" || !a.controlOnly)
+            .map((a) => `${a.code} ${a.name}`)
         : blueprint.defaultAccountOptions,
-    [liveChart, blueprint.defaultAccountOptions],
+    [liveChart, blueprint.defaultAccountOptions, typeId],
   );
 
   const [form, setForm] = useState<EditorFormState>(() =>
@@ -423,34 +477,45 @@ function TransactionRecordEditorForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pickedParty?.id, mode, typeId]);
 
-  // Pricing level: stock items on a new sales document are priced at the item's list price less
-  // the customer's trade discount (picking or changing the customer re-prices them). Prices
-  // typed by hand are left alone.
+  // Pricing level: stock items on a new sales document are priced at the customer's price tier
+  // (list price adjusted by the tier's %, rounded, within its effective dates; see price-rules.ts).
+  // Picking or changing the customer, or a date that moves in or out of the tier's dates, re-prices
+  // them. Prices typed by hand are left alone.
   const pricingLevel = pickedParty?.module === "customers" ? pickedParty.details?.pricingLevel : undefined;
-  const discountPct = CUSTOMER_DEFAULT_TYPES.has(typeId) ? pricingDiscountPct(pricingLevel) : 0;
-  function customerPriceFor(itemId: string | undefined, pct: number): number | null {
+  const pricing = useMemo(
+    () => (CUSTOMER_DEFAULT_TYPES.has(typeId) ? customerPricing(pricingLevel, liveAdminRecords, form.date) : null),
+    [typeId, pricingLevel, liveAdminRecords, form.date],
+  );
+  function customerPriceFor(itemId: string | undefined, p: CustomerPricing | null): number | null {
     if (!itemId) return null;
     const item = liveAdminRecords.find((r) => r.id === itemId && r.module === "inventory");
-    const list = item ? stockItemUnitPrice(item) : 0;
-    return list > 0 ? discountedPrice(list, pct) : null;
+    if (!item) return null;
+    const list = stockItemUnitPrice(item);
+    if (list <= 0) return null;
+    return p?.priceFor(item) ?? list;
   }
-  const lastDiscountPct = useRef(discountPct);
+  const pricingKey = pricing ? `${pricingLevel}|${pricing.label}` : "";
+  const lastPricing = useRef<{ key: string; pricing: CustomerPricing | null }>({ key: pricingKey, pricing });
   useEffect(() => {
-    const previousPct = lastDiscountPct.current;
-    if (previousPct === discountPct) return;
-    lastDiscountPct.current = discountPct;
+    const previous = lastPricing.current;
+    if (previous.key === pricingKey) return;
+    lastPricing.current = { key: pricingKey, pricing };
     if (mode !== "create") return;
     setForm((p) => ({
       ...p,
       lineItems: p.lineItems.map((l) => {
-        // Only lines still at the (previously discounted) list price: a typed price stays.
-        if (l.unitPriceNgn !== customerPriceFor(l.itemId, previousPct)) return l;
-        const price = customerPriceFor(l.itemId, discountPct);
+        // Only lines still at the previous tier (or list) price: a typed price stays.
+        if (l.unitPriceNgn !== customerPriceFor(l.itemId, previous.pricing)) return l;
+        const price = customerPriceFor(l.itemId, pricing);
         return price === null ? l : { ...l, unitPriceNgn: price };
       }),
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [discountPct, mode]);
+  }, [pricingKey, mode]);
+  const belowFloor = useMemo(
+    () => linesBelowMarginFloor(form.lineItems, liveAdminRecords, pricing?.floorPct ?? null),
+    [form.lineItems, liveAdminRecords, pricing],
+  );
 
   // The due date follows the document's payment terms and date: changing either moves it.
   // (It can still be typed by hand afterwards.)
@@ -555,8 +620,8 @@ function TransactionRecordEditorForm({
   }
 
   function updateLine(index: number, patch: Partial<TransactionLineItem>) {
-    if (patch.itemId && discountPct > 0) {
-      const price = customerPriceFor(patch.itemId, discountPct);
+    if (patch.itemId && pricing) {
+      const price = customerPriceFor(patch.itemId, pricing);
       if (price !== null) patch = { ...patch, unitPriceNgn: price };
     }
     setForm((prev) => ({
@@ -655,6 +720,51 @@ function TransactionRecordEditorForm({
     return checkCustomerCredit(pickedParty, before, computedTotals.grandTotal - computedTotals.whtAmount);
   }, [typeId, pickedParty, form.id, computedTotals.grandTotal, computedTotals.whtAmount]);
 
+  // General Journal lines on control accounts: rechecked on every save, old journals included.
+  const journalControlLines = useMemo(() => {
+    if (typeId !== "general-journal") return [];
+    const out: { readonly line: number; readonly account: string }[] = [];
+    form.lineItems.forEach((l, i) => {
+      const code = parseAccountCode(l.accountCode);
+      const account = code ? liveChart.find((a) => a.code === code) : undefined;
+      const amount = toAmountSafe(l.debitNgn) + toAmountSafe(l.creditNgn);
+      if (account?.controlOnly && amount !== 0) out.push({ line: i + 1, account: `${account.code} ${account.name}` });
+    });
+    return out;
+  }, [typeId, form.lineItems, liveChart]);
+
+  // Budgets: what this document would post, against each active spending budget's month.
+  // The rest of the books are read once per record (not on every keystroke).
+  const budgetsActive = liveAdminRecords.some((r) => r.module === "budgets" && r.isActive);
+  const otherMovements = useMemo(
+    () => (budgetsActive ? postedLedgerMovements(form.id) : []),
+    [budgetsActive, form.id, liveAdminRecords],
+  );
+  const budgetIssues = useMemo(() => {
+    const budgets = liveAdminRecords.filter((r) => r.module === "budgets" && r.isActive);
+    if (budgets.length === 0) return [];
+    const draft = draftLedgerMovements({
+      id: form.id,
+      typeId,
+      reference: form.reference.trim() || meta.refPrefix,
+      counterparty: form.counterparty,
+      date: form.date,
+      status: form.status,
+      vatEnabled: form.vatEnabled,
+      vatAmountNgn: computedTotals.vatAmount,
+      amountNgn: computedTotals.grandTotal,
+      whtRatePct: form.whtRatePct,
+      lineItems: form.lineItems,
+      details: form.details,
+    });
+    if (draft.length === 0) return [];
+    return checkPostingAgainstBudgets(draft, otherMovements, budgets, {
+      startIdx: fiscalStartIndex(peekCompanyFiscalStartMonth()),
+      allowBlock: mode === "create",
+    });
+  }, [liveAdminRecords, otherMovements, form, typeId, meta.refPrefix, computedTotals.vatAmount, computedTotals.grandTotal, mode]);
+  const budgetBlock = budgetIssues.find((i) => i.block);
+
   async function handleSave(saveAndNew = false) {
     setErrorBanner(null);
 
@@ -671,8 +781,25 @@ function TransactionRecordEditorForm({
       return;
     }
 
+    const jobIssue = transactionJobIssue(
+      { typeId, counterpartyId: pickedParty?.id, details: form.details },
+      liveAdminRecords,
+    );
+    if (jobIssue) {
+      setErrorBanner(jobIssue);
+      return;
+    }
+
     if (blueprint.editorLayout === "journal-grid" && !computedTotals.isBalanced) {
       setErrorBanner("General Journal Debits must equal Credits before posting.");
+      return;
+    }
+    if (journalControlLines.length > 0) {
+      setErrorBanner(journalControlMessage(journalControlLines));
+      return;
+    }
+    if (budgetBlock) {
+      setErrorBanner(budgetBlock.message);
       return;
     }
 
@@ -790,6 +917,60 @@ function TransactionRecordEditorForm({
   }
 
   const simpleExtraFields = blueprint.extraFields.filter((f) => f.includeInSimple);
+
+  const jobChoices = JOB_TAGGABLE_TYPES.has(typeId)
+    ? jobChoicesFor(liveAdminRecords, typeId, pickedParty?.id, form.details.jobId)
+    : [];
+  const pickedJob = jobChoices.find((j) => j.id === form.details.jobId);
+  const jobPhases = pickedJob?.details?.trackPhases === "true" ? readJobPhases(pickedJob.details) : [];
+  const jobPicker =
+    JOB_TAGGABLE_TYPES.has(typeId) && (jobChoices.length > 0 || form.details.jobId) ? (
+      <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2" data-testid="tx-job-picker">
+        <div>
+          <label htmlFor="tx-job" className="block text-xs font-semibold text-ink">
+            Job / Project
+          </label>
+          <select
+            id="tx-job"
+            value={form.details.jobId ?? ""}
+            onChange={(e) =>
+              setForm((p) => ({ ...p, details: { ...p.details, jobId: e.target.value, jobPhaseId: "" } }))
+            }
+            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 text-sm font-medium text-ink"
+          >
+            <option value="">Not for a job</option>
+            {form.details.jobId && !pickedJob && <option value={form.details.jobId}>Job no longer available</option>}
+            {jobChoices.map((j) => (
+              <option key={j.id} value={j.id}>
+                {j.code} — {j.name}
+                {j.isActive ? "" : " (inactive)"}
+              </option>
+            ))}
+          </select>
+          <p className="mt-1 text-xs text-mutedInk">Its revenue and costs count toward this job&apos;s profit.</p>
+        </div>
+        {jobPhases.length > 0 && (
+          <div>
+            <label htmlFor="tx-job-phase" className="block text-xs font-semibold text-ink">
+              Job Phase
+            </label>
+            <select
+              id="tx-job-phase"
+              value={form.details.jobPhaseId ?? ""}
+              onChange={(e) => setForm((p) => ({ ...p, details: { ...p.details, jobPhaseId: e.target.value } }))}
+              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 text-sm font-medium text-ink"
+            >
+              <option value="">No particular phase</option>
+              {jobPhases.map((ph) => (
+                <option key={ph.id} value={ph.id}>
+                  {ph.name || ph.id}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
+    ) : null;
   const tabExtraFields = blueprint.extraFields.filter((f) => f.tab === activeFullTab);
 
   return (
@@ -918,14 +1099,46 @@ function TransactionRecordEditorForm({
                 <span>{statusBanner}</span>
               </motion.div>
             )}
-            {discountPct > 0 && (
+            {pricing && (
               <div
+                key="pricing-note"
                 role="note"
                 data-testid="pricing-discount-note"
                 className="rounded-2xl border border-borderSubtle bg-surfaceAlt px-4 py-3 text-xs font-medium text-ink"
               >
-                {pickedParty?.name} is on {pricingLevel}: stock items are priced at {discountPct}% off list
-                price. Prices you type yourself aren&apos;t changed.
+                {pickedParty?.name} is on {pricing.label}: stock items are priced at this tier, before VAT.
+                Prices you type yourself aren&apos;t changed.
+              </div>
+            )}
+            {belowFloor.length > 0 && pricing?.floorPct != null && (
+              <div
+                key="pricing-floor"
+                role="status"
+                data-testid="pricing-floor-warning"
+                className="rounded-2xl border border-warning/40 bg-warningSoft px-4 py-3 text-xs font-semibold text-ink"
+              >
+                Below the tier&apos;s {pricing.floorPct}% minimum gross margin:{" "}
+                {belowFloor.map((b) => `line ${b.index + 1} ${b.itemName} (${b.marginPct.toFixed(1)}%)`).join(", ")}.
+              </div>
+            )}
+            {journalControlLines.length > 0 && !errorBanner && (
+              <div
+                role="status"
+                data-testid="journal-control-warning"
+                className="rounded-2xl border border-warning/40 bg-warningSoft px-4 py-3 text-xs font-semibold text-ink"
+              >
+                {journalControlMessage(journalControlLines)}
+              </div>
+            )}
+            {budgetIssues.length > 0 && !errorBanner && (
+              <div
+                role="status"
+                data-testid="budget-warning"
+                className="space-y-1 rounded-2xl border border-warning/40 bg-warningSoft px-4 py-3 text-xs font-semibold text-ink"
+              >
+                {budgetIssues.map((issue) => (
+                  <p key={`${issue.budgetCode}-${issue.message}`}>{issue.message}</p>
+                ))}
               </div>
             )}
             {creditCheck.kind !== "ok" && !errorBanner && (
@@ -1066,6 +1279,9 @@ function TransactionRecordEditorForm({
               />
             </div>
           </div>
+
+          {/* Job costing: tag the whole document to a job (and phase). */}
+          {jobPicker}
 
           {/* Simple vs Full Mode Body */}
           {!isFullMode ? (

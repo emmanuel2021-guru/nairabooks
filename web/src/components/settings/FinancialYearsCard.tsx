@@ -4,6 +4,15 @@ import React, { useCallback, useEffect, useState } from "react";
 import { CalendarRange, Lock, LockOpen } from "lucide-react";
 import { StatusPill } from "@/components/workspace/DashboardKit";
 import type { FiscalPeriod } from "@/types/ledger";
+import type { ClosePermission, FiscalCloseRequest } from "@/types/auth";
+
+type CloseAction = "request-close" | "cancel-request" | "close" | "reopen";
+
+interface CloseRights {
+  readonly closePermission: ClosePermission;
+  readonly twoPersonRequired: boolean;
+  readonly userId: string;
+}
 
 const DATE_FORMAT = new Intl.DateTimeFormat("en-NG", {
   day: "numeric",
@@ -44,6 +53,8 @@ export function FinancialYearsCard() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; isError: boolean } | null>(null);
+  const [requests, setRequests] = useState<readonly FiscalCloseRequest[]>([]);
+  const [rights, setRights] = useState<CloseRights | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -52,8 +63,14 @@ export function FinancialYearsCard() {
         setLoadError("Sign in to your company to see its financial years.");
         return;
       }
-      const body = (await res.json()) as { items: FiscalPeriod[] };
+      const body = (await res.json()) as {
+        items: FiscalPeriod[];
+        closeRequests?: FiscalCloseRequest[];
+        rights?: CloseRights;
+      };
       setPeriods(body.items);
+      setRequests(body.closeRequests ?? []);
+      setRights(body.rights ?? null);
       setLoadError(null);
     } catch {
       setLoadError("Could not load your financial years. Check your connection and try again.");
@@ -70,11 +87,15 @@ export function FinancialYearsCard() {
   const latestClosed = [...list].reverse().find((p) => p.status === "SOFT_LOCKED");
   const current = list.find((p) => p.startDate <= today && today <= p.endDate) ?? firstOpen;
 
-  const change = async (period: FiscalPeriod, action: "close" | "reopen") => {
+  const change = async (period: FiscalPeriod, action: CloseAction) => {
     const question =
       action === "close"
         ? `Close ${period.label}?\n\nNothing dated ${formatDate(period.startDate)} to ${formatDate(period.endDate)} can be added, edited or deleted after this. The year's profit is carried into Retained Earnings. You can reopen it later if it is not CAMA certified.`
-        : `Reopen ${period.label}?\n\nEntries dated in this year can be added, edited and deleted again.`;
+        : action === "request-close"
+          ? `Ask for ${period.label} to be closed?\n\nA second person who signs off the close must approve it.`
+          : action === "cancel-request"
+            ? `Withdraw the request to close ${period.label}?`
+            : `Reopen ${period.label}?\n\nEntries dated in this year can be added, edited and deleted again.`;
     if (!window.confirm(question)) return;
     setBusyId(period.id);
     setMessage(null);
@@ -93,7 +114,11 @@ export function FinancialYearsCard() {
         text:
           action === "close"
             ? `${period.label} is closed. Its profit, ${formatNaira(body.netProfitNgn ?? "0")}, is carried into Retained Earnings${body.nextPeriod ? ` for ${body.nextPeriod.label}` : ""}.`
-            : `${period.label} is open again.`,
+            : action === "request-close"
+              ? `Close of ${period.label} requested. Someone who signs off the close must now approve it.`
+              : action === "cancel-request"
+                ? `The request to close ${period.label} was withdrawn.`
+                : `${period.label} is open again.`,
         isError: false,
       });
       await load();
@@ -131,8 +156,24 @@ export function FinancialYearsCard() {
         <ul className="divide-y divide-borderSubtle text-xs">
           {list.map((p) => {
             const status = statusOf(p);
-            const canClose = p.id === firstOpen?.id && p.endDate < today;
-            const canReopen = p.id === latestClosed?.id;
+            const closable = p.id === firstOpen?.id && p.endDate < today;
+            const right = rights?.closePermission ?? "ALLOWED";
+            const pending = requests.find((r) => r.periodId === p.id);
+            const mine = pending && pending.requestedByUserId === rights?.userId;
+            // Two-person control: one person asks, a different person who signs off approves.
+            const closeAction: CloseAction | null = !closable
+              ? null
+              : pending
+                ? !mine && right === "ALLOWED"
+                  ? "close"
+                  : null
+                : right === "ALLOWED" && !rights?.twoPersonRequired
+                  ? "close"
+                  : right !== "VIEW"
+                    ? "request-close"
+                    : null;
+            const canClose = closeAction !== null;
+            const canReopen = p.id === latestClosed?.id && right === "ALLOWED";
             return (
               <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
                 <div className="flex flex-wrap items-center gap-2.5">
@@ -142,16 +183,40 @@ export function FinancialYearsCard() {
                   </span>
                   <StatusPill tone={status.tone}>{status.label}</StatusPill>
                 </div>
-                {canClose ? (
+                {closable && pending && (mine || right !== "ALLOWED") ? (
+                  <span className="flex flex-wrap items-center gap-2 text-mutedInk">
+                    {mine
+                      ? "Close requested: waiting for a second person to approve"
+                      : `Close requested by ${pending.requestedByName}`}
+                    {mine ? (
+                      <button
+                        type="button"
+                        disabled={busyId !== null}
+                        onClick={() => void change(p, "cancel-request")}
+                        className="inline-flex min-h-[44px] items-center rounded-full border border-borderSubtle px-4 text-xs font-semibold text-mutedInk hover:text-ink disabled:opacity-50"
+                      >
+                        Withdraw
+                      </button>
+                    ) : null}
+                  </span>
+                ) : canClose ? (
                   <button
                     type="button"
                     disabled={busyId !== null}
-                    onClick={() => void change(p, "close")}
+                    onClick={() => void change(p, closeAction)}
                     className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-borderInteractive px-4 text-xs font-semibold text-ink hover:border-ink disabled:opacity-50"
                   >
                     <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                    {busyId === p.id ? "Closing…" : `Close ${p.label}`}
+                    {busyId === p.id
+                      ? "Working…"
+                      : closeAction === "request-close"
+                        ? `Request close of ${p.label}`
+                        : pending
+                          ? `Approve close of ${p.label} (asked by ${pending.requestedByName})`
+                          : `Close ${p.label}`}
                   </button>
+                ) : closable && right === "VIEW" ? (
+                  <span className="text-mutedInk">Waiting for the Owner or CFO to close it</span>
                 ) : canReopen ? (
                   <button
                     type="button"

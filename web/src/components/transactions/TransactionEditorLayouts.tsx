@@ -19,6 +19,7 @@ import {
   computeStockOnHand,
   isTrackedStockItem,
   parseAccountCode,
+  runInventoryCosting,
   stockItemUnitCost,
   stockItemUnitPrice,
 } from "@/lib/posting-rules";
@@ -186,8 +187,11 @@ function LineItemsTable({
                                   const glOption = glCode
                                     ? accountOptions.find((opt) => parseAccountCode(opt) === glCode)
                                     : undefined;
+                                  const typedDescription = isPurchase
+                                    ? item.details?.purchaseDescription
+                                    : item.details?.salesDescription;
                                   onUpdateLine(originalIndex, {
-                                    description: item.name,
+                                    description: typedDescription?.trim() || item.name,
                                     unitPriceNgn: price > 0 ? price : line.unitPriceNgn,
                                     accountCode: glOption ?? line.accountCode,
                                     itemId: item.id,
@@ -197,10 +201,11 @@ function LineItemsTable({
                               className="min-h-[26px] w-full rounded-[6px] border border-borderSubtle bg-surfaceAlt px-1.5 text-xs font-medium text-positive"
                               value={line.itemId ?? ""}
                             >
-                              <option value="">-- Pick from Inventory ({inventoryItems.length}) --</option>
-                              {inventoryItems.map((inv) => (
+                              <option value="">-- Pick from Inventory ({inventoryItems.filter((i) => i.isActive).length}) --</option>
+                              {/* Inactive items can't be picked, but a line that already has one keeps it. */}
+                              {inventoryItems.filter((i) => i.isActive || i.id === line.itemId).map((inv) => (
                                 <option key={inv.id} value={inv.id}>
-                                  {inv.code} — {inv.name} ({inv.primaryMetricValue || "₦0.00"})
+                                  {inv.code} — {inv.name} ({inv.primaryMetricValue || "₦0.00"}){inv.isActive ? "" : " — inactive"}
                                 </option>
                               ))}
                             </select>
@@ -396,19 +401,19 @@ export function TransactionLayoutCanvas({
             </p>
           </div>
           <div>
-            <p className="text-xs font-semibold text-warningSoftInk">Employee PenCom (8%)</p>
+            <p className="text-xs font-semibold text-warningSoftInk">Employee PenCom ({slip.rates.pensionEmployee}%)</p>
             <p className="nb-money-cell mt-0.5 text-left text-sm font-semibold text-ink">
               {formatNaira(empPencom)}
             </p>
           </div>
           <div>
-            <p className="text-xs font-semibold text-warningSoftInk">Employer PenCom (10%)</p>
+            <p className="text-xs font-semibold text-warningSoftInk">Employer PenCom ({slip.rates.pensionEmployer}%)</p>
             <p className="nb-money-cell mt-0.5 text-left text-sm font-semibold text-ink">
               {formatNaira(erPencom)}
             </p>
           </div>
           <div>
-            <p className="text-xs font-semibold text-warningSoftInk">NHF (2.5% Basic)</p>
+            <p className="text-xs font-semibold text-warningSoftInk">NHF ({slip.rates.nhf}% Basic)</p>
             <p className="nb-money-cell mt-0.5 text-left text-sm font-semibold text-ink">
               {formatNaira(nhf)}
             </p>
@@ -430,18 +435,22 @@ export function TransactionLayoutCanvas({
     const yieldQty = count.deltaQty;
     const deltaQty = count.deltaQty;
     const totalImpact = count.value;
-    const stockItems = loadAdminRecords().filter(
+    const allStockItems = loadAdminRecords().filter(
       (r) => r.module === "inventory" && isTrackedStockItem(r),
     );
+    // Inactive items can't be counted or built, except the one this record already uses.
+    const stockItems = allStockItems.filter((r) => r.isActive || r.id === details.itemId);
 
     function pickStockItem(itemId: string) {
       onUpdateDetail("itemId", itemId);
       const item = stockItems.find((i) => i.id === itemId);
       if (!item) return;
-      const cost = stockItemUnitCost(item);
+      // IAS 2: the item's current cost under its formula (FIFO or weighted average).
+      const position = runInventoryCosting(allStockItems, loadTransactions()).positions.get(item.id);
+      const cost = Math.round((position?.unitCost ?? stockItemUnitCost(item)) * 100) / 100;
       if (cost > 0) onUpdateDetail("unitCost", String(cost));
       if (!isAssembly) {
-        const onHand = computeStockOnHand(stockItems, loadTransactions()).get(item.id) ?? 0;
+        const onHand = computeStockOnHand(allStockItems, loadTransactions()).get(item.id) ?? 0;
         onUpdateDetail("systemQty", String(onHand));
         onUpdateDetail("actualQty", String(onHand));
       }

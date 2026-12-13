@@ -2,6 +2,10 @@
 
 import { DashboardPageHeader } from "@/components/workspace/DashboardKit";
 import React, { useState } from "react";
+import { MfaChallengePanel } from "@/components/auth/MfaChallengePanel";
+import { MfaSettingsCard } from "@/components/auth/MfaSettingsCard";
+import { RecoveryCodesNotice } from "@/components/auth/RecoveryCodesNotice";
+import type { MfaChallenge } from "@/types/auth";
 import { useWorkspaceMode } from "@/state/workspace-mode";
 import type {
   ActorRole,
@@ -101,6 +105,10 @@ export function SecurityAuditWorkspace({
   // Sign-in form
   const [loginEmail, setLoginEmail] = useState("cfo@lagostrading.ng");
   const [loginPassword, setLoginPassword] = useState(demoPassword ?? "");
+  const [loginMfa, setLoginMfa] = useState<MfaChallenge | null>(null);
+  const [loginSubmitting, setLoginSubmitting] = useState(false);
+  const [loginRecoveryCodes, setLoginRecoveryCodes] = useState<string[] | null>(null);
+  const [signInCount, setSignInCount] = useState(0);
 
   // Invite team member form
   const [inviteEmail, setInviteEmail] = useState("");
@@ -159,24 +167,48 @@ export function SecurityAuditWorkspace({
     }
   }
 
-  async function handleLogin(e: React.FormEvent) {
+  function handleLogin(e: React.FormEvent) {
     e.preventDefault();
+    void signIn({});
+  }
+
+  /** Signs in; a second step (code, passkey…) re-sends with `extra`. */
+  async function signIn(extra: Record<string, unknown>) {
     setErrorMessage(null);
     setStatusMessage(null);
-    const res = await fetch("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: loginEmail, password: loginPassword }),
-    });
-    const body = (await res.json()) as { message?: string; user?: { fullName: string; role: ActorRole } };
-    if (!res.ok) {
-      setErrorMessage(body.message ?? "Sign-in failed.");
-      return;
+    setLoginSubmitting(true);
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: loginEmail, password: loginPassword, ...extra }),
+      });
+      const body = (await res.json()) as Partial<MfaChallenge> & {
+        message?: string;
+        recoveryCodes?: string[];
+        user?: { fullName: string; role: ActorRole };
+      };
+      if (!res.ok) {
+        if (body.__typename === "MfaChallenge") {
+          const challenge = body as MfaChallenge;
+          setLoginMfa((prev) => (challenge.code === "INVALID_MFA_CODE" && prev ? prev : challenge));
+          if (challenge.code === "INVALID_MFA_CODE") setErrorMessage(challenge.message);
+          else setStatusMessage(challenge.message);
+          return;
+        }
+        setErrorMessage(body.message ?? "Sign-in failed.");
+        return;
+      }
+      setLoginMfa(null);
+      setLoginRecoveryCodes(body.recoveryCodes?.length ? body.recoveryCodes : null);
+      setStatusMessage(
+        `Signed in as ${body.user?.fullName ?? loginEmail} (${body.user ? ROLE_LABELS[body.user.role] : "Active"}).`,
+      );
+      setSignInCount((n) => n + 1);
+      await refreshSecurityState();
+    } finally {
+      setLoginSubmitting(false);
     }
-    setStatusMessage(
-      `Signed in as ${body.user?.fullName ?? loginEmail} (${body.user ? ROLE_LABELS[body.user.role] : "Active"}).`,
-    );
-    await refreshSecurityState();
   }
 
   async function handleSwitchWorkspace(workspaceId: string) {
@@ -357,7 +389,10 @@ export function SecurityAuditWorkspace({
               <select
                 id="auth-login-email"
                 value={loginEmail}
-                onChange={(e) => setLoginEmail(e.target.value)}
+                onChange={(e) => {
+                  setLoginEmail(e.target.value);
+                  setLoginMfa(null);
+                }}
                 className="mt-1 min-h-11 w-full rounded-lg border border-borderInteractive bg-surface px-3 text-sm text-ink"
               >
                 <option value="owner@lagostrading.ng">
@@ -388,17 +423,36 @@ export function SecurityAuditWorkspace({
                 id="auth-login-password"
                 type="password"
                 value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
+                onChange={(e) => {
+                  setLoginPassword(e.target.value);
+                  setLoginMfa(null);
+                }}
                 className="mt-1 min-h-11 w-full rounded-lg border border-borderInteractive px-3 text-sm text-ink"
                 required
               />
             </div>
-            <button
-              type="submit"
-              className="min-h-11 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
-            >
-              Authenticate Session Cookie
-            </button>
+            {loginMfa ? (
+              <MfaChallengePanel
+                key={loginMfa.setupSecret ?? `${loginEmail}:${loginMfa.methods.join(",")}`}
+                challenge={loginMfa}
+                email={loginEmail}
+                password={loginPassword}
+                submitting={loginSubmitting}
+                onSubmit={(extra) => void signIn(extra)}
+                inputClassName="mt-1 min-h-11 w-full rounded-lg border border-borderInteractive bg-surface px-3 text-sm text-ink"
+              />
+            ) : (
+              <button
+                type="submit"
+                disabled={loginSubmitting}
+                className="min-h-11 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
+              >
+                Authenticate Session Cookie
+              </button>
+            )}
+            {loginRecoveryCodes ? (
+              <RecoveryCodesNotice codes={loginRecoveryCodes} onDone={() => setLoginRecoveryCodes(null)} />
+            ) : null}
           </form>
         </div>
 
@@ -439,6 +493,8 @@ export function SecurityAuditWorkspace({
           </div>
         </div>
       </section>
+
+      <MfaSettingsCard refreshKey={signInCount} />
 
       <section
         aria-labelledby="cama-cert-heading"

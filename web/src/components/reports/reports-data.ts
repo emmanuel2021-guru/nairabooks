@@ -3,6 +3,7 @@ import { loadAdminRecords } from "@/components/admin/admin-store";
 import { loadTransactions } from "@/components/transactions/transactions-store";
 import { parseNairaNumeric } from "@/components/admin/admin-maintain-data";
 import { isPostingTransaction } from "@/lib/posting-rules";
+import { jobActuals, jobPosition } from "@/components/admin/job-rules";
 import {
   agedPayablesRows,
   agedReceivablesRows,
@@ -12,8 +13,10 @@ import {
   inventoryValuationRows,
   invoiceRegisterRows,
   payrollRegisterRows,
+  postedLedgerMovements,
   trialBalanceRows,
 } from "@/components/reports/ledger-report-rows";
+import { budgetVsActualRows } from "@/components/reports/budget-report-rows";
 
 export type ReportCategoryKey =
   | "financial-statements"
@@ -653,6 +656,54 @@ export const REPORTS_CATALOG: readonly ReportDefinition[] = [
     ],
     generateRows: generalJournalRows,
   },
+  {
+    id: "budget-vs-actual",
+    category: "general-ledger",
+    title: "Budget vs Actual",
+    statutoryStandard: "Management Accounts · Variance Analysis",
+    summary:
+      "Each budget's allocation against what was posted to its linked GL accounts, with favourable / adverse variance and status. Spending and capital budgets are caps; income targets are compared the other way round.",
+    tags: ["Budget", "Variance", "Cost Control", "Management Accounts"],
+    columns: [
+      { id: "budget", label: "Budget / Account", align: "left", isDefaultVisible: true },
+      { id: "type", label: "Type", align: "left", isDefaultVisible: true, width: "120px" },
+      { id: "period", label: "Period", align: "left", isDefaultVisible: true },
+      { id: "budgetNgn", label: "Budget (₦)", align: "right", isNumeric: true, isDefaultVisible: true },
+      { id: "actualNgn", label: "Actual (₦)", align: "right", isNumeric: true, isDefaultVisible: true },
+      { id: "variance", label: "Variance", align: "right", isDefaultVisible: true },
+      { id: "usedPct", label: "Used / Achieved", align: "right", isDefaultVisible: true, width: "110px" },
+      { id: "status", label: "Status", align: "left", isDefaultVisible: true },
+    ],
+    advancedOptions: [
+      {
+        id: "period",
+        label: "Period",
+        description: "Compare the year to date, the current month only, or the whole fiscal year.",
+        type: "select",
+        defaultValue: "ytd",
+        options: [
+          { label: "Year to date", value: "ytd" },
+          { label: "Current month", value: "month" },
+          { label: "Full fiscal year", value: "year" },
+        ],
+      },
+      {
+        id: "showAccounts",
+        label: "Show Linked Accounts",
+        description: "List each linked GL account's actual under its budget.",
+        type: "boolean",
+        defaultValue: true,
+      },
+      {
+        id: "includeInactive",
+        label: "Include Inactive Budgets",
+        description: "Also list budgets switched off in Admin.",
+        type: "boolean",
+        defaultValue: false,
+      },
+    ],
+    generateRows: budgetVsActualRows,
+  },
 
   // 5. INVENTORY & STOCK
   {
@@ -661,7 +712,7 @@ export const REPORTS_CATALOG: readonly ReportDefinition[] = [
     title: "IAS 2 Inventory Valuation & Costing",
     statutoryStandard: "IAS 2 Inventory Valuation",
     summary:
-      "Comprehensive inventory valuation per IAS 2, listing quantity on hand, average unit cost, total book value, and gross margin contribution by SKU.",
+      "Inventory at cost per IAS 2, item by item with each item's cost formula (FIFO or weighted average): quantity on hand, unit cost, carrying amount, and items whose selling price is below cost (possible write-down to net realisable value).",
     tags: ["IAS 2", "Stock Valuation", "COGS", "Manufacturing"],
     columns: [
       { id: "sku", label: "SKU / Item ID", align: "left", isDefaultVisible: true, width: "130px" },
@@ -670,19 +721,13 @@ export const REPORTS_CATALOG: readonly ReportDefinition[] = [
       { id: "unitCost", label: "Unit Cost (₦)", align: "right", isNumeric: true, isDefaultVisible: true },
       { id: "assetValue", label: "Asset Valuation (₦)", align: "right", isNumeric: true, isDefaultVisible: true },
       { id: "reorderLevel", label: "Reorder Point", align: "right", isNumeric: true, isDefaultVisible: false },
+      { id: "costFormula", label: "Cost Formula", align: "left", isDefaultVisible: true },
+      { id: "nrvCheck", label: "Selling Price vs Cost", align: "left", isDefaultVisible: true },
+      { id: "warehouse", label: "Warehouse", align: "left", isDefaultVisible: false },
+      { id: "unit", label: "Unit", align: "left", isDefaultVisible: false },
+      { id: "preferredVendor", label: "Preferred Vendor", align: "left", isDefaultVisible: false },
     ],
     advancedOptions: [
-      {
-        id: "valuationMethod",
-        label: "IAS 2 Costing Methodology",
-        description: "Calculate asset value using FIFO or Weighted Average Cost.",
-        type: "select",
-        defaultValue: "fifo",
-        options: [
-          { label: "FIFO (First In, First Out)", value: "fifo" },
-          { label: "Weighted Average Cost (AVCO)", value: "avco" },
-        ],
-      },
       {
         id: "highlightLowStock",
         label: "Highlight Low Stock Alerts",
@@ -824,58 +869,81 @@ export const REPORTS_CATALOG: readonly ReportDefinition[] = [
     title: "Project & Job Profitability Report",
     statutoryStandard: "IFRS 15 Contract Performance",
     summary:
-      "Job costing tracking contracted contract sum, materials consumed, direct labor hours, subcontractor WHT costs, and realized gross profit percentage.",
-    tags: ["Job Costing", "Construction", "WHT 5%", "Margin"],
+      "Per job: contract value, progress, revenue earned (IFRS 15 over time), amounts billed, contract asset / liability, actual costs from tagged transactions, gross profit, retention held and onerous-contract losses (IAS 37).",
+    tags: ["Job Costing", "IFRS 15", "Contract Assets", "Margin"],
     columns: [
       { id: "jobCode", label: "Job #", align: "left", isDefaultVisible: true, width: "120px" },
-      { id: "client", label: "Client & Site", align: "left", isDefaultVisible: true },
+      { id: "client", label: "Job & Customer", align: "left", isDefaultVisible: true },
+      { id: "status", label: "Status", align: "left", isDefaultVisible: true },
       { id: "contractSum", label: "Contract Sum (₦)", align: "right", isNumeric: true, isDefaultVisible: true },
+      { id: "progress", label: "Progress", align: "right", isDefaultVisible: true },
+      { id: "earned", label: "Revenue Earned (₦)", align: "right", isNumeric: true, isDefaultVisible: true },
+      { id: "billed", label: "Billed to Date (₦)", align: "right", isNumeric: true, isDefaultVisible: true },
+      { id: "contractBalance", label: "Contract Asset / (Liability) (₦)", align: "right", isNumeric: true, isDefaultVisible: false },
       { id: "actualCosts", label: "Actual Costs (₦)", align: "right", isNumeric: true, isDefaultVisible: true },
+      { id: "estimatedCost", label: "Estimated Cost (₦)", align: "right", isNumeric: true, isDefaultVisible: false },
       { id: "grossMargin", label: "Gross Profit (₦)", align: "right", isNumeric: true, isDefaultVisible: true },
       { id: "marginPct", label: "Margin (%)", align: "right", isNumeric: true, isDefaultVisible: true },
+      { id: "retention", label: "Retention Held (₦)", align: "right", isNumeric: true, isDefaultVisible: false },
+      { id: "expectedLoss", label: "Expected Loss (IAS 37) (₦)", align: "right", isNumeric: true, isDefaultVisible: false },
     ],
     advancedOptions: [
       {
-        id: "retainagePercent",
-        label: "Deduct 5% Retainage Holdback",
-        description: "Isolate client retention guarantees held until defect liability period.",
+        id: "includeInactive",
+        label: "Include inactive jobs",
+        description: "Show jobs marked Inactive as well as active ones.",
         type: "boolean",
-        defaultValue: true,
+        defaultValue: false,
       },
     ],
-    generateRows: () => {
-      const jobs = loadAdminRecords().filter((r) => r.module === "jobs");
+    generateRows: (_pkg, advOptions) => {
+      const records = loadAdminRecords();
+      const jobs = records.filter((r) => r.module === "jobs" && (r.isActive || advOptions?.includeInactive === true));
+      const transactions = loadTransactions();
+      const movements = postedLedgerMovements();
 
       const rows: ReportRow[] = jobs.map((j) => {
-        const contract = parseNairaNumeric(j.primaryMetricValue) || parseNairaNumeric(j.details?.contractSum ?? "0");
-        const cost = parseNairaNumeric(j.details?.actualCosts ?? "0");
-        const profit = contract - cost;
-        const pct = contract > 0 ? ((profit / contract) * 100).toFixed(1) : "0.0";
+        const details = j.details ?? {};
+        const actuals = jobActuals(j.id, transactions, movements, records);
+        const pos = jobPosition(j.primaryMetricValue, details, actuals);
+        const pct = pos.earnedRevenue > 0 ? ((pos.grossProfit / pos.earnedRevenue) * 100).toFixed(1) : "0.0";
         return {
           id: j.id,
           values: {
             jobCode: j.code,
-            client: j.name,
-            contractSum: contract,
-            actualCosts: cost,
-            grossMargin: profit,
+            client: details.forCustomer ? `${j.name} · ${details.forCustomer}` : j.name,
+            status: j.category,
+            contractSum: pos.contract,
+            progress: `${(Math.round(pos.progressPct * 10) / 10).toFixed(1)}%`,
+            earned: pos.earnedRevenue,
+            billed: pos.billed,
+            contractBalance: pos.contractAsset - pos.contractLiability,
+            actualCosts: pos.actualCost,
+            estimatedCost: pos.estimatedCost,
+            grossMargin: pos.grossProfit,
             marginPct: `${pct}%`,
+            retention: pos.retentionHeld,
+            expectedLoss: pos.expectedLoss,
           },
         };
       });
 
-      const totContract = rows.reduce((s, j) => s + (Number(j.values.contractSum) || 0), 0);
-      const totCost = rows.reduce((s, j) => s + (Number(j.values.actualCosts) || 0), 0);
+      const sum = (key: string) => rows.reduce((s, r) => s + (Number(r.values[key]) || 0), 0);
+      const earned = sum("earned");
+      const cost = sum("actualCosts");
+      const losses = sum("expectedLoss");
 
       return {
         rows,
         summaryKpis: [
-          { label: "Active Contracts Sum", value: formatNairaAmount(totContract) },
-          { label: "Costs Incurred", value: formatNairaAmount(totCost) },
+          { label: "Contract Value", value: formatNairaAmount(sum("contractSum")) },
+          { label: "Revenue Earned", value: formatNairaAmount(earned) },
+          { label: "Costs Incurred", value: formatNairaAmount(cost) },
           {
-            label: "Average Job Margin",
-            value: totContract > 0 ? `${(((totContract - totCost) / totContract) * 100).toFixed(1)}%` : "0.0%",
+            label: "Gross Margin on Earned Revenue",
+            value: earned > 0 ? `${(((earned - cost) / earned) * 100).toFixed(1)}%` : "0.0%",
           },
+          ...(losses > 0 ? [{ label: "Onerous Contract Losses", value: formatNairaAmount(losses) }] : []),
         ],
       };
     },

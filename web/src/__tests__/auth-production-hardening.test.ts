@@ -74,14 +74,14 @@ describe("resolveAuthRuntimeConfig", () => {
 });
 
 describe("auth BFF in production", () => {
-  it("refuses to issue sessions when the session secret is not configured", () => {
+  it("refuses to issue sessions when the session secret is not configured", async () => {
     useEnv({ NODE_ENV: "production", NAIRABOOKS_SESSION_SECRET: undefined });
     const res = registerWorkspaceAccountViaBff(registerPayload());
     expect(res.status).toBe(503);
     expect(res.setCookie).toBeUndefined();
   });
 
-  it("does not seed or revive demo accounts when demo is not opted in", () => {
+  it("does not seed or revive demo accounts when demo is not opted in", async () => {
     // A dev run first persists the demo users to the local data file.
     useEnv({ NODE_ENV: "development" });
     expect(registerWorkspaceAccountViaBff(registerPayload()).status).toBe(201);
@@ -91,25 +91,25 @@ describe("auth BFF in production", () => {
       NAIRABOOKS_SESSION_SECRET: STRONG_SECRET,
       NAIRABOOKS_DEMO_PASSWORD: undefined,
     });
-    const login = loginWithCredentialsViaBff(
+    const login = (await loginWithCredentialsViaBff(
       JSON.stringify({ email: "owner@lagostrading.ng", password: DEV_DEMO_PASSWORD }),
-    );
+    ));
     expect(login.status).toBe(401);
   });
 
-  it("lets demo accounts sign in only with the configured demo password", () => {
+  it("lets demo accounts sign in only with the configured demo password", async () => {
     useEnv({
       NODE_ENV: "production",
       NAIRABOOKS_SESSION_SECRET: STRONG_SECRET,
       NAIRABOOKS_DEMO_PASSWORD: "PublicDemo#2026",
     });
-    const withDefault = loginWithCredentialsViaBff(
+    const withDefault = (await loginWithCredentialsViaBff(
       JSON.stringify({ email: "cfo@lagostrading.ng", password: DEV_DEMO_PASSWORD }),
-    );
+    ));
     expect(withDefault.status).toBe(401);
-    const withConfigured = loginWithCredentialsViaBff(
+    const withConfigured = (await loginWithCredentialsViaBff(
       JSON.stringify({ email: "cfo@lagostrading.ng", password: "PublicDemo#2026" }),
-    );
+    ));
     expect(withConfigured.status).toBe(200);
   });
 
@@ -137,13 +137,13 @@ describe("auth BFF in production", () => {
       JSON.stringify({ email: payload.email, password: "Attacker#2026" }),
     );
     expect(reset.status).toBe(503);
-    const login = loginWithCredentialsViaBff(
+    const login = (await loginWithCredentialsViaBff(
       JSON.stringify({ email: payload.email, password: "Attacker#2026" }),
-    );
+    ));
     expect(login.status).toBe(401);
   });
 
-  it("gives invited members a one-time random password, not the shared demo password", () => {
+  it("gives invited members a one-time random password, not the shared demo password", async () => {
     useEnv({ NODE_ENV: "production", NAIRABOOKS_SESSION_SECRET: STRONG_SECRET });
     const reg = registerWorkspaceAccountViaBff(registerPayload());
     const session = reg.body as { user: { id: string; email: string; fullName: string }; workspace: { id: string } };
@@ -167,11 +167,11 @@ describe("auth BFF in production", () => {
     expect(temp!.length).toBeGreaterThanOrEqual(16);
 
     expect(
-      loginWithCredentialsViaBff(JSON.stringify({ email: inviteEmail, password: DEV_DEMO_PASSWORD }))
+      (await loginWithCredentialsViaBff(JSON.stringify({ email: inviteEmail, password: DEV_DEMO_PASSWORD })))
         .status,
     ).toBe(401);
     expect(
-      loginWithCredentialsViaBff(JSON.stringify({ email: inviteEmail, password: temp })).status,
+      (await loginWithCredentialsViaBff(JSON.stringify({ email: inviteEmail, password: temp }))).status,
     ).toBe(200);
   });
 

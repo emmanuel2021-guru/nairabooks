@@ -16,6 +16,11 @@ import type {
   AuthUserSummary,
   AuthWorkspaceSummary,
   CamaSec405CertificationRecord,
+  ClosePermission,
+  FiscalCloseRequest,
+  MfaChallenge,
+  MfaMethod,
+  MfaStatus,
   Permission,
   SecurityWorkspaceInitialData,
   SegregationOfDutiesError,
@@ -26,6 +31,30 @@ import type { AuthSecurityError, CrossTenantAccessError, MutationError, Validati
 import { resolveAuthRuntimeConfig } from "@/lib/auth-config";
 import { readDocument, writeDocument } from "@/lib/persistence";
 import { appBaseUrl, isEmailDeliveryAvailable, sendEmail, simpleEmailHtml } from "@/lib/email";
+import { newTotpSecret, totpUri, verifyTotp } from "@/lib/totp";
+import {
+  EMAIL_CODE_MAX_ATTEMPTS,
+  EMAIL_CODE_RESEND_MS,
+  EMAIL_CODE_TTL_MS,
+  PASSKEY_CHALLENGE_TTL_MS,
+  emailCodeMatches,
+  fromBase64Url,
+  matchRecoveryCode,
+  newEmailCode,
+  newRecoveryCodes,
+  relyingParty,
+  toBase64Url,
+} from "@/lib/mfa";
+import {
+  generateAuthenticationOptions,
+  generateRegistrationOptions,
+  verifyAuthenticationResponse,
+  verifyRegistrationResponse,
+  type AuthenticationResponseJSON,
+  type PublicKeyCredentialCreationOptionsJSON,
+  type PublicKeyCredentialRequestOptionsJSON,
+  type RegistrationResponseJSON,
+} from "@simplewebauthn/server";
 
 const AUTH_DOCUMENT_KEY = "auth";
 
@@ -98,6 +127,35 @@ interface InternalUserRecord {
   fullName: string;
   passwordPhc: string;
   frcRegNumber: string | null;
+  /** Authenticator-app secret (base32), once the user has set one up. */
+  totpSecret?: string | null;
+  /** SHA-256 hashes of unused recovery codes. */
+  recoveryCodeHashes?: string[];
+  passkeys?: StoredPasskey[];
+}
+
+interface StoredPasskey {
+  /** Credential id (base64url). */
+  id: string;
+  /** COSE public key (base64url). */
+  publicKey: string;
+  counter: number;
+  transports?: string[];
+  name: string;
+  createdAt: string;
+}
+
+/** Second-step factors kept for demo accounts, whose user rows are re-seeded on every boot. */
+type DemoUserFactors = Pick<InternalUserRecord, "totpSecret" | "recoveryCodeHashes" | "passkeys">;
+
+/** A second-step challenge waiting for an answer (memory only; lost on restart). */
+interface PendingMfa {
+  kind: "passkey-signin" | "passkey-register" | "email-code" | "totp-setup";
+  /** Passkey challenge, e-mail code hash, or the new authenticator secret. */
+  value: string;
+  expiresAt: number;
+  attempts: number;
+  sentAt?: number;
 }
 
 interface InternalMembershipRecord {
@@ -105,6 +163,13 @@ interface InternalMembershipRecord {
   userId: string;
   role: ActorRole;
   isActive: boolean;
+  /** Largest single payment this member may post; null / missing = no limit. */
+  approvalLimitNgn?: number | null;
+  /** Missing = the role's usual right (see defaultClosePermission). */
+  closePermission?: ClosePermission;
+  mfaRequired?: boolean;
+  /** With mfaRequired: an e-mailed code is enough. */
+  mfaAllowEmail?: boolean;
 }
 
 interface SignedTokenClaims {
@@ -114,6 +179,8 @@ interface SignedTokenClaims {
   jti: string;
   iat: number;
   exp: number;
+  /** Passed the second sign-in step. */
+  mfa?: boolean;
 }
 
 export interface AuthorizedActorContext {
@@ -136,7 +203,10 @@ interface LocalAuthState {
   memberships: InternalMembershipRecord[];
   auditEvents: AuditEventRecord[];
   camaCertifications: CamaSec405CertificationRecord[];
+  closeRequests: FiscalCloseRequest[];
   failedAttempts: Map<string, number[]>;
+  /** Keyed by `${userId}:${kind}`. */
+  pendingMfa: Map<string, PendingMfa>;
 }
 
 const globalAuthRef = globalThis as typeof globalThis & {
@@ -270,6 +340,8 @@ interface PersistedAuthData {
   memberships: InternalMembershipRecord[];
   auditEvents: AuditEventRecord[];
   camaCertifications: CamaSec405CertificationRecord[];
+  closeRequests?: FiscalCloseRequest[];
+  demoUserFactors?: Record<string, DemoUserFactors>;
 }
 
 function loadPersistedAuthState(baseline: LocalAuthState, demoEnabled: boolean): void {
@@ -324,6 +396,19 @@ function loadPersistedAuthState(baseline: LocalAuthState, demoEnabled: boolean):
         }
       }
     }
+    if (data.demoUserFactors && typeof data.demoUserFactors === "object") {
+      for (const user of baseline.users) {
+        const f = data.demoUserFactors[user.id];
+        if (DEMO_USER_IDS.has(user.id) && f) {
+          user.totpSecret = f.totpSecret ?? null;
+          user.recoveryCodeHashes = Array.isArray(f.recoveryCodeHashes) ? f.recoveryCodeHashes : [];
+          user.passkeys = Array.isArray(f.passkeys) ? f.passkeys : [];
+        }
+      }
+    }
+    if (Array.isArray(data.closeRequests)) {
+      baseline.closeRequests = data.closeRequests.filter((r) => typeof r?.periodId === "string");
+    }
     if (Array.isArray(data.camaCertifications)) {
       for (const c of data.camaCertifications) {
         if (c.workspaceId !== PRIMARY_WORKSPACE_ID && !baseline.camaCertifications.some((ex) => ex.id === c.id)) {
@@ -344,6 +429,12 @@ function savePersistedAuthState(state: LocalAuthState): void {
     memberships: state.memberships,
     auditEvents: state.auditEvents.filter((e) => e.workspaceId !== PRIMARY_WORKSPACE_ID),
     camaCertifications: state.camaCertifications.filter((c) => c.workspaceId !== PRIMARY_WORKSPACE_ID),
+    closeRequests: state.closeRequests,
+    demoUserFactors: Object.fromEntries(
+      state.users
+        .filter((u) => DEMO_USER_IDS.has(u.id) && hasAnyFactor(u))
+        .map((u) => [u.id, { totpSecret: u.totpSecret ?? null, recoveryCodeHashes: u.recoveryCodeHashes ?? [], passkeys: u.passkeys ?? [] }]),
+    ),
   };
   writeDocument(AUTH_DOCUMENT_KEY, data);
 }
@@ -354,6 +445,9 @@ export function resetLocalAuthStateForTesting(): void {
 
 export function getLocalAuthState(): LocalAuthState {
   if (globalAuthRef.__nairabooksAuthState) {
+    // State kept across a dev reload may predate newer fields.
+    globalAuthRef.__nairabooksAuthState.closeRequests ??= [];
+    globalAuthRef.__nairabooksAuthState.pendingMfa ??= new Map();
     return globalAuthRef.__nairabooksAuthState;
   }
 
@@ -456,7 +550,9 @@ export function getLocalAuthState(): LocalAuthState {
     ],
     auditEvents: [],
     camaCertifications: [],
+    closeRequests: [],
     failedAttempts: new Map(),
+    pendingMfa: new Map(),
   };
 
   if (demoPasswordPhc !== null) {
@@ -674,6 +770,18 @@ export async function authorizeApiRequest(
       };
     }
 
+    if (membership.mfaRequired && !claims.mfa) {
+      return {
+        ok: false,
+        status: 401,
+        body: authError(
+          "AuthenticationError",
+          "MFA_REQUIRED",
+          "Your company now requires a second sign-in step. Sign out and sign in again with your code or passkey.",
+        ),
+      };
+    }
+
     const permissions = ROLE_PERMISSIONS[membership.role];
     if (requiredPermission && !permissions.includes(requiredPermission)) {
       return {
@@ -744,30 +852,250 @@ export async function authorizeApiRequest(
   };
 }
 
-export function loginWithCredentialsViaBff(rawJsonText: string): {
-  status: number;
-  body: AuthSessionPayload | AuthSecurityError | ValidationError;
-  setCookie?: string;
-} {
-  if (!getLocalAuthState().signingSecret) {
-    return sessionSecretUnavailable();
+function hasStrongFactor(user: InternalUserRecord): boolean {
+  return Boolean(user.totpSecret) || (user.passkeys?.length ?? 0) > 0;
+}
+
+function hasAnyFactor(user: InternalUserRecord): boolean {
+  return hasStrongFactor(user) || (user.recoveryCodeHashes?.length ?? 0) > 0;
+}
+
+function pendingKey(userId: string, kind: PendingMfa["kind"]): string {
+  return `${userId}:${kind}`;
+}
+
+function takePending(state: LocalAuthState, userId: string, kind: PendingMfa["kind"]): PendingMfa | null {
+  const key = pendingKey(userId, kind);
+  const pending = state.pendingMfa.get(key);
+  if (!pending) return null;
+  if (pending.expiresAt < Date.now()) {
+    state.pendingMfa.delete(key);
+    return null;
   }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawJsonText);
-  } catch {
-    return { status: 400, body: validationErr("Malformed JSON login payload.", "body") };
+  return pending;
+}
+
+/** What this person can use for the second step at sign-in. */
+function signInMethods(user: InternalUserRecord, membership: InternalMembershipRecord): MfaMethod[] {
+  const methods: MfaMethod[] = [];
+  if (user.totpSecret) methods.push("totp");
+  if ((user.passkeys?.length ?? 0) > 0) methods.push("passkey");
+  if (membership.mfaRequired && membership.mfaAllowEmail && isEmailDeliveryAvailable()) methods.push("email");
+  if ((user.recoveryCodeHashes?.length ?? 0) > 0) methods.push("recovery");
+  return methods;
+}
+
+function mfaChallenge(
+  code: MfaChallenge["code"],
+  message: string,
+  methods: MfaMethod[],
+  setup?: { secret: string; email: string },
+): { status: 401; body: MfaChallenge } {
+  return {
+    status: 401,
+    body: {
+      __typename: "MfaChallenge",
+      code,
+      message,
+      methods,
+      ...(setup ? { setupSecret: setup.secret, setupUri: totpUri(setup.secret, setup.email) } : {}),
+    },
+  };
+}
+
+/** Gives a user ten fresh recovery codes (replacing any old ones) and returns them once. */
+function issueRecoveryCodes(user: InternalUserRecord): string[] {
+  const { codes, hashes } = newRecoveryCodes();
+  user.recoveryCodeHashes = hashes;
+  return codes;
+}
+
+function storedPasskeyCredential(p: StoredPasskey) {
+  return { id: p.id, publicKey: fromBase64Url(p.publicKey), counter: p.counter, transports: p.transports };
+}
+
+type SecondStepResult =
+  | { status: 401; body: MfaChallenge }
+  | { verified: boolean; recoveryCodes?: string[]; method?: MfaMethod };
+
+/**
+ * The second sign-in step. People who have set up an authenticator app or passkey are always
+ * asked for it; people whose company requires a step but who have none set one up here (or,
+ * when the company allows it, get a code by e-mail).
+ */
+async function checkSecondStep(
+  state: LocalAuthState,
+  user: InternalUserRecord,
+  membership: InternalMembershipRecord,
+  obj: Record<string, unknown>,
+  origin: string,
+): Promise<SecondStepResult> {
+  const required = membership.mfaRequired === true;
+  const methods = signInMethods(user, membership);
+  const otp = typeof obj.otp === "string" ? obj.otp.replace(/\s/g, "") : "";
+  const recoveryCode = typeof obj.recoveryCode === "string" ? obj.recoveryCode.trim() : "";
+  const emailCode = typeof obj.emailCode === "string" ? obj.emailCode.replace(/\s/g, "") : "";
+  const passkey = obj.passkey && typeof obj.passkey === "object" ? (obj.passkey as AuthenticationResponseJSON) : null;
+  const passkeyRegistration =
+    obj.passkeyRegistration && typeof obj.passkeyRegistration === "object"
+      ? (obj.passkeyRegistration as RegistrationResponseJSON)
+      : null;
+  const wrong = (message: string, setup?: { secret: string; email: string }) =>
+    mfaChallenge("INVALID_MFA_CODE", message, methods, setup);
+
+  if (!hasStrongFactor(user) && !required) return { verified: false };
+
+  // Answers that work for anyone who has the matching factor.
+  if (otp && user.totpSecret) {
+    return verifyTotp(user.totpSecret, otp)
+      ? { verified: true, method: "totp" }
+      : wrong("That code is wrong or has expired. Enter the current 6-digit code.");
   }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return { status: 400, body: validationErr("Request body must be a JSON object.", "body") };
+  if (recoveryCode && (user.recoveryCodeHashes?.length ?? 0) > 0) {
+    const idx = matchRecoveryCode(recoveryCode, user.recoveryCodeHashes!);
+    if (idx < 0) return wrong("That recovery code is wrong or was already used.");
+    user.recoveryCodeHashes!.splice(idx, 1);
+    savePersistedAuthState(state);
+    return { verified: true, method: "recovery" };
+  }
+  if (passkey && (user.passkeys?.length ?? 0) > 0) {
+    const pending = takePending(state, user.id, "passkey-signin");
+    const stored = user.passkeys!.find((p) => p.id === passkey.id);
+    if (!pending || !stored) return wrong("That passkey isn't registered to this account, or the request expired. Try again.");
+    state.pendingMfa.delete(pendingKey(user.id, "passkey-signin"));
+    try {
+      const rp = relyingParty(origin);
+      const result = await verifyAuthenticationResponse({
+        response: passkey,
+        expectedChallenge: pending.value,
+        expectedOrigin: rp.origin,
+        expectedRPID: rp.rpID,
+        credential: storedPasskeyCredential(stored),
+        requireUserVerification: false,
+      });
+      if (!result.verified) return wrong("The passkey check failed. Try again.");
+      stored.counter = result.authenticationInfo.newCounter;
+      savePersistedAuthState(state);
+      return { verified: true, method: "passkey" };
+    } catch {
+      return wrong("The passkey check failed. Try again.");
+    }
+  }
+  if (emailCode && methods.includes("email")) {
+    const pending = takePending(state, user.id, "email-code");
+    if (!pending) return wrong("That code has expired. Ask for a new one.");
+    pending.attempts += 1;
+    if (!emailCodeMatches(user.id, emailCode, pending.value)) {
+      if (pending.attempts >= EMAIL_CODE_MAX_ATTEMPTS) state.pendingMfa.delete(pendingKey(user.id, "email-code"));
+      return wrong("That e-mailed code is wrong. Check the latest e-mail and try again.");
+    }
+    state.pendingMfa.delete(pendingKey(user.id, "email-code"));
+    return { verified: true, method: "email" };
   }
 
-  const obj = parsed as Record<string, unknown>;
+  if (hasStrongFactor(user)) {
+    return mfaChallenge("MFA_REQUIRED", "Confirm it's you: enter your authenticator code or use your passkey.", methods);
+  }
+
+  // Required but nothing set up yet: set up an authenticator app or a passkey now.
+  const setupSecret = typeof obj.mfaSetupSecret === "string" ? obj.mfaSetupSecret.trim() : "";
+  if (setupSecret && otp) {
+    let ok = false;
+    try {
+      ok = verifyTotp(setupSecret, otp);
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      return wrong("That code doesn't match. Check the key in your app and enter the current 6-digit code.", {
+        secret: setupSecret,
+        email: user.email,
+      });
+    }
+    user.totpSecret = setupSecret;
+    const recoveryCodes = issueRecoveryCodes(user);
+    savePersistedAuthState(state);
+    return { verified: true, recoveryCodes, method: "totp" };
+  }
+  if (passkeyRegistration) {
+    const added = await addPasskey(state, user, passkeyRegistration, origin, "Passkey");
+    if (!added.ok) return wrong(added.message);
+    const recoveryCodes = issueRecoveryCodes(user);
+    savePersistedAuthState(state);
+    return { verified: true, recoveryCodes, method: "passkey" };
+  }
+  if (methods.includes("email")) {
+    return mfaChallenge(
+      "MFA_REQUIRED",
+      "Your company requires a second step. Get a code by e-mail (you can add an authenticator app or passkey in Settings → Security later).",
+      methods,
+    );
+  }
+  return mfaChallenge(
+    "MFA_SETUP_REQUIRED",
+    "Your company requires a second sign-in step. Scan the QR code with an authenticator app (or type the key) and enter the 6-digit code it shows, or use a passkey instead.",
+    [],
+    { secret: newTotpSecret(), email: user.email },
+  );
+}
+
+async function addPasskey(
+  state: LocalAuthState,
+  user: InternalUserRecord,
+  response: RegistrationResponseJSON,
+  origin: string,
+  name: string,
+): Promise<{ ok: true; passkey: StoredPasskey } | { ok: false; message: string }> {
+  const pending = takePending(state, user.id, "passkey-register");
+  if (!pending) return { ok: false, message: "The passkey request expired. Try again." };
+  state.pendingMfa.delete(pendingKey(user.id, "passkey-register"));
+  try {
+    const rp = relyingParty(origin);
+    const result = await verifyRegistrationResponse({
+      response,
+      expectedChallenge: pending.value,
+      expectedOrigin: rp.origin,
+      expectedRPID: rp.rpID,
+      requireUserVerification: false,
+    });
+    if (!result.verified) return { ok: false, message: "The passkey couldn't be verified. Try again." };
+    const cred = result.registrationInfo.credential;
+    if ((user.passkeys ?? []).some((p) => p.id === cred.id)) {
+      return { ok: false, message: "That passkey is already registered." };
+    }
+    const passkey: StoredPasskey = {
+      id: cred.id,
+      publicKey: toBase64Url(cred.publicKey),
+      counter: cred.counter,
+      ...(cred.transports ? { transports: [...cred.transports] } : {}),
+      name: name.trim().slice(0, 60) || "Passkey",
+      createdAt: new Date().toISOString(),
+    };
+    user.passkeys = [...(user.passkeys ?? []), passkey];
+    return { ok: true, passkey };
+  } catch (err) {
+    return { ok: false, message: `The passkey couldn't be verified: ${err instanceof Error ? err.message : "unknown error"}.` };
+  }
+}
+
+type PasswordStepResult =
+  | { ok: true; state: LocalAuthState; user: InternalUserRecord; membership: InternalMembershipRecord }
+  | { ok: false; status: number; body: AuthSecurityError | ValidationError };
+
+function recordFailure(state: LocalAuthState, email: string): void {
+  const now = Date.now();
+  const recent = (state.failedAttempts.get(email) ?? []).filter((ts) => now - ts < 60_000);
+  recent.push(now);
+  state.failedAttempts.set(email, recent);
+}
+
+/** E-mail + password check shared by sign-in and the pre-sign-in second-step requests. */
+function checkPasswordStep(obj: Record<string, unknown>): PasswordStepResult {
   const email = typeof obj.email === "string" ? obj.email.trim().toLowerCase() : "";
   const password = typeof obj.password === "string" ? obj.password : "";
   const requestedWs = typeof obj.workspaceId === "string" ? obj.workspaceId.trim() : null;
   if (!email || !password) {
-    return { status: 400, body: validationErr("Email and password are required.", "email") };
+    return { ok: false, status: 400, body: validationErr("Email and password are required.", "email") };
   }
 
   const state = getLocalAuthState();
@@ -776,6 +1104,7 @@ export function loginWithCredentialsViaBff(rawJsonText: string): {
   if (recentFailures.length >= 5) {
     state.failedAttempts.set(email, recentFailures);
     return {
+      ok: false,
       status: 429,
       body: authError(
         "RateLimitExceededError",
@@ -787,27 +1116,65 @@ export function loginWithCredentialsViaBff(rawJsonText: string): {
 
   const user = state.users.find((u) => u.email.toLowerCase() === email);
   if (!user || !verifyPasswordScrypt(password, user.passwordPhc)) {
-    recentFailures.push(now);
-    state.failedAttempts.set(email, recentFailures);
+    recordFailure(state, email);
     return {
+      ok: false,
       status: 401,
       body: authError("AuthenticationError", "INVALID_CREDENTIALS", "Invalid email or password."),
     };
   }
 
-  state.failedAttempts.delete(email);
   const membership = state.memberships.find(
-    (m) =>
-      m.userId === user.id &&
-      m.isActive &&
-      (requestedWs ? m.workspaceId === requestedWs : true),
+    (m) => m.userId === user.id && m.isActive && (requestedWs ? m.workspaceId === requestedWs : true),
   );
   if (!membership) {
     return {
+      ok: false,
       status: 403,
       body: authError("AuthorizationError", "AUTHORIZATION_ERROR", "No active workspace membership found."),
     };
   }
+  return { ok: true, state, user, membership };
+}
+
+function parseJsonObject(rawJsonText: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(rawJsonText);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function loginWithCredentialsViaBff(
+  rawJsonText: string,
+  origin = "http://localhost:3000",
+): Promise<{
+  status: number;
+  body: (AuthSessionPayload & { recoveryCodes?: string[] }) | AuthSecurityError | ValidationError | MfaChallenge;
+  setCookie?: string;
+}> {
+  if (!getLocalAuthState().signingSecret) {
+    return sessionSecretUnavailable();
+  }
+  const obj = parseJsonObject(rawJsonText);
+  if (!obj) {
+    return { status: 400, body: validationErr("Request body must be a JSON object.", "body") };
+  }
+  const checked = checkPasswordStep(obj);
+  if (!checked.ok) return { status: checked.status, body: checked.body };
+  const { state, user, membership } = checked;
+  const email = user.email.toLowerCase();
+
+  // Failed codes count toward the same limit as failed passwords, so codes can't be guessed.
+  const mfa = await checkSecondStep(state, user, membership, obj, origin);
+  if ("status" in mfa) {
+    if (mfa.body.code === "INVALID_MFA_CODE") recordFailure(state, email);
+    return mfa;
+  }
+  state.failedAttempts.delete(email);
 
   const workspace = state.workspaces.find((w) => w.id === membership.workspaceId)!;
   const nowSec = Math.floor(Date.now() / 1000);
@@ -819,6 +1186,7 @@ export function loginWithCredentialsViaBff(rawJsonText: string): {
       jti: randomUUID(),
       iat: nowSec,
       exp: nowSec + 900,
+      ...(mfa.verified ? { mfa: true } : {}),
     },
     state.signingSecret,
   );
@@ -830,14 +1198,328 @@ export function loginWithCredentialsViaBff(rawJsonText: string): {
     action: "AUTH_LOGIN_SUCCESS",
     entityType: "Session",
     entityId: user.id,
-    payload: { email: user.email, role: membership.role },
+    payload: { email: user.email, role: membership.role, ...(mfa.method ? { secondStep: mfa.method } : {}) },
   });
 
   return {
     status: 200,
-    body: buildSessionPayload(state, user, workspace, membership.role),
+    body: {
+      ...buildSessionPayload(state, user, workspace, membership.role),
+      ...(mfa.recoveryCodes ? { recoveryCodes: mfa.recoveryCodes } : {}),
+    },
     setCookie: formatSessionCookieHeader(token, 900),
   };
+}
+
+/**
+ * Second-step requests made after the password is entered but before sign-in completes:
+ * passkey options (to sign in or to set one up) and e-mailed codes. Each re-checks the password.
+ */
+export async function startSignInSecondStepViaBff(
+  rawJsonText: string,
+  origin: string,
+): Promise<{
+  status: number;
+  body:
+    | { options: PublicKeyCredentialRequestOptionsJSON | PublicKeyCredentialCreationOptionsJSON }
+    | { sent: true; message: string }
+    | AuthSecurityError
+    | ValidationError;
+}> {
+  const obj = parseJsonObject(rawJsonText);
+  if (!obj) return { status: 400, body: validationErr("Request body must be a JSON object.", "body") };
+  const checked = checkPasswordStep(obj);
+  if (!checked.ok) return { status: checked.status, body: checked.body };
+  const { state, user, membership } = checked;
+  const action = typeof obj.action === "string" ? obj.action : "";
+
+  if (action === "passkey-signin") {
+    if (!user.passkeys?.length) {
+      return { status: 400, body: validationErr("This account has no passkey. Use your code instead.", "action") };
+    }
+    const options = await generateAuthenticationOptions({
+      rpID: relyingParty(origin).rpID,
+      allowCredentials: user.passkeys.map((p) => ({ id: p.id, ...(p.transports ? { transports: p.transports } : {}) })),
+      userVerification: "preferred",
+    });
+    state.pendingMfa.set(pendingKey(user.id, "passkey-signin"), {
+      kind: "passkey-signin",
+      value: options.challenge,
+      expiresAt: Date.now() + PASSKEY_CHALLENGE_TTL_MS,
+      attempts: 0,
+    });
+    return { status: 200, body: { options } };
+  }
+
+  if (action === "passkey-setup") {
+    if (hasStrongFactor(user) || !membership.mfaRequired) {
+      return {
+        status: 403,
+        body: authError("AuthorizationError", "AUTHORIZATION_ERROR", "Add passkeys from Settings → Security after you sign in."),
+      };
+    }
+    return { status: 200, body: { options: await passkeyRegistrationOptions(state, user, origin) } };
+  }
+
+  if (action === "email-code") {
+    if (!signInMethods(user, membership).includes("email")) {
+      return {
+        status: 403,
+        body: authError(
+          "AuthorizationError",
+          "AUTHORIZATION_ERROR",
+          "E-mailed codes aren't allowed for this account. Use your authenticator app or passkey.",
+        ),
+      };
+    }
+    const previous = takePending(state, user.id, "email-code");
+    if (previous?.sentAt && Date.now() - previous.sentAt < EMAIL_CODE_RESEND_MS) {
+      return {
+        status: 429,
+        body: authError("RateLimitExceededError", "RATE_LIMIT_EXCEEDED", "A code was just sent. Wait 30 seconds before asking for another."),
+      };
+    }
+    const { code, hash } = newEmailCode(user.id);
+    const sent = await sendEmail({
+      to: user.email,
+      subject: `Your NairaBooks sign-in code: ${code}`,
+      text: `Your NairaBooks sign-in code is ${code}. It expires in 10 minutes. If you didn't try to sign in, change your password.`,
+      html: simpleEmailHtml({
+        heading: "Your sign-in code",
+        paragraphs: [
+          `Your NairaBooks sign-in code is ${code}.`,
+          "It expires in 10 minutes. If you didn't try to sign in, change your password.",
+        ],
+      }),
+    });
+    if (!sent.ok) {
+      return { status: 502, body: authError("AuthenticationError", "EMAIL_FAILED", `The code couldn't be e-mailed: ${sent.error}`) };
+    }
+    state.pendingMfa.set(pendingKey(user.id, "email-code"), {
+      kind: "email-code",
+      value: hash,
+      expiresAt: Date.now() + EMAIL_CODE_TTL_MS,
+      attempts: 0,
+      sentAt: Date.now(),
+    });
+    return { status: 200, body: { sent: true, message: `We e-mailed a 6-digit code to ${user.email}. It expires in 10 minutes.` } };
+  }
+
+  return { status: 400, body: validationErr("action must be passkey-signin, passkey-setup or email-code.", "action") };
+}
+
+async function passkeyRegistrationOptions(
+  state: LocalAuthState,
+  user: InternalUserRecord,
+  origin: string,
+): Promise<PublicKeyCredentialCreationOptionsJSON> {
+  const rp = relyingParty(origin);
+  const options = await generateRegistrationOptions({
+    rpName: rp.rpName,
+    rpID: rp.rpID,
+    userName: user.email,
+    userDisplayName: user.fullName,
+    userID: new TextEncoder().encode(user.id),
+    attestationType: "none",
+    excludeCredentials: (user.passkeys ?? []).map((p) => ({ id: p.id, ...(p.transports ? { transports: p.transports } : {}) })),
+    authenticatorSelection: { residentKey: "preferred", userVerification: "preferred" },
+  });
+  state.pendingMfa.set(pendingKey(user.id, "passkey-register"), {
+    kind: "passkey-register",
+    value: options.challenge,
+    expiresAt: Date.now() + PASSKEY_CHALLENGE_TTL_MS,
+    attempts: 0,
+  });
+  return options;
+}
+
+type MfaManageResult = {
+  status: number;
+  body: Record<string, unknown> | AuthSecurityError | ValidationError;
+};
+
+function mfaStatusOf(state: LocalAuthState, user: InternalUserRecord, workspaceId: string): MfaStatus {
+  const membership = state.memberships.find((m) => m.userId === user.id && m.workspaceId === workspaceId);
+  return {
+    email: user.email,
+    authenticatorApp: Boolean(user.totpSecret),
+    passkeys: (user.passkeys ?? []).map((p) => ({ id: p.id, name: p.name, createdAt: p.createdAt })),
+    recoveryCodesLeft: user.recoveryCodeHashes?.length ?? 0,
+    required: membership?.mfaRequired === true,
+    allowEmail: membership?.mfaAllowEmail === true,
+  };
+}
+
+/** Whether a membership of this user still needs a strong factor (so the last one can't be removed). */
+function needsStrongFactor(state: LocalAuthState, userId: string): boolean {
+  return state.memberships.some((m) => m.userId === userId && m.isActive && m.mfaRequired && !m.mfaAllowEmail);
+}
+
+/**
+ * A signed-in person managing their own second step (Settings → Security). Removing a
+ * factor or replacing recovery codes needs the current password.
+ */
+export async function manageOwnMfaViaBff(
+  ctx: AuthorizedActorContext,
+  rawJsonText: string,
+  origin: string,
+): Promise<MfaManageResult> {
+  const state = getLocalAuthState();
+  const user = state.users.find((u) => u.id === ctx.userId);
+  if (!user) return { status: 401, body: authError("AuthenticationError", "AUTHENTICATION_ERROR", "Sign in first.") };
+  const obj = parseJsonObject(rawJsonText) ?? {};
+  const action = typeof obj.action === "string" ? obj.action : "status";
+  const status = () => mfaStatusOf(state, user, ctx.workspaceId);
+  const audit = (event: string, payload: Record<string, unknown> = {}) =>
+    appendImmutableEvent(state, {
+      workspaceId: ctx.workspaceId,
+      actorUserId: user.id,
+      actorRole: ctx.role,
+      action: event,
+      entityType: "UserSecurity",
+      entityId: user.id,
+      payload: { email: user.email, ...payload },
+    });
+  const passwordOk = () => typeof obj.password === "string" && verifyPasswordScrypt(obj.password, user.passwordPhc);
+  const wrongPassword = (): MfaManageResult => {
+    recordFailure(state, user.email.toLowerCase());
+    return { status: 403, body: authError("AuthorizationError", "INVALID_CREDENTIALS", "Your current password is wrong.") };
+  };
+  // Recovery codes come with the first factor; adding another keeps the existing codes.
+  const firstFactorCodes = () =>
+    hasStrongFactor(user) && !user.recoveryCodeHashes?.length ? issueRecoveryCodes(user) : undefined;
+
+  switch (action) {
+    case "status":
+      return { status: 200, body: { ...status() } };
+
+    case "totp-start": {
+      if (user.totpSecret) {
+        return { status: 409, body: validationErr("An authenticator app is already set up. Remove it first to switch phones.", "action") };
+      }
+      const secret = newTotpSecret();
+      state.pendingMfa.set(pendingKey(user.id, "totp-setup"), {
+        kind: "totp-setup",
+        value: secret,
+        expiresAt: Date.now() + 15 * 60_000,
+        attempts: 0,
+      });
+      return { status: 200, body: { setupSecret: secret, setupUri: totpUri(secret, user.email) } };
+    }
+
+    case "totp-confirm": {
+      const pending = takePending(state, user.id, "totp-setup");
+      const code = typeof obj.otp === "string" ? obj.otp.replace(/\s/g, "") : "";
+      if (!pending) return { status: 400, body: validationErr("The setup expired. Start again.", "otp") };
+      if (!verifyTotp(pending.value, code)) {
+        return { status: 400, body: validationErr("That code doesn't match. Enter the current 6-digit code from the app.", "otp") };
+      }
+      state.pendingMfa.delete(pendingKey(user.id, "totp-setup"));
+      user.totpSecret = pending.value;
+      const recoveryCodes = firstFactorCodes();
+      audit("MFA_AUTHENTICATOR_ADDED");
+      savePersistedAuthState(state);
+      return { status: 200, body: { ...status(), ...(recoveryCodes ? { recoveryCodes } : {}) } };
+    }
+
+    case "passkey-start":
+      return { status: 200, body: { options: await passkeyRegistrationOptions(state, user, origin) } };
+
+    case "passkey-finish": {
+      const response = obj.response && typeof obj.response === "object" ? (obj.response as RegistrationResponseJSON) : null;
+      if (!response) return { status: 400, body: validationErr("Passkey response is missing.", "response") };
+      const added = await addPasskey(state, user, response, origin, typeof obj.name === "string" ? obj.name : "Passkey");
+      if (!added.ok) return { status: 400, body: validationErr(added.message, "response") };
+      const recoveryCodes = firstFactorCodes();
+      audit("MFA_PASSKEY_ADDED", { passkeyName: added.passkey.name });
+      savePersistedAuthState(state);
+      return { status: 200, body: { ...status(), ...(recoveryCodes ? { recoveryCodes } : {}) } };
+    }
+
+    case "remove-totp":
+    case "remove-passkey": {
+      if (!passwordOk()) return wrongPassword();
+      const passkeyId = typeof obj.passkeyId === "string" ? obj.passkeyId : "";
+      if (action === "remove-passkey" && !(user.passkeys ?? []).some((p) => p.id === passkeyId)) {
+        return { status: 404, body: validationErr("No such passkey.", "passkeyId") };
+      }
+      const remainingStrong =
+        (action === "remove-totp" ? 0 : user.totpSecret ? 1 : 0) +
+        (user.passkeys ?? []).filter((p) => action === "remove-totp" || p.id !== passkeyId).length;
+      if (remainingStrong === 0 && needsStrongFactor(state, user.id)) {
+        return {
+          status: 409,
+          body: validationErr(
+            "Your company requires an authenticator app or passkey. Add another one before removing this one.",
+            "action",
+          ),
+        };
+      }
+      if (action === "remove-totp") user.totpSecret = null;
+      else user.passkeys = (user.passkeys ?? []).filter((p) => p.id !== passkeyId);
+      if (!hasStrongFactor(user)) user.recoveryCodeHashes = [];
+      audit(action === "remove-totp" ? "MFA_AUTHENTICATOR_REMOVED" : "MFA_PASSKEY_REMOVED");
+      savePersistedAuthState(state);
+      return { status: 200, body: { ...status() } };
+    }
+
+    case "recovery-regenerate": {
+      if (!passwordOk()) return wrongPassword();
+      if (!hasStrongFactor(user)) {
+        return { status: 409, body: validationErr("Set up an authenticator app or passkey first.", "action") };
+      }
+      const recoveryCodes = issueRecoveryCodes(user);
+      audit("MFA_RECOVERY_CODES_REPLACED");
+      savePersistedAuthState(state);
+      return { status: 200, body: { ...status(), recoveryCodes } };
+    }
+
+    default:
+      return { status: 400, body: validationErr("Unknown action.", "action") };
+  }
+}
+
+/**
+ * Lost phone or security key: someone who manages members clears another member's
+ * authenticator app, passkeys and recovery codes. They set it up again at next sign-in.
+ */
+export function resetMemberMfaViaBff(ctx: AuthorizedActorContext, rawJsonText: string): MfaManageResult {
+  const state = getLocalAuthState();
+  const obj = parseJsonObject(rawJsonText) ?? {};
+  const email = typeof obj.email === "string" ? obj.email.trim().toLowerCase() : "";
+  const user = state.users.find((u) => u.email.toLowerCase() === email);
+  const membership = user && state.memberships.find((m) => m.userId === user.id && m.workspaceId === ctx.workspaceId);
+  if (!user || !membership) {
+    return { status: 404, body: validationErr("No member with that e-mail in this company.", "email") };
+  }
+  if (user.id === ctx.userId) {
+    return {
+      status: 403,
+      body: authError(
+        "AuthorizationError",
+        "AUTHORIZATION_ERROR",
+        "You can't reset your own sign-in security. Ask another Owner, or use a recovery code.",
+      ),
+    };
+  }
+  const had = { authenticatorApp: Boolean(user.totpSecret), passkeys: user.passkeys?.length ?? 0 };
+  user.totpSecret = null;
+  user.passkeys = [];
+  user.recoveryCodeHashes = [];
+  for (const kind of ["passkey-signin", "passkey-register", "email-code", "totp-setup"] as const) {
+    state.pendingMfa.delete(pendingKey(user.id, kind));
+  }
+  appendImmutableEvent(state, {
+    workspaceId: ctx.workspaceId,
+    actorUserId: ctx.userId,
+    actorRole: ctx.role,
+    action: "MFA_RESET_BY_ADMIN",
+    entityType: "UserSecurity",
+    entityId: user.id,
+    payload: { email: user.email, ...had },
+  });
+  savePersistedAuthState(state);
+  return { status: 200, body: { email: user.email, reset: true } };
 }
 
 export function getSessionFromRequestViaBff(request: NextRequest | Request): {
@@ -885,6 +1567,12 @@ export function getSessionFromRequestViaBff(request: NextRequest | Request): {
     return {
       status: 401,
       body: authError("AuthenticationError", "AUTHENTICATION_ERROR", "Session membership inactive."),
+    };
+  }
+  if (membership.mfaRequired && !claims.mfa) {
+    return {
+      status: 401,
+      body: authError("AuthenticationError", "MFA_REQUIRED", "Sign in again with your code or passkey."),
     };
   }
 
@@ -948,6 +1636,17 @@ export function switchWorkspaceViaBff(
     };
   }
 
+  if (targetMembership.mfaRequired && !claims.mfa) {
+    return {
+      status: 403,
+      body: authError(
+        "AuthorizationError",
+        "MFA_REQUIRED",
+        `${targetWorkspace.legalName} requires a second sign-in step. Sign out, then sign in to it with your code or passkey.`,
+      ),
+    };
+  }
+
   const nowSec = Math.floor(Date.now() / 1000);
   const rotatedToken = signToken(
     {
@@ -957,6 +1656,7 @@ export function switchWorkspaceViaBff(
       jti: randomUUID(),
       iat: nowSec,
       exp: nowSec + 900,
+      ...(claims.mfa ? { mfa: true } : {}),
     },
     state.signingSecret,
   );
@@ -978,22 +1678,57 @@ export function switchWorkspaceViaBff(
   };
 }
 
+/** The close right a role has when none was set: Owner / CFO sign off, Bookkeeper proposes. */
+export function defaultClosePermission(role: ActorRole): ClosePermission {
+  if (role === "OWNER_MANAGING_DIRECTOR" || role === "CHARTERED_ACCOUNTANT_CFO") return "ALLOWED";
+  if (role === "BOOKKEEPER") return "PROPOSE";
+  return "VIEW";
+}
+
+function closePermissionOf(m: InternalMembershipRecord): ClosePermission {
+  // Only roles that may close can hold the right, whatever was stored.
+  if (!ROLE_PERMISSIONS[m.role].includes("LEDGER_PERIOD_CLOSE") && m.closePermission === "ALLOWED") return "PROPOSE";
+  if (m.role === "EXTERNAL_AUDITOR_READONLY") return "VIEW";
+  return m.closePermission ?? defaultClosePermission(m.role);
+}
+
+/** A member's payment approval limit and close right (anonymous demo owner: no limit, may close). */
+export function memberControls(
+  workspaceId: string,
+  userId: string,
+): { approvalLimitNgn: number | null; closePermission: ClosePermission } {
+  const m = getLocalAuthState().memberships.find((x) => x.workspaceId === workspaceId && x.userId === userId);
+  if (!m) return { approvalLimitNgn: null, closePermission: "ALLOWED" };
+  return { approvalLimitNgn: m.approvalLimitNgn ?? null, closePermission: closePermissionOf(m) };
+}
+
+function toMemberRecord(state: LocalAuthState, m: InternalMembershipRecord): WorkspaceMemberRecord | null {
+  const user = state.users.find((u) => u.id === m.userId);
+  if (!user) return null;
+  return {
+    userId: user.id,
+    email: user.email,
+    fullName: user.fullName,
+    role: m.role,
+    frcRegNumber: user.frcRegNumber,
+    isActive: m.isActive,
+    approvalLimitNgn: m.approvalLimitNgn ?? null,
+    closePermission: closePermissionOf(m),
+    mfaRequired: m.mfaRequired === true,
+    mfaAllowEmail: m.mfaAllowEmail === true,
+    mfaEnrolled: hasStrongFactor(user),
+  };
+}
+
 export function listWorkspaceMembersViaBff(workspaceId: string): WorkspaceMemberRecord[] {
   const state = getLocalAuthState();
   return state.memberships
     .filter((m) => m.workspaceId === workspaceId)
-    .map((m) => {
-      const user = state.users.find((u) => u.id === m.userId)!;
-      return {
-        userId: user.id,
-        email: user.email,
-        fullName: user.fullName,
-        role: m.role,
-        frcRegNumber: user.frcRegNumber,
-        isActive: m.isActive,
-      };
-    });
+    .map((m) => toMemberRecord(state, m))
+    .filter((m): m is WorkspaceMemberRecord => m !== null);
 }
+
+const CLOSE_PERMISSIONS: readonly ClosePermission[] = ["ALLOWED", "PROPOSE", "VIEW"];
 
 export function assignWorkspaceMemberViaBff(
   ctx: AuthorizedActorContext,
@@ -1004,6 +1739,8 @@ export function assignWorkspaceMemberViaBff(
     | (WorkspaceMemberRecord & { readonly temporaryPassword?: string })
     | ValidationError
     | AuthSecurityError;
+  /** True when the person gained access (new, reactivated or a new role): worth an e-mail. */
+  notify?: boolean;
 } {
   if (!ctx.permissions.includes("MEMBERS_MANAGE")) {
     return {
@@ -1034,8 +1771,14 @@ export function assignWorkspaceMemberViaBff(
     typeof obj.frcRegNumber === "string" && obj.frcRegNumber.trim()
       ? obj.frcRegNumber.trim()
       : null;
+  const isActive = obj.isActive === undefined ? true : obj.isActive === true;
+  const hasLimit = "approvalLimitNgn" in obj;
+  const limit = obj.approvalLimitNgn;
+  const closePermission = typeof obj.closePermission === "string" ? (obj.closePermission as ClosePermission) : undefined;
+  const mfaRequired = typeof obj.mfaRequired === "boolean" ? obj.mfaRequired : undefined;
+  const mfaAllowEmail = typeof obj.mfaAllowEmail === "boolean" ? obj.mfaAllowEmail : undefined;
 
-  if (!email.includes("@")) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return { status: 400, body: validationErr("Valid member email is required.", "email") };
   }
   if (!fullName) {
@@ -1044,9 +1787,45 @@ export function assignWorkspaceMemberViaBff(
   if (!role || !ROLE_PERMISSIONS[role]) {
     return { status: 400, body: validationErr("Valid RBAC ActorRole is required.", "role") };
   }
+  if (hasLimit && limit !== null && (typeof limit !== "number" || !Number.isFinite(limit) || limit < 0)) {
+    return { status: 400, body: validationErr("Approval limit must be an amount of ₦0 or more, or null for no limit.", "approvalLimitNgn") };
+  }
+  if (closePermission !== undefined && !CLOSE_PERMISSIONS.includes(closePermission)) {
+    return { status: 400, body: validationErr("closePermission must be ALLOWED, PROPOSE or VIEW.", "closePermission") };
+  }
+  // Auditor independence and segregation of duties (same rules as the Team User page).
+  if (role === "EXTERNAL_AUDITOR_READONLY" && ((typeof limit === "number" && limit > 0) || (closePermission && closePermission !== "VIEW"))) {
+    return { status: 400, body: validationErr("An external auditor can't approve payments or sign off a close.", "role") };
+  }
+  if (closePermission === "ALLOWED" && !ROLE_PERMISSIONS[role].includes("LEDGER_PERIOD_CLOSE")) {
+    return { status: 400, body: validationErr("Only an Owner / MD or CFO can sign off a period close.", "closePermission") };
+  }
 
   const state = getLocalAuthState();
   let user = state.users.find((u) => u.email.toLowerCase() === email);
+  const existingMembership = user
+    ? state.memberships.find((m) => m.workspaceId === ctx.workspaceId && m.userId === user!.id)
+    : undefined;
+
+  // Someone must always be able to run the company and manage its members.
+  const staysOwner = isActive && role === "OWNER_MANAGING_DIRECTOR";
+  const wasActiveOwner = existingMembership?.isActive && existingMembership.role === "OWNER_MANAGING_DIRECTOR";
+  const otherActiveOwner = state.memberships.some(
+    (m) => m.workspaceId === ctx.workspaceId && m.isActive && m.role === "OWNER_MANAGING_DIRECTOR" && m !== existingMembership,
+  );
+  if (wasActiveOwner && !staysOwner && !otherActiveOwner) {
+    return {
+      status: 400,
+      body: validationErr("This is the only active Owner / MD: add another owner before changing this person's role or status.", "role"),
+    };
+  }
+  if (existingMembership && user?.id === ctx.userId && !isActive) {
+    return { status: 400, body: validationErr("You can't deactivate your own access.", "isActive") };
+  }
+  if (!user && !isActive) {
+    return { status: 400, body: validationErr("There is no member with that e-mail to deactivate.", "email") };
+  }
+
   // New members get a random one-time password, shown once to the inviter to hand over privately.
   let temporaryPassword: string | undefined;
   if (!user) {
@@ -1063,44 +1842,46 @@ export function assignWorkspaceMemberViaBff(
     user.frcRegNumber = frcRegNumber;
   }
 
-  const existingMembership = state.memberships.find(
-    (m) => m.workspaceId === ctx.workspaceId && m.userId === user!.id,
-  );
-  if (existingMembership) {
-    existingMembership.role = role;
-    existingMembership.isActive = true;
+  const notify = !existingMembership || (isActive && (!existingMembership.isActive || existingMembership.role !== role));
+  let membership = existingMembership;
+  if (membership) {
+    membership.role = role;
+    membership.isActive = isActive;
   } else {
-    state.memberships.push({
-      workspaceId: ctx.workspaceId,
-      userId: user.id,
-      role,
-      isActive: true,
-    });
+    membership = { workspaceId: ctx.workspaceId, userId: user.id, role, isActive };
+    state.memberships.push(membership);
   }
+  if (hasLimit) membership.approvalLimitNgn = typeof limit === "number" ? limit : null;
+  if (closePermission !== undefined) membership.closePermission = closePermission;
+  if (mfaRequired !== undefined) membership.mfaRequired = mfaRequired;
+  if (mfaAllowEmail !== undefined) membership.mfaAllowEmail = mfaAllowEmail;
 
   appendImmutableEvent(state, {
     workspaceId: ctx.workspaceId,
     actorUserId: ctx.userId,
     actorRole: ctx.role,
-    action: "WORKSPACE_MEMBER_ASSIGNED",
+    action: isActive ? "WORKSPACE_MEMBER_ASSIGNED" : "WORKSPACE_MEMBER_DEACTIVATED",
     entityType: "WorkspaceMember",
     entityId: user.id,
-    payload: { email: user.email, assignedRole: role },
+    payload: {
+      email: user.email,
+      assignedRole: role,
+      approvalLimitNgn: membership.approvalLimitNgn ?? null,
+      closePermission: closePermissionOf(membership),
+      mfaRequired: membership.mfaRequired === true,
+      mfaAllowEmail: membership.mfaAllowEmail === true,
+    },
   });
 
   savePersistedAuthState(state);
 
   return {
-    status: 201,
+    status: existingMembership ? 200 : 201,
     body: {
-      userId: user.id,
-      email: user.email,
-      fullName: user.fullName,
-      role,
-      frcRegNumber: user.frcRegNumber,
-      isActive: true,
+      ...toMemberRecord(state, membership)!,
       ...(temporaryPassword ? { temporaryPassword } : {}),
     },
+    notify,
   };
 }
 
@@ -1123,7 +1904,7 @@ export async function inviteWorkspaceMemberViaBff(
   requestOrigin?: string,
 ): Promise<ReturnType<typeof assignWorkspaceMemberViaBff> & { emailSent?: boolean; emailError?: string }> {
   const result = assignWorkspaceMemberViaBff(ctx, rawJsonText);
-  if (result.status !== 201 || !("userId" in result.body)) return result;
+  if (result.status >= 300 || !("userId" in result.body) || !result.notify) return result;
   if (!isEmailDeliveryAvailable()) return { ...result, emailSent: false };
 
   const member = result.body;
@@ -1406,24 +2187,48 @@ export async function certifyCamaSec405ViaBff(
   }
 }
 
+export function listCloseRequestsViaBff(workspaceId: string): FiscalCloseRequest[] {
+  return getLocalAuthState().closeRequests.filter((r) => r.workspaceId === workspaceId);
+}
+
 /**
- * Year-end close or reopen of a fiscal year (Owner or Accountant), written to the audit
- * trail. Body: `{ "periodId": string, "action": "close" | "reopen" }`.
+ * Two-person control applies when someone other than the actor could take part in the close
+ * (an active member who may sign off or propose it). A sole owner closes alone, and the audit
+ * trail records that no second person was available.
+ */
+function secondPersonAvailable(state: LocalAuthState, workspaceId: string, actorUserId: string): boolean {
+  return state.memberships.some(
+    (m) => m.workspaceId === workspaceId && m.isActive && m.userId !== actorUserId && closePermissionOf(m) !== "VIEW",
+  );
+}
+
+/** What this member may do with a year-end close, for the Financial years card. */
+export function closeRightsViaBff(ctx: AuthorizedActorContext): {
+  closePermission: ClosePermission;
+  twoPersonRequired: boolean;
+  userId: string;
+} {
+  const state = getLocalAuthState();
+  return {
+    closePermission: memberControls(ctx.workspaceId, ctx.userId).closePermission,
+    twoPersonRequired: secondPersonAvailable(state, ctx.workspaceId, ctx.userId),
+    userId: ctx.userId,
+  };
+}
+
+/**
+ * Year-end close or reopen of a fiscal year, written to the audit trail.
+ * Body: `{ "periodId": string, "action": "request-close" | "cancel-request" | "close" | "reopen" }`.
+ * A member who may propose asks for the close; a different member who may sign off approves it
+ * with "close". Reopening needs the sign-off right.
  */
 export async function changeFiscalYearStatusViaBff(
   ctx: AuthorizedActorContext,
   rawJsonText: string,
-): Promise<{ status: number; body: FiscalYearChangeResult | AuthSecurityError | ValidationError | MutationError }> {
-  if (!ctx.permissions.includes("LEDGER_PERIOD_CLOSE")) {
-    return {
-      status: 403,
-      body: authError(
-        "AuthorizationError",
-        "AUTHORIZATION_ERROR",
-        "Only an Owner or Accountant can close or reopen a financial year.",
-      ),
-    };
-  }
+): Promise<{
+  status: number;
+  body: FiscalYearChangeResult | AuthSecurityError | ValidationError | MutationError | SegregationOfDutiesError | { request: FiscalCloseRequest | null };
+}> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawJsonText);
@@ -1434,8 +2239,93 @@ export async function changeFiscalYearStatusViaBff(
   const periodId = typeof obj.periodId === "string" ? obj.periodId : "";
   const action = obj.action;
   if (!periodId) return { status: 400, body: validationErr("periodId is required.", "periodId") };
-  if (action !== "close" && action !== "reopen") {
-    return { status: 400, body: validationErr("action must be 'close' or 'reopen'.", "action") };
+  if (action !== "close" && action !== "reopen" && action !== "request-close" && action !== "cancel-request") {
+    return { status: 400, body: validationErr("action must be 'request-close', 'cancel-request', 'close' or 'reopen'.", "action") };
+  }
+
+  const state = getLocalAuthState();
+  const right = memberControls(ctx.workspaceId, ctx.userId).closePermission;
+  const pending = state.closeRequests.find((r) => r.workspaceId === ctx.workspaceId && r.periodId === periodId);
+
+  if (action === "request-close" || action === "cancel-request") {
+    if (right === "VIEW") {
+      return { status: 403, body: authError("AuthorizationError", "AUTHORIZATION_ERROR", "Your role can only view the year-end close.") };
+    }
+    if (action === "cancel-request") {
+      if (!pending) return { status: 200, body: { request: null } };
+      if (pending.requestedByUserId !== ctx.userId && right !== "ALLOWED") {
+        return { status: 403, body: authError("AuthorizationError", "AUTHORIZATION_ERROR", "Only the person who asked, or someone who signs off the close, can withdraw the request.") };
+      }
+      state.closeRequests = state.closeRequests.filter((r) => r !== pending);
+      appendImmutableEvent(state, {
+        workspaceId: ctx.workspaceId, actorUserId: ctx.userId, actorRole: ctx.role,
+        action: "FISCAL_YEAR_CLOSE_REQUEST_WITHDRAWN", entityType: "FiscalPeriod", entityId: periodId,
+        payload: { requestedByUserId: pending.requestedByUserId },
+      });
+      savePersistedAuthState(state);
+      return { status: 200, body: { request: null } };
+    }
+    if (pending) return { status: 200, body: { request: pending } };
+    const period = (await fetchFiscalPeriods(ctx.workspaceId)).find((p) => p.id === periodId);
+    if (!period || period.status !== "OPEN") {
+      return { status: 400, body: validationErr("Only an open financial year can be put forward for closing.", "periodId") };
+    }
+    const request: FiscalCloseRequest = {
+      workspaceId: ctx.workspaceId,
+      periodId,
+      requestedByUserId: ctx.userId,
+      requestedByName: ctx.fullName,
+      requestedAt: new Date().toISOString(),
+    };
+    state.closeRequests.push(request);
+    appendImmutableEvent(state, {
+      workspaceId: ctx.workspaceId, actorUserId: ctx.userId, actorRole: ctx.role,
+      action: "FISCAL_YEAR_CLOSE_REQUESTED", entityType: "FiscalPeriod", entityId: periodId,
+      payload: { periodLabel: period.label },
+    });
+    savePersistedAuthState(state);
+    return { status: 201, body: { request } };
+  }
+
+  if (!ctx.permissions.includes("LEDGER_PERIOD_CLOSE") || right !== "ALLOWED") {
+    return {
+      status: 403,
+      body: authError(
+        "AuthorizationError",
+        "AUTHORIZATION_ERROR",
+        "Only an Owner or CFO with close sign-off can close or reopen a financial year.",
+      ),
+    };
+  }
+
+  let secondApproverOf: string | null = null;
+  if (action === "close") {
+    const needsSecond = secondPersonAvailable(state, ctx.workspaceId, ctx.userId);
+    if (needsSecond) {
+      if (!pending) {
+        return {
+          status: 409,
+          body: validationErr(
+            "Two-person control: someone else must first ask for this year to be closed (Request close), then you approve it.",
+            "periodId",
+          ),
+        };
+      }
+      if (pending.requestedByUserId === ctx.userId) {
+        return {
+          status: 403,
+          body: {
+            __typename: "SegregationOfDutiesError",
+            code: "SEGREGATION_OF_DUTIES_VIOLATION",
+            message: "You asked for this close, so a different person must approve it.",
+            requiredRole: "CHARTERED_ACCOUNTANT_CFO",
+          },
+        };
+      }
+      secondApproverOf = pending.requestedByUserId;
+    } else if (pending && pending.requestedByUserId !== ctx.userId) {
+      secondApproverOf = pending.requestedByUserId;
+    }
   }
 
   const result =
@@ -1445,7 +2335,10 @@ export async function changeFiscalYearStatusViaBff(
   if (result.status !== 200 || !("period" in result.body)) {
     return result;
   }
-  appendImmutableEvent(getLocalAuthState(), {
+  if (action === "close") {
+    state.closeRequests = state.closeRequests.filter((r) => !(r.workspaceId === ctx.workspaceId && r.periodId === periodId));
+  }
+  appendImmutableEvent(state, {
     workspaceId: ctx.workspaceId,
     actorUserId: ctx.userId,
     actorRole: ctx.role,
@@ -1456,8 +2349,10 @@ export async function changeFiscalYearStatusViaBff(
       periodLabel: result.body.period.label,
       netProfitNgn: result.body.netProfitNgn,
       nextPeriodLabel: result.body.nextPeriod?.label ?? null,
+      ...(action === "close" ? { requestedByUserId: secondApproverOf, twoPersonControl: secondApproverOf !== null } : {}),
     },
   });
+  savePersistedAuthState(state);
   return result;
 }
 

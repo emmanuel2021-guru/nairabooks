@@ -14,6 +14,7 @@ import {
 } from "@/components/admin/admin-maintain-data";
 import { ensureHydrated } from "@/lib/persistence";
 import { companyDefaultsFromSignup } from "@/lib/company-profile";
+import { resolveEmailConfig } from "@/lib/email";
 
 export const dynamic = "force-dynamic";
 
@@ -67,6 +68,7 @@ export default async function AdminMaintainPage({
         businessType={activeSession?.workspace?.businessType}
         initialModule={initialModule}
         companyDefaults={companyDefaults}
+        emailProvider={resolveEmailConfig().provider}
       />
     </>
   );

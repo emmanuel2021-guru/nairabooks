@@ -301,7 +301,7 @@ describe("Live Reports, Searchable Pickers, and 1-Based Numbering Suite", () => 
 
       expect(screen.getByText(/42 units/i)).toBeInTheDocument(); // Physical on hand
       expect(screen.getByText(/36 units/i)).toBeInTheDocument(); // 42 - 6 = 36 available to promise
-      expect(screen.getByText(/Healthy Buffer \(Min 15\)/i)).toBeInTheDocument();
+      expect(screen.getByText(/Healthy Buffer \(reorder at 15\)/i)).toBeInTheDocument();
       unmount();
 
       // Test 2: New item in clean company (0 stock on hand, 0 committed, 0 min stock)

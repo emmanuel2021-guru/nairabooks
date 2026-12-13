@@ -100,7 +100,7 @@ describe("fiscal years follow the sign-up choice", () => {
       ["FY2026/27", "2026-07-01", "2027-06-30", "OPEN"],
     ]);
 
-    const early = await postEntry(workspaceId, "2026-06-30", "1010", "3010", "1000.00");
+    const early = await postEntry(workspaceId, "2026-06-30", "1105", "3010", "1000.00");
     expect(early.status).toBe(400);
     expect((early.body as { message: string }).message).toMatch(/books start on 2026-07-01/);
   });
@@ -114,15 +114,15 @@ describe("fiscal years follow the sign-up choice", () => {
 
   it("opens the next year automatically, but refuses dates more than a year ahead", async () => {
     const { workspaceId } = register();
-    expect((await postEntry(workspaceId, "2027-03-01", "1010", "3010", "500.00")).status).toBe(201);
-    const ok = await postEntry(workspaceId, "2028-01-10", "1010", "3010", "500.00");
+    expect((await postEntry(workspaceId, "2027-03-01", "1105", "3010", "500.00")).status).toBe(201);
+    const ok = await postEntry(workspaceId, "2028-01-10", "1105", "3010", "500.00");
     expect(ok.status).toBe(201);
     expect((await fetchFiscalPeriods(workspaceId)).map((p) => p.label)).toEqual([
       "FY2026",
       "FY2027",
       "FY2028",
     ]);
-    const tooFar = await postEntry(workspaceId, "2029-02-01", "1010", "3010", "500.00");
+    const tooFar = await postEntry(workspaceId, "2029-02-01", "1105", "3010", "500.00");
     expect(tooFar.status).toBe(400);
     expect((tooFar.body as { message: string }).message).toMatch(/more than a year ahead/);
   });
@@ -137,11 +137,11 @@ describe("year-end close", () => {
   beforeAll(async () => {
     ({ workspaceId, userId } = register());
     // FY2026: capital 1,000,000; sales 400,000; expenses 150,000 → profit 250,000.
-    expect((await postEntry(workspaceId, "2026-02-01", "1010", "3010", "1000000.00")).status).toBe(201);
-    expect((await postEntry(workspaceId, "2026-05-10", "1010", "4010", "400000.00")).status).toBe(201);
-    expect((await postEntry(workspaceId, "2026-09-20", "5010", "1010", "150000.00")).status).toBe(201);
+    expect((await postEntry(workspaceId, "2026-02-01", "1105", "3010", "1000000.00")).status).toBe(201);
+    expect((await postEntry(workspaceId, "2026-05-10", "1105", "4010", "400000.00")).status).toBe(201);
+    expect((await postEntry(workspaceId, "2026-09-20", "5010", "1105", "150000.00")).status).toBe(201);
     // FY2027: sales 80,000.
-    expect((await postEntry(workspaceId, "2027-01-05", "1010", "4010", "80000.00")).status).toBe(201);
+    expect((await postEntry(workspaceId, "2027-01-05", "1105", "4010", "80000.00")).status).toBe(201);
     const periods = await fetchFiscalPeriods(workspaceId);
     fy2026 = periods.find((p) => p.label === "FY2026")!;
     fy2027 = periods.find((p) => p.label === "FY2027")!;
@@ -149,7 +149,7 @@ describe("year-end close", () => {
 
   it("carries earlier years' profit into Retained Earnings in the next year's reports", async () => {
     const next = await report(workspaceId, "FY2027");
-    expect(tbNet(next, "1010")).toBe(1_330_000); // bank carries over: 1,000,000 + 400,000 - 150,000 + 80,000
+    expect(tbNet(next, "1105")).toBe(1_330_000); // bank carries over: 1,000,000 + 400,000 - 150,000 + 80,000
     expect(tbNet(next, "3100")).toBe(-250_000); // FY2026 profit brought forward
     expect(tbNet(next, "4010")).toBe(-80_000); // only FY2027 sales
     expect(tbNet(next, "5010")).toBe(0);
@@ -183,10 +183,10 @@ describe("year-end close", () => {
       netProfitNgn: "250000.00",
     });
 
-    const late = await postEntry(workspaceId, "2026-12-20", "5010", "1010", "1000.00");
+    const late = await postEntry(workspaceId, "2026-12-20", "5010", "1105", "1000.00");
     expect(late.status).toBe(422);
     expect((late.body as { message: string }).message).toMatch(/FY2026 is closed/);
-    expect((await postEntry(workspaceId, "2027-02-01", "5010", "1010", "1000.00")).status).toBe(201);
+    expect((await postEntry(workspaceId, "2027-02-01", "5010", "1105", "1000.00")).status).toBe(201);
 
     // The closed year's own income statement keeps its figures.
     const closed = await report(workspaceId, "FY2026");
@@ -222,12 +222,12 @@ describe("year-end close", () => {
     );
     expect(reopen.status).toBe(200);
     expect((reopen.body as { period: FiscalPeriod }).period.status).toBe("OPEN");
-    expect((await postEntry(workspaceId, "2026-12-20", "5010", "1010", "1000.00")).status).toBe(201);
+    expect((await postEntry(workspaceId, "2026-12-20", "5010", "1105", "1000.00")).status).toBe(201);
   });
 
   it("closes years in order", async () => {
     const { workspaceId: ws, userId: uid } = register();
-    await postEntry(ws, "2028-01-03", "1010", "3010", "100.00"); // opens FY2028
+    await postEntry(ws, "2028-01-03", "1105", "3010", "100.00"); // opens FY2028
     const periods = await fetchFiscalPeriods(ws);
     // FY2027 cannot be closed while FY2026 is still open (and FY2027 hasn't ended).
     const fy2028 = periods.find((p) => p.label === "FY2028")!;

@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   authorizeApiRequest,
   extractSessionToken,
+  memberControls,
   recordAuditTrailForMutation,
 } from "@/lib/auth-bff";
+import { cashMovement, type PostingTransactionInput } from "@/lib/posting-rules";
 import {
   fetchJournalVouchers,
   postStandardTransactionViaBff,
@@ -26,12 +28,41 @@ async function handleGET(request: NextRequest): Promise<NextResponse> {
   return NextResponse.json(connection, { status: 200 });
 }
 
+const NAIRA = (n: number) => `₦${n.toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/**
+ * Maker-checker on payments: money paid out above the member's approval limit can't be posted
+ * by them. They save it as a draft and someone with a high enough limit posts it.
+ */
+function approvalLimitError(rawBody: string, workspaceId: string, userId: string) {
+  const { approvalLimitNgn } = memberControls(workspaceId, userId);
+  if (approvalLimitNgn === null) return null;
+  let tx: unknown;
+  try {
+    tx = JSON.parse(rawBody);
+  } catch {
+    return null; // the posting itself reports malformed JSON
+  }
+  if (typeof tx !== "object" || tx === null) return null;
+  const t = tx as Record<string, unknown>;
+  const typeId = typeof t.typeId === "string" ? t.typeId : typeof t.transactionType === "string" ? t.transactionType : "";
+  const { outNgn } = cashMovement({ ...(t as object), typeId } as unknown as PostingTransactionInput & { amountNgn?: number });
+  if (outNgn <= approvalLimitNgn) return null;
+  return {
+    __typename: "AuthorizationError",
+    code: "APPROVAL_LIMIT_EXCEEDED",
+    message: `This pays out ${NAIRA(outNgn)}, above your ${NAIRA(approvalLimitNgn)} approval limit. Save it as a draft for someone with a higher limit to approve and post.`,
+  };
+}
+
 async function handlePOST(request: NextRequest): Promise<NextResponse> {
   const auth = await authorizeApiRequest(request, "LEDGER_POST");
   if (!auth.ok) {
     return NextResponse.json(auth.body, { status: auth.status });
   }
   const rawBody = await request.text();
+  const overLimit = approvalLimitError(rawBody, auth.ctx.workspaceId, auth.ctx.userId);
+  if (overLimit) return NextResponse.json(overLimit, { status: 403 });
   const rawToken = extractSessionToken(request) ?? undefined;
   const result = await postStandardTransactionViaBff(
     rawBody,

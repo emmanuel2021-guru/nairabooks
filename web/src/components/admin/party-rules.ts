@@ -41,7 +41,8 @@ export function validatePartyForm(form: PartyFormCheck, others: readonly AdminRe
   if (code && sameModule.some((r) => r.code.trim().toLowerCase() === code.toLowerCase())) {
     errors.push(`ID ${code} is already used by another record.`);
   }
-  const isParty = form.module === "customers" || form.module === "vendors";
+  // Payslips and the payroll report find an employee by name, so names must be unique there too.
+  const isParty = form.module === "customers" || form.module === "vendors" || form.module === "employees";
   if (isParty && name && sameModule.some((r) => r.name.trim().toLowerCase() === name.toLowerCase())) {
     errors.push(`"${name}" already exists. Use a different name so transactions link to the right one.`);
   }
@@ -68,14 +69,7 @@ export function validatePartyForm(form: PartyFormCheck, others: readonly AdminRe
     if (n === null || n < 0) errors.push("Credit limit must be a positive amount, or blank for no limit.");
   }
 
-  if (form.module === "memorized") {
-    const dr = form.details.debitAccount?.trim() ?? "";
-    const cr = form.details.creditAccount?.trim() ?? "";
-    if (!dr || !cr) errors.push("Pick both a debit and a credit account.");
-    else if (dr === cr) errors.push("Debit and credit must be different accounts.");
-    const amount = parseStrictNaira(form.balanceInput || form.details.amountNgn || "");
-    if (amount === null || amount <= 0) errors.push("Enter an amount per run above ₦0.");
-  }
+  // Recurring entries are checked by validateMemorizedTemplate (memorized-rules.ts).
 
   if (form.module === "vendors") {
     const tin = form.details.tinNumber?.trim() ?? "";

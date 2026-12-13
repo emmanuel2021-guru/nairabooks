@@ -14,6 +14,7 @@ This is an honest status sheet for the web app in `web/`.
 - **One login can own several companies.** Sign up again with the same email and that account's password, and the new company is added to your login. Switch companies on **Settings → Security**.
 - **Each company's data is separate.** Ledgers, records, tax and pack settings are stored per company, and the server only serves the signed-in company's data.
 - **Roles and audit trail.** You can invite team members with roles (Owner, Accountant, Bookkeeper, …). Important actions are written to a tamper-evident audit log (CAMA 2020 s.405 hash chain).
+- **Team users are real sign-ins** (Admin → Users & Roles, verified 2026-12-13). Saving a Team User invites them (e-mail, or a one-time password when e-mail isn't set up) with their role; switching them off or removing them stops their sign-in. Each user has a **payment approval limit** (cheques, supplier payments and pay runs above it can only be saved as drafts for someone with a higher limit to post; blank = no limit), a **close right** (sign off / propose / view) and a **two-step sign-in requirement**: "Authenticator app or passkey required", "E-mailed code or stronger required" or "Not required". The second step can be an authenticator-app code (set up by scanning a QR code), a passkey (fingerprint, face, PIN or security key), an e-mailed 6-digit code (only where allowed) or a one-time recovery code; anyone who has set one up is asked for it at every sign-in. Settings → Security has a "Your sign-in security" card to add or remove the app and passkeys and get new recovery codes, and its quick sign-in panel asks for the code. An Owner can reset a member's sign-in security from their Team User page when they lose their phone. External auditors can't approve or close; only an Owner or CFO can sign off a close; the last active owner can't be removed.
 
 ### 2. Ledgers (Admin)
 - **Chart of accounts:**
@@ -22,10 +23,16 @@ This is an honest status sheet for the web app in `web/`.
   - A beginning balance typed on an account is posted as one "Opening Balances" entry against *3900 Opening Balance Equity*, and it updates if you change the balances later.
 - **Customers and vendors:** the balance shown is the opening balance you typed plus every posted invoice, receipt, bill, payment and credit for that party.
 - **Inventory items:**
-  - Each item has a quantity on hand, unit cost, selling price and GL accounts.
+  - Each item has a class (Stock, Service, Non-Stock, Assembly / Kit), opening quantity, unit cost, selling price, IAS 2 cost formula (FIFO or weighted average), GL accounts, warehouse, unit and preferred vendor. Service and Non-Stock items have no quantity, cost formula or stock accounts.
+  - Opening stock value is worked out (quantity × unit cost) and posted on the opening balances voucher; price, cost and quantities are checked before saving, and opening stock needs a unit cost.
   - Buying, selling, returns, supplier credits and stock counts change the quantity.
-  - Selling an item also posts its cost of goods sold.
-- **Employees** with pay, pension and state tax details.
+  - Selling an item posts cost of sales costed with the item's formula from the purchases dated before the sale; sales returns come back at the current cost and stock-count shortages leave at it. The cost of sales account can only be a cost of sales account.
+  - Quantity committed is counted from confirmed sales orders that are open or pending. Inactive items can't be picked on new transaction lines; sales / purchase descriptions fill the line description.
+- **Price tiers (Item Prices):** a % off (or on) each item's list price for one customer segment, with Naira rounding (₦100 / ₦50 / kobo), a minimum gross margin floor, optional item, and effective from / to dates. Unit Price and Customer Segment are worked out, not typed; prices exclude VAT. Checked before saving: discount above −100%, markup up to 1000%, floor 0–99%, end date not before start, item must exist and have a list price, and a tier on one item can't sell it under its floor.
+  - Customers have a Customer Segment; their Pricing Level dropdown lists active tiers for that segment (plus the older fixed discounts). New invoices and quotes price stock lines at the tier while the document date is inside the tier's dates, and warn when a line's price is under the tier's margin floor on the item's unit cost.
+- **Employees** with a monthly pay breakdown (basic, housing, transport, other), pension (8% / 10% of basic + housing + transport) and NHF (2.5% of basic) preview, Tax ID, PFA / RSA PIN, PAYE state (36 states + FCT) and salary bank. Sales reps are flagged and are the only employees offered on customers.
+- **Recurring entries (memorized transactions):** balanced multi-line journal, sales invoice or vendor bill templates (narration, per-line memo, live DR / CR totals) with weekly / monthly / quarterly / annual schedule, next run date and optional end date. Due runs are posted as General Journals from the entry or from the list ("N runs due today"); the next run date moves on only for runs the ledger accepted. Journals can't use receivables, payables, stock or Retained Earnings: for customer and vendor amounts choose Entry Type **Sales invoice** or **Vendor bill**, which post real Open invoices / bills (customer or vendor, payment terms, VAT, WHT, priced lines) after the credit-hold and budget checks. Posting is by button, not automatic; recurring documents don't carry stock items.
+- **Budgets:** a Monthly Cap plus 12 monthly allocations over a fiscal year that follows the company's year-start month. The cap and every month must be valid, non-negative naira amounts, and the year can't total ₦0. All 12 months and the annual total are saved, so a later change to the cap doesn't alter agreed months. Each budget has a type (spending, income target or capital spending) and is linked to GL accounts of that type; its actual is what is posted to them each month. The editor and the Budgets list show status (On track / Alert / Over budget, or On target / Below target), and **Reports → Budget vs Actual** shows budget, actual and favourable / adverse variance for the year to date, current month or full year. Saving a transaction that takes a spending budget's month over budget shows a warning; a budget set to block stops new over-budget transactions (edits are warned only). This check runs in the app, not on the server.
 
 ### 3. Transactions — all 26 types post correct double entry
 Every type posts a balanced voucher to the company's **own** accounts. If your chart lacks a needed account (for example a pension payable), the standard one is added for you. VAT (7.5%) and withholding tax are calculated on each line.
@@ -40,7 +47,7 @@ Every type posts a balanced voucher to the company's **own** accounts. If your c
 | | Vendor credit memo | Dr Payables; Cr Expense or Inventory, Cr Input VAT |
 | Banking | Account register | Deposit: Dr Bank, Cr chosen account. Withdrawal: the reverse. |
 | | Void cheque | Dr Bank, Cr Payables |
-| Payroll | Payslip | Dr Salaries (gross + employer 10% pension); Cr PAYE, Cr PenCom (8% + 10%), Cr NHF (2.5% of basic), Cr Bank (net pay) |
+| Payroll | Payslip | Dr Salaries (gross + employer pension, or employer pension to the PenCom rule's expense account); Cr PAYE, Cr PenCom (employee + employer), Cr NHF (of basic), Cr Bank (net pay); with an active NSITF rule also Dr expense / Cr NSITF payable. Rates come from the active Payroll Defaults when the payslip is created (statutory 8% / 10% / 2.5% when no rule exists) |
 | | Payroll batch | Dr Salaries, Cr Bank |
 | | Time & expense ticket | Dr Expense, Cr Staff expense claims payable |
 | Ledger & stock | General journal | Your own debit and credit lines; they must balance and use accounts in your chart |
@@ -57,7 +64,7 @@ Every type posts a balanced voucher to the company's **own** accounts. If your c
 
 ### 3a. Financial years and year-end close
 - **Years follow sign-up.** The first year starts in the month and year picked at sign-up (for example `FY2026/27` for July–June). Later years open by themselves, up to one year ahead of today.
-- **Year-end close** (Settings → Financial years, Owner or Accountant): once a year has ended, close it to lock every entry dated in it. Years close in order, and each close or reopen is written to the audit trail. The latest closed year can be reopened unless it is CAMA-certified.
+- **Year-end close** (Settings → Financial years, Owner or Accountant): once a year has ended, close it to lock every entry dated in it. When another member can take part in the close, it needs two people: one asks (Request close), a different Owner / CFO approves; a sole owner closes alone and the audit log records that. Years close in order, and each close or reopen is written to the audit trail. The latest closed year can be reopened unless it is CAMA-certified.
 - **Profit carries forward.** Reports show earlier years' profit in *3100 Retained Earnings*, balance-sheet accounts carry their balances into the new year, and the income statement covers the selected year only. No closing journal is posted.
 
 ### 4. Reports (`/reports`) — all read the company's real books
@@ -124,10 +131,12 @@ Every type posts a balanced voucher to the company's **own** accounts. If your c
 ### Payroll and stock limits
 - **PAYE is typed by hand on each payslip.** It is not worked out from the PITA tax bands.
 - **The payroll register only shows posted payslips.** Payroll batches post to the books but aren't listed per employee.
-- **One cost per stock item (the last unit cost).** The FIFO / weighted-average choice on the report does not change the figures.
+- **Stock is costed when a sale is posted.** A purchase entered later with an earlier date doesn't re-cost sales already in the ledger (the Inventory Valuation report and draft entries do use it). Lower of cost and NRV is flagged (selling price below cost) but the write-down is booked by hand.
+- **Sales commission isn't calculated.** The Commissionable switch on stock items is saved only.
 - **Assemblies don't use up component stock**, and stock counts need you to pick the item.
 
 ### Features that are display-only or not built
+- **No SMS sign-in codes.** Text-message codes need an SMS provider account (e.g. Termii or Twilio); they aren't built. Passkeys are tied to the site address, so ones made on `localhost` don't work on the live domain.
 - **No SMS.** Email only. In production, email needs `RESEND_API_KEY` and `NAIRABOOKS_EMAIL_FROM`; without them, reminders and password reset are refused and invites fall back to a one-time password.
 - **Printed invoices are not emailed.** Print or save them as PDF and send them yourself; reminder emails do not attach the invoice.
 - **Reminders are sent one at a time** from the Overview's overdue list; there is no automatic reminder schedule.
@@ -137,7 +146,8 @@ Every type posts a balanced voucher to the company's **own** accounts. If your c
   - tax engine
   - industry packs and operations
   - CAMA period certification
-  - job costing, time-ticket and budget reports
+  - time-ticket and budget reports
+- **Job costing** (verified 2026-12-12): bills, expenses, invoices, journals and other posting documents can be tagged to a job and phase; the job page and the Project & Job Profitability report show revenue earned (IFRS 15, cost-to-cost / phase / typed progress), billed to date, contract asset or liability, actual cost, gross profit, retention and onerous-contract losses. Contract asset / liability and onerous-loss provisions are shown, not posted: book them with a journal.
 
 ### Scale and hosting limits
 - **Run one server instance only.** Saves are "last writer wins", so two instances would overwrite each other.

@@ -14,6 +14,7 @@ import {
   getIfrsGroupForAccount,
 } from "@/components/onboarding/company-wizard-data";
 import { pullRecordCollection, scheduleRecordPush } from "@/components/records/records-sync";
+import { normalizePayrollRecord } from "@/components/admin/payroll-rules";
 import { renamePartyInTransactions } from "@/components/transactions/party-links";
 import { loadTransactions, saveTransactions } from "@/components/transactions/transactions-store";
 
@@ -168,8 +169,9 @@ export function loadAdminRecords(
       if (raw) {
         const parsed = JSON.parse(raw) as unknown;
         if (Array.isArray(parsed)) {
-          memoryRecordsByWorkspace.set(targetWs, parsed as AdminRecord[]);
-          return parsed as AdminRecord[];
+          const records = (parsed as AdminRecord[]).map(normalizePayrollRecord);
+          memoryRecordsByWorkspace.set(targetWs, records);
+          return records;
         }
       }
     } catch {
@@ -185,7 +187,7 @@ export function loadAdminRecords(
   // and zero customers, vendors, employees, or inventory (no mock bleed).
   const initial =
     targetWs === DEMO_WORKSPACE_ID
-      ? [...INITIAL_ADMIN_RECORDS]
+      ? INITIAL_ADMIN_RECORDS.map(normalizePayrollRecord)
       : seedTailoredAccountsForWorkspace(targetWs, businessTypeHint);
   memoryRecordsByWorkspace.set(targetWs, initial);
   return initial;
@@ -311,6 +313,36 @@ export function findAdminRecordById(
   workspaceId?: string,
 ): AdminRecord | undefined {
   return loadAdminRecords(workspaceId).find((r) => r.id === recordId);
+}
+
+/** The company's fiscal year-start month, if its settings are loaded; reads without creating defaults. */
+export function peekCompanyFiscalStartMonth(workspaceId?: string): string | undefined {
+  const targetWs = resolveWorkspaceId(workspaceId);
+  if (typeof window !== "undefined") {
+    try {
+      const raw = window.sessionStorage.getItem(getCompanyStorageKey(targetWs));
+      const parsed = raw ? (JSON.parse(raw) as Partial<CompanySettingsBundle>) : null;
+      if (typeof parsed?.fiscalStartMonth === "string") return parsed.fiscalStartMonth;
+    } catch {
+      // Fall through to the in-memory copy
+    }
+  }
+  return memoryCompanyByWorkspace.get(targetWs)?.fiscalStartMonth;
+}
+
+/** The company's saved settings if they are loaded in this browser; reads without creating defaults. */
+export function peekCompanySettings(workspaceId?: string): CompanySettingsBundle | undefined {
+  const targetWs = resolveWorkspaceId(workspaceId);
+  if (typeof window !== "undefined") {
+    try {
+      const raw = window.sessionStorage.getItem(getCompanyStorageKey(targetWs));
+      const parsed = raw ? (JSON.parse(raw) as CompanySettingsBundle) : null;
+      if (parsed && typeof parsed.legalName === "string") return parsed;
+    } catch {
+      // Fall through to the in-memory copy
+    }
+  }
+  return memoryCompanyByWorkspace.get(targetWs);
 }
 
 export function loadCompanySettings(

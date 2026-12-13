@@ -13,6 +13,9 @@ import {
   PreviewWindow,
   SkeletonLine,
 } from "@/components/onboarding/AuthSplitCard";
+import { MfaChallengePanel } from "@/components/auth/MfaChallengePanel";
+import { RecoveryCodesNotice } from "@/components/auth/RecoveryCodesNotice";
+import type { MfaChallenge } from "@/types/auth";
 
 const DEMO_PERSONAS: readonly {
   readonly label: string;
@@ -57,9 +60,17 @@ export function LoginWorkspace({ demoPassword = null }: { readonly demoPassword?
   const [redirectingOverlay, setRedirectingOverlay] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  // Second step: shown when this person has an authenticator app / passkey, or their company requires one.
+  const [mfa, setMfa] = useState<MfaChallenge | null>(null);
+  // Recovery codes issued on first setup: shown once before going to the workspace.
+  const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
 
-  async function handleSubmit(e: React.FormEvent) {
+  function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    void signIn({});
+  }
+
+  async function signIn(extra: Record<string, unknown>) {
     const startedAt = Date.now();
     let redirecting = false;
     setSubmitting(true);
@@ -70,15 +81,36 @@ export function LoginWorkspace({ demoPassword = null }: { readonly demoPassword?
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, ...extra }),
       });
-      const body = (await res.json()) as {
+      const body = (await res.json()) as Partial<MfaChallenge> & {
+        __typename?: string;
+        code?: string;
         message?: string;
+        recoveryCodes?: string[];
         user?: { fullName: string };
         workspace?: { legalName: string };
       };
       if (!res.ok) {
+        if (body.__typename === "MfaChallenge") {
+          const challenge = body as MfaChallenge;
+          // A wrong code keeps the current step (and the same setup key) on screen.
+          setMfa((prev) => (challenge.code === "INVALID_MFA_CODE" && prev ? prev : challenge));
+          if (challenge.code === "INVALID_MFA_CODE") {
+            setErrorMessage(challenge.message);
+          } else {
+            setStatusMessage(challenge.message);
+          }
+          return;
+        }
         setErrorMessage(body.message ?? "Invalid email or password.");
+        return;
+      }
+
+      if (body.recoveryCodes?.length) {
+        setMfa(null);
+        setRecoveryCodes(body.recoveryCodes);
+        setStatusMessage(`Signed in as ${body.user?.fullName ?? email}. Save your recovery codes before you continue.`);
         return;
       }
 
@@ -100,6 +132,12 @@ export function LoginWorkspace({ demoPassword = null }: { readonly demoPassword?
         setSubmitting(false);
       }
     }
+  }
+
+  async function continueToWorkspace() {
+    setRecoveryCodes(null);
+    setRedirectingOverlay(true);
+    window.location.assign("/overview");
   }
 
   function handleSelectDemoPersona(persona: (typeof DEMO_PERSONAS)[number]) {
@@ -158,7 +196,10 @@ export function LoginWorkspace({ demoPassword = null }: { readonly demoPassword?
             autoComplete="email"
             placeholder="you@company.ng"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              setMfa(null);
+            }}
             className={authInputClass}
             required
           />
@@ -180,7 +221,10 @@ export function LoginWorkspace({ demoPassword = null }: { readonly demoPassword?
               autoComplete="current-password"
               placeholder="Enter your password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setMfa(null);
+              }}
               className={`${authInputClass} pr-12`}
               required
             />
@@ -200,12 +244,33 @@ export function LoginWorkspace({ demoPassword = null }: { readonly demoPassword?
           </div>
         </div>
 
-        <div {...onboardItem(4, "pt-2")}>
-          <Button type="submit" variant="emerald" disabled={submitting} className="w-full">
-            <span>{submitting ? "Verifying Credentials..." : "Sign In to Workspace"}</span>
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </Button>
-        </div>
+        {mfa ? (
+          <MfaChallengePanel
+            key={mfa.setupSecret ?? mfa.methods.join(",")}
+            challenge={mfa}
+            email={email}
+            password={password}
+            submitting={submitting}
+            onSubmit={(extra) => void signIn(extra)}
+            inputClassName={authInputClass}
+          />
+        ) : null}
+
+        {recoveryCodes ? (
+          <RecoveryCodesNotice codes={recoveryCodes} onDone={() => void continueToWorkspace()} doneLabel="I've saved them, continue" />
+        ) : null}
+
+        {mfa || recoveryCodes ? null : (
+          <div {...onboardItem(4, "pt-2")}>
+            <Button type="submit" variant="emerald" disabled={submitting} className="w-full">
+              <span>{submitting ? "Verifying Credentials..." : "Sign In to Workspace"}</span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Button>
+            <p className="mt-2 text-center text-xs text-mutedInk">
+              Two-step sign-in on? You&rsquo;ll enter your code or use your passkey next.
+            </p>
+          </div>
+        )}
       </form>
 
       <div {...onboardItem(5, "mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-borderSubtle pt-5 text-xs")}>

@@ -48,6 +48,8 @@ export interface PostingChartAccount {
   readonly code: string;
   readonly name: string;
   readonly category: AccountCategory;
+  /** Subledger control account (receivables, payables, stock): no manual journal lines. */
+  readonly controlOnly?: boolean;
 }
 
 /** The parts of an Admin inventory record the posting rules need. */
@@ -158,11 +160,28 @@ export interface Payslip {
   readonly housing: number;
   readonly transport: number;
   readonly gross: number;
-  readonly employeePension: number; // 8% of gross
-  readonly employerPension: number; // 10% of gross
-  readonly nhf: number; // 2.5% of basic
+  readonly employeePension: number; // employee PenCom % of gross (basic + housing + transport)
+  readonly employerPension: number; // employer PenCom % of gross
+  readonly nhf: number; // NHF % of basic
+  /** Employer-only NSITF levy on gross pay (not deducted from the employee). */
+  readonly nsitf: number;
   readonly paye: number;
   readonly netPay: number;
+  /** The rates used, in percent, for labels on screens and printouts. */
+  readonly rates: {
+    readonly pensionEmployee: number;
+    readonly pensionEmployer: number;
+    readonly nhf: number;
+    readonly nsitf: number;
+  };
+}
+
+/** A rate saved on the payslip (from Payroll Defaults when it was created), else the statutory one. */
+function payslipRate(details: Readonly<Record<string, string>>, key: string, statutory: number): number {
+  const v = details[key]?.trim();
+  if (!v) return statutory;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 && n <= 100 ? n : statutory;
 }
 
 export function computePayslip(details: Readonly<Record<string, string>> = {}): Payslip {
@@ -170,12 +189,19 @@ export function computePayslip(details: Readonly<Record<string, string>> = {}): 
   const housing = toAmount(details.housingAllowance ?? PAYSLIP_DEFAULTS.housingAllowance);
   const transport = toAmount(details.transportAllowance ?? PAYSLIP_DEFAULTS.transportAllowance);
   const gross = basic + housing + transport;
-  const employeePension = Math.round(gross * 0.08);
-  const employerPension = Math.round(gross * 0.1);
-  const nhf = Math.round(basic * 0.025);
+  const rates = {
+    pensionEmployee: payslipRate(details, "pensionEmployeePct", 8),
+    pensionEmployer: payslipRate(details, "pensionEmployerPct", 10),
+    nhf: payslipRate(details, "nhfEmployeePct", 2.5),
+    nsitf: payslipRate(details, "nsitfEmployerPct", 0),
+  };
+  const employeePension = Math.round((gross * rates.pensionEmployee) / 100);
+  const employerPension = Math.round((gross * rates.pensionEmployer) / 100);
+  const nhf = Math.round((basic * rates.nhf) / 100);
+  const nsitf = Math.round((gross * rates.nsitf) / 100);
   const paye = toAmount(details.payeTax ?? PAYSLIP_DEFAULTS.payeTax);
   const netPay = gross - employeePension - nhf - paye;
-  return { basic, housing, transport, gross, employeePension, employerPension, nhf, paye, netPay };
+  return { basic, housing, transport, gross, employeePension, employerPension, nhf, nsitf, paye, netPay, rates };
 }
 
 export const STOCK_COUNT_DEFAULTS = {
@@ -205,7 +231,7 @@ export function computeStockCount(
   return { deltaQty, unitCost, value: Math.abs(deltaQty) * unitCost };
 }
 
-/** Unit cost of a stock item (its last purchase cost). */
+/** The unit cost typed on the item: the cost of its opening quantity and the suggested purchase price. */
 export function stockItemUnitCost(item: PostingStockItem): number {
   return toAmount(item.details?.lastUnitCost ?? item.details?.standardCost ?? "0");
 }
@@ -214,8 +240,9 @@ export function stockItemUnitCost(item: PostingStockItem): number {
 export function stockItemUnitPrice(item: PostingStockItem): number {
   // The record's headline figure is often a quantity on hand ("24 units"), which is not a price.
   if (item.details?.priceLevel1) return toAmount(item.details.priceLevel1);
-  const headline = item.primaryMetricValue ?? "";
-  return headline.includes("₦") ? toAmount(headline) : 0;
+  // Older records kept the price as the headline; newer headlines are "24 units · ₦756,000.00" (stock at cost).
+  const headline = (item.primaryMetricValue ?? "").trim();
+  return /^₦\s?[\d,]+(\.\d+)?$/.test(headline) ? toAmount(headline) : 0;
 }
 
 export function isTrackedStockItem(item: PostingStockItem): boolean {
@@ -270,6 +297,193 @@ export function computeStockOnHand(
   return onHand;
 }
 
+// ---------------------------------------------------------------------------------------
+// IAS 2 cost formulas: FIFO and weighted average
+// ---------------------------------------------------------------------------------------
+
+export type CostFormula = "FIFO" | "WAC";
+
+/** The item's IAS 2 cost formula (FIFO unless weighted average is picked). */
+export function stockItemCostFormula(item: PostingStockItem): CostFormula {
+  return /weighted/i.test(item.details?.costMethod ?? "") ? "WAC" : "FIFO";
+}
+
+interface CostLayer {
+  qty: number;
+  unitCost: number;
+}
+
+/**
+ * One item's stock at cost. FIFO keeps a layer per receipt and issues the oldest first;
+ * weighted average keeps one layer whose cost is re-averaged on every receipt. Selling
+ * more than is on hand is costed at the last known unit cost, and the next receipt
+ * makes that shortfall good first.
+ */
+class CostPool {
+  private readonly layers: CostLayer[] = [];
+  private short = 0;
+
+  constructor(
+    private readonly formula: CostFormula,
+    private lastCost: number,
+  ) {}
+
+  receive(qty: number, unitCost: number): void {
+    if (!(qty > 0)) return;
+    const cost = Math.max(0, unitCost);
+    let q = qty;
+    const cover = Math.min(this.short, q);
+    this.short -= cover;
+    q -= cover;
+    this.lastCost = cost;
+    if (q <= 0) return;
+    const pool = this.layers[0];
+    if (this.formula === "WAC" && pool) {
+      const value = pool.qty * pool.unitCost + q * cost;
+      pool.qty += q;
+      pool.unitCost = value / pool.qty;
+      this.lastCost = pool.unitCost;
+    } else {
+      this.layers.push({ qty: q, unitCost: cost });
+    }
+  }
+
+  /** Cost (naira) of sending `qty` units out. */
+  issue(qty: number): number {
+    let left = qty;
+    let cost = 0;
+    while (left > 1e-9 && this.layers.length > 0) {
+      const layer = this.layers[0]!;
+      const take = Math.min(left, layer.qty);
+      cost += take * layer.unitCost;
+      layer.qty -= take;
+      left -= take;
+      this.lastCost = layer.unitCost;
+      if (layer.qty <= 1e-9) this.layers.shift();
+    }
+    if (left > 1e-9) {
+      cost += left * this.lastCost;
+      this.short += left;
+    }
+    return cost;
+  }
+
+  /** Cost of the next unit out: the oldest layer (FIFO), the average (WAC), else the last cost. */
+  unitCost(): number {
+    return this.layers[0]?.unitCost ?? this.lastCost;
+  }
+
+  qty(): number {
+    return this.layers.reduce((s, l) => s + l.qty, 0) - this.short;
+  }
+
+  value(): number {
+    return this.layers.reduce((s, l) => s + l.qty * l.unitCost, 0) - this.short * this.lastCost;
+  }
+}
+
+export interface StockPosition {
+  readonly qty: number;
+  /** Carrying amount at cost (naira). */
+  readonly value: number;
+  /** Cost of the next unit out. */
+  readonly unitCost: number;
+}
+
+export interface InventoryCosting {
+  /** Per item id: quantity and value after every transaction. */
+  readonly positions: ReadonlyMap<string, StockPosition>;
+  /**
+   * Cost (naira) each transaction moved, keyed `${index}:${lineIndex}` where index is the
+   * transaction's position in the list given and lineIndex its active-line index
+   * ("count" for stock counts and assemblies).
+   */
+  readonly costs: ReadonlyMap<string, number>;
+}
+
+/**
+ * Walk every posted transaction in date order and cost stock movements with each item's
+ * IAS 2 formula. The opening quantity is the first layer, at the item's unit cost.
+ */
+export function runInventoryCosting(
+  items: readonly PostingStockItem[],
+  transactions: readonly PostingTransactionInput[],
+): InventoryCosting {
+  const pools = new Map<string, CostPool>();
+  const byId = new Map(items.map((i) => [i.id, i]));
+  for (const item of items) {
+    if (!isTrackedStockItem(item)) continue;
+    const pool = new CostPool(stockItemCostFormula(item), stockItemUnitCost(item));
+    const qty = stockItemOpeningQty(item);
+    if (qty > 0) pool.receive(qty, stockItemUnitCost(item));
+    else if (qty < 0) pool.issue(-qty);
+    pools.set(item.id, pool);
+  }
+  const costs = new Map<string, number>();
+  const order = transactions
+    .map((tx, index) => ({ tx, index }))
+    .filter(({ tx }) => isPostingTransaction(tx))
+    .sort((a, b) => (a.tx.date < b.tx.date ? -1 : a.tx.date > b.tx.date ? 1 : a.index - b.index));
+
+  for (const { tx, index } of order) {
+    const sign = STOCK_DIRECTION[tx.typeId];
+    if (sign) {
+      activeLines(tx).forEach((line, lineIndex) => {
+        const item = line.itemId ? byId.get(line.itemId) : undefined;
+        const pool = item ? pools.get(item.id) : undefined;
+        if (!item || !pool) return;
+        const qty = Math.max(0, toAmount(line.quantity ?? 1)) || 1;
+        const key = `${index}:${lineIndex}`;
+        if (sign < 0) {
+          costs.set(key, pool.issue(qty));
+        } else if (tx.typeId === "credit-memos") {
+          // A sales return comes back at the cost it would go out at now.
+          const cost = qty * pool.unitCost();
+          pool.receive(qty, pool.unitCost());
+          costs.set(key, cost);
+        } else {
+          const cost = lineBaseKobo(line) / 100;
+          pool.receive(qty, cost / qty);
+          costs.set(key, cost);
+        }
+      });
+    }
+    if (tx.typeId === "inventory-adjustments" || tx.typeId === "assemblies") {
+      const pool = tx.details?.itemId ? pools.get(tx.details.itemId) : undefined;
+      if (!pool) continue;
+      const count = computeStockCount(tx.typeId, tx.details);
+      if (count.deltaQty > 0) {
+        pool.receive(count.deltaQty, count.unitCost);
+        costs.set(`${index}:count`, count.value);
+      } else if (count.deltaQty < 0) {
+        costs.set(`${index}:count`, pool.issue(-count.deltaQty));
+      }
+    }
+  }
+
+  const positions = new Map<string, StockPosition>();
+  for (const [id, pool] of pools) {
+    positions.set(id, { qty: pool.qty(), value: pool.value(), unitCost: pool.unitCost() });
+  }
+  return { positions, costs };
+}
+
+/**
+ * The costs one transaction moves, worked out from the transactions before it. `history`
+ * may contain the transaction itself (matched by id); it is costed in its date order.
+ */
+function costsForTransaction(
+  tx: PostingTransactionInput,
+  items: readonly PostingStockItem[],
+  history: readonly PostingTransactionInput[],
+): (lineKey: number | "count") => number | undefined {
+  const at = tx.id ? history.findIndex((h) => h.id === tx.id) : -1;
+  const list = at >= 0 ? history.map((h, i) => (i === at ? tx : h)) : [...history, tx];
+  const index = at >= 0 ? at : list.length - 1;
+  const { costs } = runInventoryCosting(items, list);
+  return (lineKey) => costs.get(`${index}:${lineKey}`);
+}
+
 /** +1 when the line brings stock in, -1 when it sends stock out. */
 const STOCK_DIRECTION: Readonly<Record<string, 1 | -1>> = {
   "sales-invoicing": -1,
@@ -298,6 +512,7 @@ type Role =
   | "payePayable"
   | "pensionPayable"
   | "nhfPayable"
+  | "nsitfPayable"
   | "staffPayable"
   | "salaries"
   | "revenue"
@@ -312,6 +527,11 @@ type Role =
   | "openingEquity";
 
 interface RoleRule {
+  /**
+   * Preferred codes, current numbering first, then codes older charts used. A code is only taken
+   * when the account there really is this kind of account (`match`): since the 2026-12 template
+   * renumbering, 1210 is Trade Receivables in a new company but Warehouse Inventory in an older one.
+   */
   readonly codes: readonly string[];
   readonly match?: (a: PostingChartAccount) => boolean;
   readonly create: NewAccountSpec;
@@ -326,34 +546,35 @@ const ROLE_RULES: Readonly<Record<Role, RoleRule>> = {
     create: { code: "1110", name: "Operating Bank Accounts (NGN)", category: "ASSET", ifrsTag: "CASH_AND_CASH_EQUIVALENTS" },
   },
   cash: {
-    codes: ["1010"],
-    match: (a) => a.category === "ASSET" && /cash/i.test(a.name),
-    create: { code: "1010", name: "Cash in Hand & Till Float", category: "ASSET", ifrsTag: "CASH_AND_CASH_EQUIVALENTS" },
+    codes: ["1105", "1010"],
+    match: (a) => a.category === "ASSET" && /cash|petty|till/i.test(a.name) && !/clearing|receivable/i.test(a.name),
+    create: { code: "1105", name: "Cash in Hand & Till Float", category: "ASSET", ifrsTag: "CASH_AND_CASH_EQUIVALENTS" },
   },
   receivable: {
-    codes: ["1120"],
-    match: (a) => a.category === "ASSET" && /receivable/i.test(a.name) && !/wht|tax/i.test(a.name),
-    create: { code: "1120", name: "Trade Accounts Receivable", category: "ASSET", ifrsTag: "TRADE_RECEIVABLES" },
+    codes: ["1210", "1120"],
+    match: (a) =>
+      a.category === "ASSET" && /receivable|debtor/i.test(a.name) && !/wht|tax|clearing|pos|psp|grant|pledge|retention/i.test(a.name),
+    create: { code: "1210", name: "Trade Accounts Receivable", category: "ASSET", ifrsTag: "TRADE_RECEIVABLES" },
   },
   whtReceivable: {
-    codes: ["1340"],
+    codes: ["1220", "1340"],
     match: (a) => a.category === "ASSET" && /wht|withholding/i.test(a.name),
-    create: { code: "1340", name: "Withholding Tax Credit Asset", category: "ASSET", ifrsTag: "CURRENT_TAX_ASSETS" },
+    create: { code: "1220", name: "Withholding Tax Credit Asset", category: "ASSET", ifrsTag: "CURRENT_TAX_ASSETS" },
   },
   inventory: {
-    codes: ["1200", "1210", "1230", "1205", "1240"],
+    codes: ["1310", "1360", "1340", "1200", "1210", "1230", "1205", "1240"],
     match: (a) => a.category === "ASSET" && /inventor|stock/i.test(a.name),
-    create: { code: "1200", name: "Merchandise Inventory (IAS 2)", category: "ASSET", ifrsTag: "INVENTORIES" },
+    create: { code: "1310", name: "Merchandise Inventory (IAS 2)", category: "ASSET", ifrsTag: "INVENTORIES" },
   },
   rawMaterials: {
-    codes: ["1215"],
+    codes: ["1320", "1215"],
     match: (a) => a.category === "ASSET" && /raw material|component/i.test(a.name),
-    create: { code: "1215", name: "Raw Materials Inventory", category: "ASSET", ifrsTag: "INVENTORIES" },
+    create: { code: "1320", name: "Raw Materials Inventory", category: "ASSET", ifrsTag: "INVENTORIES" },
   },
   finishedGoods: {
-    codes: ["1230"],
+    codes: ["1340", "1230"],
     match: (a) => a.category === "ASSET" && /finished goods/i.test(a.name),
-    create: { code: "1230", name: "Finished Goods Inventory", category: "ASSET", ifrsTag: "INVENTORIES" },
+    create: { code: "1340", name: "Finished Goods Inventory", category: "ASSET", ifrsTag: "INVENTORIES" },
   },
   payable: {
     codes: ["2110"],
@@ -389,6 +610,11 @@ const ROLE_RULES: Readonly<Record<Role, RoleRule>> = {
     codes: ["2246"],
     match: (a) => a.category === "LIABILITY" && /nhf|housing fund/i.test(a.name),
     create: { code: "2246", name: "NHF Contributions Payable", category: "LIABILITY", ifrsTag: "EMPLOYEE_BENEFIT_LIABILITIES" },
+  },
+  nsitfPayable: {
+    codes: ["2247"],
+    match: (a) => a.category === "LIABILITY" && /nsitf|employees.? compensation/i.test(a.name),
+    create: { code: "2247", name: "NSITF Employee Compensation Payable", category: "LIABILITY", ifrsTag: "EMPLOYEE_BENEFIT_LIABILITIES" },
   },
   staffPayable: {
     codes: ["2230"],
@@ -456,10 +682,21 @@ class AccountResolver {
     return this.byCode.get(code)?.category;
   }
 
+  isControlOnly(code: string): boolean {
+    return this.byCode.get(code)?.controlOnly === true;
+  }
+
+  name(code: string): string {
+    return this.byCode.get(code)?.name ?? "";
+  }
+
   /** The account this company uses for a role, without adding one. */
   find(role: Role): string | null {
     const rule = ROLE_RULES[role];
-    for (const code of rule.codes) if (this.byCode.has(code)) return code;
+    for (const code of rule.codes) {
+      const a = this.byCode.get(code);
+      if (a && (!rule.match || rule.match(a))) return code;
+    }
     if (rule.match) {
       for (const a of this.byCode.values()) if (rule.match(a)) return a.code;
     }
@@ -468,10 +705,8 @@ class AccountResolver {
 
   role(role: Role): string {
     const rule = ROLE_RULES[role];
-    for (const code of rule.codes) if (this.byCode.has(code)) return code;
-    if (rule.match) {
-      for (const a of this.byCode.values()) if (rule.match(a)) return a.code;
-    }
+    const found = this.find(role);
+    if (found) return found;
     // Not in this company's chart: add the standard account (once).
     let code = rule.create.code;
     while (this.byCode.has(code)) code = String(Number(code) + 1);
@@ -683,6 +918,12 @@ export function computeRecordTotals(tx: PostingTransactionInput): RecordTotals {
 export interface BuildPostingOptions {
   readonly chart: readonly PostingChartAccount[];
   readonly stockItems?: readonly PostingStockItem[];
+  /**
+   * Every saved transaction, so stock leaving is costed with each item's IAS 2 formula
+   * (FIFO or weighted average) from the purchases before it. Without it, the opening
+   * layer at the item's unit cost is all there is.
+   */
+  readonly history?: readonly PostingTransactionInput[];
 }
 
 /**
@@ -713,6 +954,10 @@ export function buildPostingPlan(tx: PostingTransactionInput, options: BuildPost
     return acc.has(code) ? code : acc.role(role);
   };
   const lineQty = (line: PostingLineInput) => Math.max(0, toAmount(line.quantity ?? 1)) || 1;
+  const movedCost = costsForTransaction(tx, items, options.history ?? []);
+  /** IAS 2 cost (kobo) of the stock a line moves. */
+  const lineCost = (lineIndex: number, line: PostingLineInput, item: PostingStockItem): number =>
+    toKobo(movedCost(lineIndex) ?? lineQty(line) * stockItemUnitCost(item));
 
   switch (tx.typeId) {
     // ---- Money in ------------------------------------------------------------------
@@ -721,10 +966,10 @@ export function buildPostingPlan(tx: PostingTransactionInput, options: BuildPost
     case "finance-charge": {
       const t = lineTotals(tx, lines);
       const defaultRole: Role = tx.typeId === "finance-charge" ? "financeIncome" : "revenue";
-      for (const line of lines) {
+      for (const [lineIndex, line] of lines.entries()) {
         j.credit(acc.lineOr(line, defaultRole, ["REVENUE"]), lineBaseKobo(line), `Sales - ${ref} (${party})`);
         const item = stockItemFor(line);
-        const cost = item ? toKobo(lineQty(line) * stockItemUnitCost(item)) : 0;
+        const cost = item ? lineCost(lineIndex, line, item) : 0;
         if (item && cost > 0) {
           j.debit(itemAccount(item, "glCogsAcct", "cogs"), cost, `Cost of sales - ${item.name} (${ref})`);
           j.credit(itemAccount(item, "glInventoryAcct", "inventory"), cost, `Stock issued - ${item.name} (${ref})`);
@@ -740,14 +985,14 @@ export function buildPostingPlan(tx: PostingTransactionInput, options: BuildPost
       // cash sale: revenue, output VAT and, for stock items, cost of sales. The customer
       // may withhold tax: less cash arrives and the WHT certificate is a tax credit.
       const t = lineTotals(tx, lines);
-      for (const line of lines) {
+      for (const [lineIndex, line] of lines.entries()) {
         if (!isDirectItem(tx, line)) {
           j.credit(acc.role("receivable"), lineBaseKobo(line), `Customer payment - ${ref} (${party})`);
           continue;
         }
         j.credit(acc.lineOr(line, "revenue", ["REVENUE"]), lineBaseKobo(line), `Cash sale - ${ref} (${party})`);
         const item = stockItemFor(line);
-        const cost = item ? toKobo(lineQty(line) * stockItemUnitCost(item)) : 0;
+        const cost = item ? lineCost(lineIndex, line, item) : 0;
         if (item && cost > 0) {
           j.debit(itemAccount(item, "glCogsAcct", "cogs"), cost, `Cost of sales - ${item.name} (${ref})`);
           j.credit(itemAccount(item, "glInventoryAcct", "inventory"), cost, `Stock issued - ${item.name} (${ref})`);
@@ -760,10 +1005,10 @@ export function buildPostingPlan(tx: PostingTransactionInput, options: BuildPost
     }
     case "credit-memos": {
       const t = lineTotals(tx, lines);
-      for (const line of lines) {
+      for (const [lineIndex, line] of lines.entries()) {
         j.debit(acc.lineOr(line, "salesReturns", ["REVENUE"]), lineBaseKobo(line), `Sales return - ${ref} (${party})`);
         const item = stockItemFor(line);
-        const cost = item ? toKobo(lineQty(line) * stockItemUnitCost(item)) : 0;
+        const cost = item ? lineCost(lineIndex, line, item) : 0;
         if (item && cost > 0) {
           j.debit(itemAccount(item, "glInventoryAcct", "inventory"), cost, `Stock returned - ${item.name} (${ref})`);
           j.credit(itemAccount(item, "glCogsAcct", "cogs"), cost, `Cost of sales reversed - ${item.name} (${ref})`);
@@ -875,10 +1120,31 @@ export function buildPostingPlan(tx: PostingTransactionInput, options: BuildPost
         return { kind: "error", message: "Deductions (pension, NHF and PAYE) are larger than gross pay." };
       }
       const memo = `Payroll - ${ref} (${party})`;
-      j.debit(acc.role("salaries"), toKobo(slip.gross + slip.employerPension), `${memo}: gross pay + employer pension`);
-      j.credit(acc.role("payePayable"), toKobo(slip.paye), `${memo}: PAYE withheld`);
-      j.credit(acc.role("pensionPayable"), toKobo(slip.employeePension + slip.employerPension), `${memo}: PenCom 8% + 10%`);
-      j.credit(acc.role("nhfPayable"), toKobo(slip.nhf), `${memo}: NHF 2.5%`);
+      // Accounts picked in Payroll Defaults travel on the payslip; one no longer in the chart falls back.
+      const ruleAccount = (key: string, role: Role): string => {
+        const code = parseAccountCode(tx.details?.[key]);
+        return acc.has(code) ? code : acc.role(role);
+      };
+      const salaries = acc.role("salaries");
+      const pensionExpense = ruleAccount("pensionExpenseAccount", "salaries");
+      const r = slip.rates;
+      if (pensionExpense === salaries) {
+        j.debit(salaries, toKobo(slip.gross + slip.employerPension), `${memo}: gross pay + employer pension`);
+      } else {
+        j.debit(salaries, toKobo(slip.gross), `${memo}: gross pay`);
+        j.debit(pensionExpense, toKobo(slip.employerPension), `${memo}: employer pension ${r.pensionEmployer}%`);
+      }
+      if (slip.nsitf > 0) {
+        j.debit(ruleAccount("nsitfExpenseAccount", "salaries"), toKobo(slip.nsitf), `${memo}: NSITF ${r.nsitf}% (employer)`);
+        j.credit(ruleAccount("nsitfPayableAccount", "nsitfPayable"), toKobo(slip.nsitf), `${memo}: NSITF ${r.nsitf}%`);
+      }
+      j.credit(ruleAccount("payePayableAccount", "payePayable"), toKobo(slip.paye), `${memo}: PAYE withheld`);
+      j.credit(
+        ruleAccount("pensionPayableAccount", "pensionPayable"),
+        toKobo(slip.employeePension + slip.employerPension),
+        `${memo}: PenCom ${r.pensionEmployee}% + ${r.pensionEmployer}%`,
+      );
+      j.credit(ruleAccount("nhfPayableAccount", "nhfPayable"), toKobo(slip.nhf), `${memo}: NHF ${r.nhf}%`);
       j.credit(acc.role("bank"), toKobo(slip.netPay), `${memo}: net pay`);
       break;
     }
@@ -903,6 +1169,12 @@ export function buildPostingPlan(tx: PostingTransactionInput, options: BuildPost
             message: `Line ${i + 1}: account '${line.accountCode ?? ""}' is not in your chart of accounts.`,
           };
         }
+        if (acc.isControlOnly(code)) {
+          return {
+            kind: "error",
+            message: `Line ${i + 1}: ${code} ${acc.name(code)} is a control account. Post to it through invoices, bills, payments or stock documents, not a General Journal.`,
+          };
+        }
         const memo = line.description?.trim() || `${party} - ${ref}`;
         j.debit(code, dr, memo);
         j.credit(code, cr, memo);
@@ -913,7 +1185,8 @@ export function buildPostingPlan(tx: PostingTransactionInput, options: BuildPost
       const count = computeStockCount(tx.typeId, tx.details);
       const item = tx.details?.itemId ? itemsById.get(tx.details.itemId) : undefined;
       const inv = item ? itemAccount(item, "glInventoryAcct", "inventory") : acc.role("inventory");
-      const value = toKobo(count.value);
+      // A shortage leaves at the item's IAS 2 cost; a gain comes in at the counted unit cost.
+      const value = toKobo(count.deltaQty < 0 ? (movedCost("count") ?? count.value) : count.value);
       const memo = `Stock count ${count.deltaQty < 0 ? "shortage" : "gain"} - ${ref} (${party})`;
       if (count.deltaQty < 0) {
         j.debit(acc.role("inventoryVariance"), value, memo);

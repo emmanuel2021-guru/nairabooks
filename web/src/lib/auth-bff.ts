@@ -126,6 +126,8 @@ interface InternalUserRecord {
   email: string;
   fullName: string;
   passwordPhc: string;
+  /** When the password was last reset (epoch seconds); sign-ins from before it stop working. */
+  passwordChangedAt?: number;
   frcRegNumber: string | null;
   /** Authenticator-app secret (base32), once the user has set one up. */
   totpSecret?: string | null;
@@ -179,6 +181,8 @@ interface SignedTokenClaims {
   jti: string;
   iat: number;
   exp: number;
+  /** When the person actually signed in (epoch seconds); kept when the session is renewed. */
+  signedInAt?: number;
   /** Passed the second sign-in step. */
   mfa?: boolean;
 }
@@ -582,6 +586,47 @@ function signToken(claims: SignedTokenClaims, secret: string): string {
   return `${payloadB64}.${sigB64}`;
 }
 
+/** Stay signed in for this long after last using the app. */
+const SESSION_IDLE_SECONDS = 14 * 24 * 60 * 60;
+/** Sign in again at least this often, however active the session is. */
+const SESSION_MAX_SECONDS = 90 * 24 * 60 * 60;
+/** Renew at most once an hour, so ordinary page loads don't each set a cookie. */
+const SESSION_RENEW_AFTER_SECONDS = 60 * 60;
+
+const signInTime = (claims: SignedTokenClaims): number => claims.signedInAt ?? claims.iat;
+
+/** Sign a session token and its cookie. `signedInAt` is passed on when renewing or switching company. */
+function issueSession(
+  state: LocalAuthState,
+  session: Pick<SignedTokenClaims, "sub" | "ws" | "role" | "mfa" | "signedInAt">,
+): string {
+  const now = Math.floor(Date.now() / 1000);
+  const signedInAt = session.signedInAt ?? now;
+  const exp = Math.min(now + SESSION_IDLE_SECONDS, signedInAt + SESSION_MAX_SECONDS);
+  const token = signToken(
+    {
+      sub: session.sub,
+      ws: session.ws,
+      role: session.role,
+      jti: randomUUID(),
+      iat: now,
+      exp,
+      signedInAt,
+      ...(session.mfa ? { mfa: true } : {}),
+    },
+    state.signingSecret,
+  );
+  return formatSessionCookieHeader(token, exp - now);
+}
+
+/** Valid claims for a session that is still current (not from before a password reset). */
+function verifySession(token: string, state: LocalAuthState): SignedTokenClaims | null {
+  const claims = verifyToken(token, state.signingSecret);
+  if (!claims) return null;
+  const changedAt = state.users.find((u) => u.id === claims.sub)?.passwordChangedAt ?? 0;
+  return signInTime(claims) >= changedAt ? claims : null;
+}
+
 function verifyToken(token: string, secret: string): SignedTokenClaims | null {
   if (!secret) {
     return null;
@@ -639,7 +684,7 @@ export function extractSessionToken(request: NextRequest | Request): string | nu
   return null;
 }
 
-export function formatSessionCookieHeader(token: string, maxAgeSeconds = 900): string {
+export function formatSessionCookieHeader(token: string, maxAgeSeconds: number): string {
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
   return `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAgeSeconds}${secure}`;
 }
@@ -731,7 +776,7 @@ export async function authorizeApiRequest(
   const rawToken = request ? extractSessionToken(request) : null;
 
   if (rawToken) {
-    const claims = verifyToken(rawToken, state.signingSecret);
+    const claims = verifySession(rawToken, state);
     if (!claims) {
       return {
         ok: false,
@@ -1177,19 +1222,12 @@ export async function loginWithCredentialsViaBff(
   state.failedAttempts.delete(email);
 
   const workspace = state.workspaces.find((w) => w.id === membership.workspaceId)!;
-  const nowSec = Math.floor(Date.now() / 1000);
-  const token = signToken(
-    {
-      sub: user.id,
-      ws: workspace.id,
-      role: membership.role,
-      jti: randomUUID(),
-      iat: nowSec,
-      exp: nowSec + 900,
-      ...(mfa.verified ? { mfa: true } : {}),
-    },
-    state.signingSecret,
-  );
+  const setCookie = issueSession(state, {
+    sub: user.id,
+    ws: workspace.id,
+    role: membership.role,
+    mfa: mfa.verified,
+  });
 
   appendImmutableEvent(state, {
     workspaceId: workspace.id,
@@ -1207,7 +1245,7 @@ export async function loginWithCredentialsViaBff(
       ...buildSessionPayload(state, user, workspace, membership.role),
       ...(mfa.recoveryCodes ? { recoveryCodes: mfa.recoveryCodes } : {}),
     },
-    setCookie: formatSessionCookieHeader(token, 900),
+    setCookie,
   };
 }
 
@@ -1525,6 +1563,8 @@ export function resetMemberMfaViaBff(ctx: AuthorizedActorContext, rawJsonText: s
 export function getSessionFromRequestViaBff(request: NextRequest | Request): {
   status: number;
   body: AuthSessionPayload | AuthSecurityError;
+  /** Renewed cookie: every page asks for the session, so using the app keeps people signed in. */
+  setCookie?: string;
 } {
   const state = getLocalAuthState();
   const rawToken = extractSessionToken(request);
@@ -1550,7 +1590,7 @@ export function getSessionFromRequestViaBff(request: NextRequest | Request): {
     };
   }
 
-  const claims = verifyToken(rawToken, state.signingSecret);
+  const claims = verifySession(rawToken, state);
   if (!claims) {
     return {
       status: 401,
@@ -1576,9 +1616,23 @@ export function getSessionFromRequestViaBff(request: NextRequest | Request): {
     };
   }
 
+  const now = Math.floor(Date.now() / 1000);
+  const renewable =
+    now - claims.iat >= SESSION_RENEW_AFTER_SECONDS && request.headers.get("authorization") === null;
   return {
     status: 200,
     body: buildSessionPayload(state, user, workspace, membership.role),
+    ...(renewable
+      ? {
+          setCookie: issueSession(state, {
+            sub: user.id,
+            ws: workspace.id,
+            role: membership.role,
+            mfa: claims.mfa,
+            signedInAt: signInTime(claims),
+          }),
+        }
+      : {}),
   };
 }
 
@@ -1598,7 +1652,7 @@ export function switchWorkspaceViaBff(
       body: authError("AuthenticationError", "AUTHENTICATION_ERROR", "Sign in required to switch workspaces."),
     };
   }
-  const claims = verifyToken(rawToken, state.signingSecret);
+  const claims = verifySession(rawToken, state);
   if (!claims) {
     return {
       status: 401,
@@ -1647,19 +1701,13 @@ export function switchWorkspaceViaBff(
     };
   }
 
-  const nowSec = Math.floor(Date.now() / 1000);
-  const rotatedToken = signToken(
-    {
-      sub: user.id,
-      ws: targetWorkspace.id,
-      role: targetMembership.role,
-      jti: randomUUID(),
-      iat: nowSec,
-      exp: nowSec + 900,
-      ...(claims.mfa ? { mfa: true } : {}),
-    },
-    state.signingSecret,
-  );
+  const setCookie = issueSession(state, {
+    sub: user.id,
+    ws: targetWorkspace.id,
+    role: targetMembership.role,
+    mfa: claims.mfa,
+    signedInAt: signInTime(claims),
+  });
 
   appendImmutableEvent(state, {
     workspaceId: targetWorkspace.id,
@@ -1674,7 +1722,7 @@ export function switchWorkspaceViaBff(
   return {
     status: 200,
     body: buildSessionPayload(state, user, targetWorkspace, targetMembership.role),
-    setCookie: formatSessionCookieHeader(rotatedToken, 900),
+    setCookie,
   };
 }
 
@@ -2380,7 +2428,7 @@ export function getOptionalSessionFromToken(rawToken?: string): AuthSessionPaylo
     return null;
   }
   const state = getLocalAuthState();
-  const claims = verifyToken(rawToken, state.signingSecret);
+  const claims = verifySession(rawToken, state);
   if (!claims) {
     return null;
   }
@@ -2587,23 +2635,10 @@ export function registerWorkspaceAccountViaBff(rawJsonText: string): {
     payload: { email, role: "OWNER_MANAGING_DIRECTOR" },
   });
 
-  const nowSec = Math.floor(Date.now() / 1000);
-  const token = signToken(
-    {
-      sub: userId,
-      ws: workspaceId,
-      role: "OWNER_MANAGING_DIRECTOR",
-      jti: randomUUID(),
-      iat: nowSec,
-      exp: nowSec + 900,
-    },
-    state.signingSecret,
-  );
-
   return {
     status: 201,
     body: buildSessionPayload(state, newUser, newWorkspace, "OWNER_MANAGING_DIRECTOR"),
-    setCookie: formatSessionCookieHeader(token, 900),
+    setCookie: issueSession(state, { sub: userId, ws: workspaceId, role: "OWNER_MANAGING_DIRECTOR" }),
   };
 }
 
@@ -2760,6 +2795,7 @@ export function completePasswordResetViaBff(rawJsonText: string): {
   }
 
   user.passwordPhc = hashPasswordScrypt(password);
+  user.passwordChangedAt = Math.floor(Date.now() / 1000); // signs out every device using the old password
   record.usedAt = new Date().toISOString();
   writeDocument(PASSWORD_TOKENS_KEY, tokens);
   state.failedAttempts.delete(user.email.toLowerCase());

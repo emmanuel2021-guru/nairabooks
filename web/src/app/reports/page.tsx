@@ -6,13 +6,13 @@ import {
   getOptionalSessionFromToken,
   SESSION_COOKIE_NAME,
 } from "@/lib/auth-bff";
-import { ensureHydrated } from "@/lib/persistence";
 import { getCompanyProfile } from "@/lib/company-profile";
+import { requireSignIn } from "@/lib/require-sign-in";
 
 export const dynamic = "force-dynamic";
 
 export default async function FrcnReportsPage() {
-  await ensureHydrated();
+  await requireSignIn();
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   const activeSession = getOptionalSessionFromToken(token);

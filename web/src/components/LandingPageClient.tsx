@@ -32,9 +32,11 @@ const navLink = `inline-flex min-h-[44px] items-center rounded-lg px-3 py-1.5 te
 
 function GetStartedFooter({
   signedIn,
+  showDemo,
   onPlayLoader,
 }: {
   readonly signedIn: boolean;
+  readonly showDemo: boolean;
   readonly onPlayLoader: () => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -55,8 +57,9 @@ function GetStartedFooter({
           Get started for free
         </motion.h2>
         <motion.p variants={riseIn} className="mt-4 text-[17px] font-medium leading-[1.5] text-inkBody">
-          Open a workspace in two minutes, or explore the sample Lagos business before adding
-          your own records.
+          {showDemo
+            ? "Open a workspace in two minutes, or explore the sample Lagos business before adding your own records."
+            : "Open a workspace in two minutes and start with your own records."}
         </motion.p>
         <motion.div variants={riseIn} className="mt-8 flex flex-col items-center gap-3 sm:flex-row">
           <Button asChild size="lg" className="w-[240px]">
@@ -85,9 +88,11 @@ function GetStartedFooter({
           >
             Play loader
           </button>
-          <Link href="/overview" className="inline-flex min-h-[44px] items-center opacity-70 transition-opacity duration-nb-fast ease-nb-standard hover:opacity-100">
-            Live Demo
-          </Link>
+          {showDemo && (
+            <Link href="/overview" className="inline-flex min-h-[44px] items-center opacity-70 transition-opacity duration-nb-fast ease-nb-standard hover:opacity-100">
+              Live Demo
+            </Link>
+          )}
           <Link href="/login" className="inline-flex min-h-[44px] items-center opacity-70 transition-opacity duration-nb-fast ease-nb-standard hover:opacity-100">
             Sign In
           </Link>
@@ -102,8 +107,11 @@ function GetStartedFooter({
 
 export function LandingPageClient({
   activeSession,
+  showDemo = false,
 }: {
   readonly activeSession: AuthSessionPayload | null;
+  /** Whether this server has the demo company (never on the live site unless switched on). */
+  readonly showDemo?: boolean;
 }) {
   const [loaderPreviewOpen, setLoaderPreviewOpen] = useState(false);
   const signedIn = Boolean(activeSession);
@@ -158,7 +166,7 @@ export function LandingPageClient({
 
         <main id="main-content">
           <div id="top" className="scroll-mt-20">
-            <HeroSection signedIn={signedIn} />
+            <HeroSection signedIn={signedIn} showDemo={showDemo} />
           </div>
 
           <FeatureHighlights />
@@ -170,7 +178,7 @@ export function LandingPageClient({
           <SectorAndFaqSections />
         </main>
 
-        <GetStartedFooter signedIn={signedIn} onPlayLoader={() => setLoaderPreviewOpen(true)} />
+        <GetStartedFooter signedIn={signedIn} showDemo={showDemo} onPlayLoader={() => setLoaderPreviewOpen(true)} />
 
         <Dialog open={loaderPreviewOpen} onOpenChange={setLoaderPreviewOpen}>
           <DialogContent className="max-w-lg rounded-2xl border-borderSubtle bg-surface p-5">

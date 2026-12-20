@@ -1493,3 +1493,15 @@
 ## 2026-12-13: Production database on Neon (free plan)
 - Created Neon project `nairabooks` (lively-king-74603546, org-aged-bread-26342247) in aws-eu-central-1, the same city as the Render service (Frankfurt), Postgres 18, branch `main`. This folder is linked through the git-ignored `.neon` file (`neon link --no-env-pull`; `.gitignore` gained `.neon`). No code change: the web app's `PostgresDocumentStore` creates `nb_documents` on first use; `db/migrations` belong to the Python service, which is not deployed.
 - Render: set `DATABASE_URL` (already declared `sync: false` in `render.yaml`) in the dashboard to the pooled Neon string with `sslmode=verify-full` (`neon connection-string main --pooled`, then change `sslmode=require` to `verify-full`, which stops a pg 8 warning and keeps full certificate checks). Checked from this machine with the app's `pg` driver: connect (~1.1–1.4 s cold start after scale-to-zero), create table, write / read / delete a row.
+
+## 2026-12-20: Live site freezing until restarted
+- Fixed: the Render service locked up after a few minutes of use and needed a manual restart. Saving stock / opening balances or posting a transaction writes the ledger twice in one request; while that save was travelling to Neon, any other request spun forever in `flushDocumentWrites` (`lib/persistence/index.ts`) on an empty wait, so the save could never finish. Not visible locally because file storage saves instantly. The flush now waits once for the saves in flight.
+- Fixed: two requests saving the same document could reach the database out of order, so an older copy could replace a newer one; unfinished saves now stay in their queue until done.
+- Database connection (`lib/persistence/postgres-connection.ts`): 15 s limits on connecting and on each query, one retry on a new connection when the old one is dead, idle disconnects logged; a failed first table check is retried on the next request instead of failing until a restart.
+- Tests: new `persistence-server-freeze.test.ts` (2, through the real records route), `postgres-connection.test.ts` (5).
+
+## 2026-12-20: Demo company removed from the live site
+- The demo logins were already off on Render (`NAIRABOOKS_DEMO_PASSWORD` unset), but signed-out or expired visitors still saw Lagos Trading & Hospitality on every workspace page. All 17 workspace pages now start with `requireSignIn()` (`lib/require-sign-in.ts`): without a session the live site goes to `/login`. Local development keeps the demo company as before.
+- The home page "Live Demo" links and the "sample Lagos business" line show only where the demo exists; the Security page sign-in box takes a typed e-mail instead of the demo staff list when there is no demo.
+- Known gap: sign-in sessions last 15 minutes and are not renewed while working.
+- Tests: new `live-site-no-demo.test.tsx` (5, including a check that every workspace page has the guard). Checked against a production build: 13 pages redirect with no demo content.

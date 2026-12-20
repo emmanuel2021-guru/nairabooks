@@ -35,7 +35,13 @@ function HeadlineIcon({
   );
 }
 
-export function HeroSection({ signedIn }: { readonly signedIn: boolean }) {
+export function HeroSection({
+  signedIn,
+  showDemo,
+}: {
+  readonly signedIn: boolean;
+  readonly showDemo: boolean;
+}) {
 
   return (
     <section aria-labelledby="hero-title" className="relative">
@@ -86,9 +92,11 @@ export function HeroSection({ signedIn }: { readonly signedIn: boolean }) {
               </Link>
             </Button>
           )}
-          <Button asChild variant="ghost" size="lg">
-            <Link href="/overview">Try Live Demo</Link>
-          </Button>
+          {showDemo && (
+            <Button asChild variant="ghost" size="lg">
+              <Link href="/overview">Try Live Demo</Link>
+            </Button>
+          )}
         </div>
       </div>
 

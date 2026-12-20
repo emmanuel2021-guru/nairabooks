@@ -103,7 +103,9 @@ export function SecurityAuditWorkspace({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Sign-in form
-  const [loginEmail, setLoginEmail] = useState("cfo@lagostrading.ng");
+  const [loginEmail, setLoginEmail] = useState(
+    demoPassword ? "cfo@lagostrading.ng" : (initialData.session.user?.email ?? ""),
+  );
   const [loginPassword, setLoginPassword] = useState(demoPassword ?? "");
   const [loginMfa, setLoginMfa] = useState<MfaChallenge | null>(null);
   const [loginSubmitting, setLoginSubmitting] = useState(false);
@@ -386,31 +388,46 @@ export function SecurityAuditWorkspace({
               <label htmlFor="auth-login-email" className="block text-sm font-medium text-inkBody">
                 Staff or Auditor Email
               </label>
-              <select
-                id="auth-login-email"
-                value={loginEmail}
-                onChange={(e) => {
-                  setLoginEmail(e.target.value);
-                  setLoginMfa(null);
-                }}
-                className="mt-1 min-h-11 w-full rounded-lg border border-borderInteractive bg-surface px-3 text-sm text-ink"
-              >
-                <option value="owner@lagostrading.ng">
-                  owner@lagostrading.ng — Owner / MD (Adaeze Nwosu)
-                </option>
-                <option value="cfo@lagostrading.ng">
-                  cfo@lagostrading.ng — Chartered Accountant CFO (Tunde Bakare FCA)
-                </option>
-                <option value="clerk@lagostrading.ng">
-                  clerk@lagostrading.ng — Bookkeeper (Amina Ibrahim)
-                </option>
-                <option value="cashier@lagostrading.ng">
-                  cashier@lagostrading.ng — Branch Cashier (Seyi Ogunleye)
-                </option>
-                <option value="auditor@icanaudit.ng">
-                  auditor@icanaudit.ng — External Auditor (Ngozi Eze FCA)
-                </option>
-              </select>
+              {demoPassword ? (
+                <select
+                  id="auth-login-email"
+                  value={loginEmail}
+                  onChange={(e) => {
+                    setLoginEmail(e.target.value);
+                    setLoginMfa(null);
+                  }}
+                  className="mt-1 min-h-11 w-full rounded-lg border border-borderInteractive bg-surface px-3 text-sm text-ink"
+                >
+                  <option value="owner@lagostrading.ng">
+                    owner@lagostrading.ng — Owner / MD (Adaeze Nwosu)
+                  </option>
+                  <option value="cfo@lagostrading.ng">
+                    cfo@lagostrading.ng — Chartered Accountant CFO (Tunde Bakare FCA)
+                  </option>
+                  <option value="clerk@lagostrading.ng">
+                    clerk@lagostrading.ng — Bookkeeper (Amina Ibrahim)
+                  </option>
+                  <option value="cashier@lagostrading.ng">
+                    cashier@lagostrading.ng — Branch Cashier (Seyi Ogunleye)
+                  </option>
+                  <option value="auditor@icanaudit.ng">
+                    auditor@icanaudit.ng — External Auditor (Ngozi Eze FCA)
+                  </option>
+                </select>
+              ) : (
+                <input
+                  id="auth-login-email"
+                  type="email"
+                  autoComplete="username"
+                  value={loginEmail}
+                  onChange={(e) => {
+                    setLoginEmail(e.target.value);
+                    setLoginMfa(null);
+                  }}
+                  className="mt-1 min-h-11 w-full rounded-lg border border-borderInteractive bg-surface px-3 text-sm text-ink"
+                  required
+                />
+              )}
             </div>
             <div>
               <label
@@ -697,7 +714,7 @@ export function SecurityAuditWorkspace({
                 type="email"
                 value={inviteEmail}
                 onChange={(e) => setInviteEmail(e.target.value)}
-                placeholder="staff@lagostrading.ng"
+                placeholder="staff@yourcompany.ng"
                 className="mt-1 min-h-11 w-full rounded-lg border border-borderInteractive px-3 text-sm"
                 required
               />

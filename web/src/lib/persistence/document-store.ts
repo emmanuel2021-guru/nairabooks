@@ -78,7 +78,13 @@ export class PostgresDocumentStore implements DocumentStore {
   constructor(private readonly db: Queryable) {}
 
   private ensureTable(): Promise<void> {
-    this.ready ??= this.db.query(DOCUMENTS_TABLE_DDL).then(() => undefined);
+    this.ready ??= this.db
+      .query(DOCUMENTS_TABLE_DDL)
+      .then(() => undefined)
+      .catch((err: unknown) => {
+        this.ready = null; // try again on the next call instead of failing until a restart
+        throw err;
+      });
     return this.ready;
   }
 

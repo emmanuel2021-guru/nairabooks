@@ -114,13 +114,13 @@ function Block({ block }: { readonly block: FeatureBlock }) {
       className="mx-auto max-w-7xl scroll-mt-20 px-4 pt-20 sm:px-6 md:pt-[140px]"
     >
       <motion.div variants={riseIn} className="max-w-2xl">
-        <p className="flex items-center gap-2 text-[17px] font-semibold text-ink">
+        <p className="flex items-center gap-2 text-base font-semibold text-ink">
           <Kicker aria-hidden="true" className={`h-5 w-5 ${block.kickerTone}`} strokeWidth={2.4} />
           {block.kicker}
         </p>
         <h2
           id={`${block.id}-title`}
-          className="mt-4 text-[32px] font-semibold leading-[1.15] text-ink sm:text-[40px] sm:leading-[48px]"
+          className="mt-4 text-3xl font-semibold leading-[1.15] text-ink sm:text-4xl sm:leading-[48px]"
         >
           {block.title}
         </h2>
@@ -148,7 +148,7 @@ function Block({ block }: { readonly block: FeatureBlock }) {
                 </span>
               </div>
               <div>
-                <h3 className="text-[17px] font-semibold text-ink">{feature.title}</h3>
+                <h3 className="text-base font-semibold text-ink">{feature.title}</h3>
                 <p className="mt-1.5 text-base font-medium leading-6 text-inkBody">{feature.body}</p>
               </div>
             </motion.article>

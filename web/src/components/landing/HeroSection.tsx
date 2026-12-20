@@ -35,7 +35,13 @@ function HeadlineIcon({
   );
 }
 
-export function HeroSection({ signedIn }: { readonly signedIn: boolean }) {
+export function HeroSection({
+  signedIn,
+  showDemo,
+}: {
+  readonly signedIn: boolean;
+  readonly showDemo: boolean;
+}) {
 
   return (
     <section aria-labelledby="hero-title" className="relative">
@@ -45,7 +51,7 @@ export function HeroSection({ signedIn }: { readonly signedIn: boolean }) {
         <h1
           id="hero-title"
           style={{ animationDelay: "50ms" }}
-          className="animate-nb-drop motion-reduce:animate-none max-w-[880px] text-[40px] font-semibold leading-[1] text-ink sm:text-[64px]"
+          className="animate-nb-drop motion-reduce:animate-none max-w-[880px] text-4xl font-semibold leading-[1] text-ink sm:text-6xl"
         >
           Your
           <HeadlineIcon icon={BookOpenText} tone="text-accentRed" loopDelay={LOOP_STAGGER[0]} />
@@ -56,7 +62,7 @@ export function HeroSection({ signedIn }: { readonly signedIn: boolean }) {
 
         <p
           style={{ animationDelay: "130ms" }}
-          className="animate-nb-drop motion-reduce:animate-none mt-6 max-w-[588px] text-[17px] font-medium leading-[1.5] text-inkBody"
+          className="animate-nb-drop motion-reduce:animate-none mt-6 max-w-[588px] text-base font-medium leading-[1.5] text-inkBody"
         >
           Record sales, bills and payroll in plain words. NairaBooks keeps balanced IFRS books,
           sets VAT and withholding tax aside, and builds your FRCN reports for you.
@@ -78,7 +84,7 @@ export function HeroSection({ signedIn }: { readonly signedIn: boolean }) {
               <Link href="/signup">
                 <span
                   aria-hidden="true"
-                  className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-white/15 text-[11px] font-bold"
+                  className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-white/15 text-2xs font-bold"
                 >
                   ₦
                 </span>
@@ -86,9 +92,11 @@ export function HeroSection({ signedIn }: { readonly signedIn: boolean }) {
               </Link>
             </Button>
           )}
-          <Button asChild variant="ghost" size="lg">
-            <Link href="/overview">Try Live Demo</Link>
-          </Button>
+          {showDemo && (
+            <Button asChild variant="ghost" size="lg">
+              <Link href="/overview">Try Live Demo</Link>
+            </Button>
+          )}
         </div>
       </div>
 

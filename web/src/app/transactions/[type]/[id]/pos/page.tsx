@@ -3,6 +3,7 @@ import React from "react";
 import { notFound } from "next/navigation";
 import { supportsPosReceipt } from "@/components/transactions/print/print-documents";
 import { PosReceiptRouteClient } from "@/components/transactions/PosReceiptRouteClient";
+import { requireSignIn } from "@/lib/require-sign-in";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,7 @@ export default async function PosReceiptPage({
 }: {
   params: Promise<{ type: string; id: string }>;
 }) {
+  await requireSignIn();
   const { type, id } = await params;
   if (!supportsPosReceipt(type)) notFound();
   return (

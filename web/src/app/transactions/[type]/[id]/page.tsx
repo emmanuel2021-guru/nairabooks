@@ -7,6 +7,7 @@ import {
   isTransactionTypeId,
 } from "@/components/transactions/transactions-data";
 import { TransactionEditorRouteClient } from "@/components/transactions/TransactionEditorRouteClient";
+import { requireSignIn } from "@/lib/require-sign-in";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,7 @@ export default async function TransactionEditPage({
 }: {
   params: Promise<{ type: string; id: string }>;
 }) {
+  await requireSignIn();
   const { type, id } = await params;
   if (!isTransactionTypeId(type)) {
     notFound();

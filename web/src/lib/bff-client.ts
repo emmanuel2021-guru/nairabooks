@@ -5,6 +5,7 @@
 
 import { createHash } from "node:crypto";
 import { readDocument, writeDocument } from "@/lib/persistence";
+import { allocateReference, noteTypedReference, referenceTakenBy } from "@/lib/reference-allocator";
 import { convertToNgnKobo, formatKobo, parseMoneyToKobo, parseRateScaled } from "@/lib/decimal";
 import { CONTROL_ONLY_POLICY } from "@/components/admin/account-rules";
 import {
@@ -14,6 +15,7 @@ import {
 import {
   buildPostingPlan,
   categoryFromIfrsElement,
+  isControlAccountFor,
   isTrackedStockItem,
   koboToDecimalString,
   parseAccountCode,
@@ -1744,6 +1746,8 @@ export interface StandardTransactionSkippedResponse {
   readonly posted: false;
   readonly reason: string;
   readonly reversedVoucherId?: string;
+  /** The document's number, as issued or confirmed by the server. */
+  readonly reference?: string;
 }
 
 const OPENING_BALANCES_KEY = "__opening_balances__";
@@ -1897,6 +1901,27 @@ async function postLinkedVoucher(
   return { ok: true, voucher: res.body, ...(replacedVoucherId ? { replacedVoucherId } : {}) };
 }
 
+/**
+ * The receivable (debit) or payable (credit) account an invoice or bill was posted to, read
+ * from its live voucher. Undefined when it was never posted here.
+ */
+function documentControlAccount(
+  state: LocalBffState,
+  docId: string,
+  side: "receivable" | "payable",
+): string | undefined {
+  const link = state.postedTransactions.get(`tx:${docId}`);
+  const voucher = link ? state.vouchers.find((v) => v.id === link.voucherId && v.status === "POSTED") : undefined;
+  if (!voucher) return undefined;
+  for (const line of voucher.lines) {
+    const amount = side === "receivable" ? line.debit.amount : line.credit.amount;
+    if (parseMoneyToKobo(amount) <= 0n) continue;
+    const account = state.accounts.find((a) => a.code === line.accountCode);
+    if (account && isControlAccountFor(side, account)) return account.code;
+  }
+  return undefined;
+}
+
 export async function postStandardTransactionViaBff(
   rawJsonText: string,
   workspaceId?: string,
@@ -1940,15 +1965,49 @@ export async function postStandardTransactionViaBff(
   const recordId = typeof tx.id === "string" && tx.id.trim() ? tx.id.trim() : null;
   const counterparty = String(tx.counterparty ?? "").trim() || "General";
 
-  const input = { ...(tx as object), typeId, reference, date: postingDate } as PostingTransactionInput;
-  const plan = buildPostingPlan(input, {
-    chart: state.accounts,
-    stockItems: stockItemsForWorkspace(targetWs),
-    history: transactionsForWorkspace(targetWs),
-  });
+  // Numbering: a new document whose number is still automatic gets the next number from the
+  // server's counter (the browser's number is only a preview). A number typed by hand, or one
+  // already issued, is kept unless another document of this type uses it.
+  const savedRecords = transactionsForWorkspace(targetWs) as unknown as {
+    id?: string;
+    typeId?: string;
+    reference?: string;
+  }[];
+  const alreadyPosted = recordId ? state.postedTransactions.has(`tx:${recordId}`) : false;
+  const issueNumber = tx.autoReference === true && !alreadyPosted;
+  if (!issueNumber) {
+    const clash = referenceTakenBy(reference, typeId, recordId, savedRecords);
+    if (clash) {
+      return {
+        status: 409,
+        body: validationError(
+          `${reference} is already used by another document of this type. Use a different number, or leave the number on automatic.`,
+          "reference",
+        ),
+      };
+    }
+  }
+
+  const planFor = (ref: string) =>
+    buildPostingPlan({ ...(tx as object), typeId, reference: ref, date: postingDate } as PostingTransactionInput, {
+      chart: state.accounts,
+      stockItems: stockItemsForWorkspace(targetWs),
+      history: transactionsForWorkspace(targetWs),
+      documentControlAccount: (docId, side) => documentControlAccount(state, docId, side),
+    });
+  let plan = planFor(reference);
 
   if (plan.kind === "error") {
     return { status: 422, body: validationError(plan.message, "lineItems") };
+  }
+  // The number is issued only once the document is known to be acceptable, so a rejected
+  // document doesn't leave a gap in the sequence.
+  if (issueNumber) {
+    reference = await allocateReference(targetWs, typeId, postingDate, savedRecords);
+    plan = planFor(reference);
+    if (plan.kind === "error") return { status: 422, body: validationError(plan.message, "lineItems") };
+  } else {
+    await noteTypedReference(targetWs, typeId, reference);
   }
 
   const linkKey = recordId ? `tx:${recordId}` : null;
@@ -1961,10 +2020,10 @@ export async function postStandardTransactionViaBff(
       persistLedger(targetWs, state);
       return {
         status: 200,
-        body: { ok: true, posted: false, reason: plan.reason, reversedVoucherId: link.voucherId },
+        body: { ok: true, posted: false, reason: plan.reason, reversedVoucherId: link.voucherId, reference },
       };
     }
-    return { status: 200, body: { ok: true, posted: false, reason: plan.reason } };
+    return { status: 200, body: { ok: true, posted: false, reason: plan.reason, reference } };
   }
 
   for (const spec of plan.newAccounts) addAccountToChart(state, targetWs, spec);

@@ -7,6 +7,12 @@ import { TransactionRecordEditorWorkspace } from "@/components/transactions/Tran
 import { resetTransactionsStore } from "@/components/transactions/transactions-store";
 import { loadAdminRecords, resetAdminStore, upsertAdminRecord } from "@/components/admin/admin-store";
 import type { AdminRecord } from "@/components/admin/admin-maintain-data";
+
+/** Types the item's code in a line's description box and picks it from the stock list. */
+function pickStock(lineLabel: string, code: string) {
+  fireEvent.change(screen.getByLabelText(`${lineLabel} Description`), { target: { value: code } });
+  fireEvent.click(screen.getByRole("option", { name: new RegExp(code) }));
+}
 import {
   customerPricing,
   linesBelowMarginFloor,
@@ -95,16 +101,18 @@ describe("price tier rules", () => {
       validateCustomerPricingLevel({ pricingLevel: "PRC-900 · Wholesale", customerSegment: "Walk-In Retail" }, all).join(" "),
     ).toMatch(/is for Wholesale Distributors/);
     expect(validateCustomerPricingLevel({ pricingLevel: "PRC-902 · Wholesale" }, all).join(" ")).toMatch(/inactive/);
-    expect(validateCustomerPricingLevel({ pricingLevel: "Corporate Tier A (-8%)" }, all)).toEqual([]);
+    // Old flat-discount levels skipped margin floors and dates: the customer must move to a tier.
+    expect(validateCustomerPricingLevel({ pricingLevel: "Corporate Tier A (-8%)" }, all).join(" ")).toMatch(/isn't a price tier/);
+    expect(validateCustomerPricingLevel({ pricingLevel: "Standard Retail Price" }, all)).toEqual([]);
   });
 
-  it("applies a tier only inside its dates and to its own item; old fixed levels still discount", () => {
+  it("applies a tier only inside its dates and to its own item; old flat-discount levels price at list", () => {
     const dated = rec({ ...TIER, details: { ...TIER.details, effectiveFrom: "2026-01-01", effectiveTo: "2026-06-30" } });
     expect(customerPricing("PRC-900 · Wholesale", [dated], "2026-07-01")).toBeNull();
     expect(customerPricing("PRC-900 · Wholesale", [dated], "2026-03-01")?.priceFor(ITEM)).toBe(11_250);
     const itemOnly = rec({ ...TIER, details: { ...TIER.details, itemId: "SKU-777" } });
     expect(customerPricing("PRC-900 · Wholesale", [itemOnly], "2026-03-01")?.priceFor(ITEM)).toBeNull();
-    expect(customerPricing("Corporate Tier A (-8%)", [], "2026-03-01")?.priceFor(ITEM)).toBe(11_500);
+    expect(customerPricing("Corporate Tier A (-8%)", [], "2026-03-01")).toBeNull();
     expect(customerPricing("Standard Retail Price", [TIER], "2026-03-01")).toBeNull();
   });
 
@@ -144,12 +152,12 @@ describe("price tiers on a new invoice", () => {
     upsertAdminRecord(TIER);
     upsertAdminRecord(rec({ id: "cus-w", module: "customers", name: "Bulk Buyer", code: "CUS-990", details: { pricingLevel: "PRC-900 · Wholesale" } }));
     render(<TransactionRecordEditorWorkspace mode="create" typeId="sales-invoicing" />);
-    const picker = await screen.findByLabelText("Line 1 Inventory Item Picker");
+    await screen.findByLabelText("Line 1 Description");
     fireEvent.change(document.getElementById("tx-counterparty")!, { target: { value: "Bulk Buyer" } });
     fireEvent.click(screen.getByRole("option", { name: /Bulk Buyer/ }));
-    fireEvent.change(picker, { target: { value: "item-x" } });
+    pickStock("Line 1", "SKU-900");
     const price = screen.getByLabelText("Line 1 Unit Price (NGN)") as HTMLInputElement;
-    expect(price.value).toBe("11250");
+    expect(price.value).toBe("11,250");
     expect(screen.getByTestId("pricing-discount-note").textContent).toMatch(/10% off list price/);
     expect(screen.queryByTestId("pricing-floor-warning")).toBeNull();
 

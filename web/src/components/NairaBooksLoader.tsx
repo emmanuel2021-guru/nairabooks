@@ -104,7 +104,7 @@ export function NairaBooksLoader({
     >
       <DepthOrbs variant={scene.id} size={compact ? "md" : "lg"} announce={false} />
       <div className="space-y-1.5">
-        <p className="text-[17px] font-semibold text-ink">{heading ?? scene.badge}</p>
+        <p className="text-base font-semibold text-ink">{heading ?? scene.badge}</p>
         {heading ? <p className="text-sm font-medium text-inkBody">{scene.badge}</p> : null}
         <p className="text-sm text-mutedInk">{quip}</p>
       </div>

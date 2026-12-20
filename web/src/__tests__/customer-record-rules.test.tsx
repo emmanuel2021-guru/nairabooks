@@ -9,9 +9,7 @@ import {
   canTransactWith,
   checkCustomerCredit,
   customerInvoiceDefaults,
-  discountedPrice,
   parseStrictNaira,
-  pricingDiscountPct,
   paymentTermsDays,
   validatePartyForm,
 } from "@/components/admin/party-rules";
@@ -94,13 +92,7 @@ describe("customer record rules", () => {
     expect(checkCustomerCredit(customer({}), 9e9, 1).kind).toBe("ok");
   });
 
-  it("reads the pricing level discount and nets it off the list price", () => {
-    expect(pricingDiscountPct("Standard Retail Price")).toBe(0);
-    expect(pricingDiscountPct("Corporate Tier A (-8%)")).toBe(8);
-    expect(pricingDiscountPct("Wholesale Bulk Tier B (-15%)")).toBe(15);
-    expect(pricingDiscountPct(undefined)).toBe(0);
-    expect(discountedPrice(12500, 8)).toBe(11500);
-    expect(discountedPrice(999.99, 15)).toBe(849.99);
+  it("reads a stock item's selling price", () => {
     // A quantity on hand is never read as a price.
     expect(stockItemUnitPrice({ primaryMetricValue: "24 units", details: {} } as never)).toBe(0);
     expect(stockItemUnitPrice({ primaryMetricValue: "24 units", details: { priceLevel1: "₦12,500" } } as never)).toBe(12500);

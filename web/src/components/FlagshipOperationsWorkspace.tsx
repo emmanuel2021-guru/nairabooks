@@ -327,7 +327,7 @@ export function FlagshipOperationsWorkspace({
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
-                    <h3 className="text-[15px] font-semibold">{preset.title}</h3>
+                    <h3 className="text-sm font-semibold">{preset.title}</h3>
                     <span className="shrink-0 whitespace-nowrap rounded-full bg-surfaceSubtle px-2.5 py-0.5 text-xs font-medium text-mutedInk">
                       {preset.phaseStatus.startsWith("ACTIVE") ? "Live Operations" : "Preset Ready"}
                     </span>

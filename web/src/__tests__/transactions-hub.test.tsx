@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import axe from "axe-core";
 import { TopNavCapsule } from "@/components/TopNavCapsule";
 import { TransactionsHubWorkspace } from "@/components/TransactionsHubWorkspace";
@@ -45,44 +45,54 @@ describe("Transactions Hub & Dedicated Create/Edit Pages (Phase 5 Enterprise)", 
     expect(txNavLink.getAttribute("href")).toBe("/transactions");
     expect(txNavLink.className).toContain("whitespace-nowrap");
 
-    // 6 Pillar Tabs exist
-    for (const label of [
+    // One filter bar: money direction + a type picker grouped by the 6 pillars
+    const direction = screen.getByRole("group", { name: "Money direction" });
+    for (const label of ["All", "Money in", "Money out", "Other"]) {
+      expect(within(direction).getByRole("button", { name: label })).toBeTruthy();
+    }
+    const typeSelect = screen.getByLabelText("Filter by transaction type");
+    const groups = Array.from(typeSelect.querySelectorAll("optgroup")).map((g) => g.label);
+    expect(groups).toEqual([
       "Money In",
       "Money Out",
       "Banking & Register",
       "Time & Payroll",
       "Ledger & Stock",
       "Follow-Ups & System",
-    ]) {
-      expect(screen.getByRole("tab", { name: label })).toBeTruthy();
-    }
+    ]);
 
-    // Create New (Simple mode) starts with "What happened?"; every one of the 27 types
-    // stays reachable through "Show all" and the specialist types.
-    fireEvent.click(screen.getByTestId("hero-choice-create"));
-    expect(screen.getByRole("heading", { name: /What happened\?/i })).toBeTruthy();
-    expect(screen.getByRole("link", { name: /A customer paid me/i }).getAttribute("href")).toBe(
-      "/transactions/receive-money/new",
-    );
-    fireEvent.click(screen.getByRole("button", { name: /Show all transaction types/i }));
-    expect(container.querySelector('a[href="/transactions/general-journal/new"]')).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /specialist types/i }));
-    for (const txType of TRANSACTION_TYPES) {
-      const links = container.querySelectorAll(`a[href="/transactions/${txType.id}/new"]`);
-      expect(links.length).toBeGreaterThanOrEqual(1);
-    }
-
-    // Return to Transaction List view
-    fireEvent.click(screen.getByTestId("hero-choice-list"));
+    // The list shows every record by default, with edit links
     expect(container.querySelector('[data-testid="transactions-outline-list"]')).toBeTruthy();
     const editInvLink = screen.getByRole("link", {
       name: /Edit INV-2026-104 Eko Atlantic Suites Ltd/i,
     });
     expect(editInvLink.getAttribute("href")).toBe("/transactions/sales-invoicing/tx-inv-104");
-
-    // Switch to Money Out pillar and check Vendor Bills
-    fireEvent.click(screen.getByRole("tab", { name: "Money Out" }));
     expect(screen.getByText(/BIL-2026-210/i)).toBeTruthy();
+
+    // "Money out" narrows the list
+    fireEvent.click(within(direction).getByRole("button", { name: "Money out" }));
+    expect(screen.getByText(/BIL-2026-210/i)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Edit INV-2026-104/i })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Clear filters$/i }));
+    expect(screen.getByRole("link", { name: /Edit INV-2026-104/i })).toBeTruthy();
+
+    // "New transaction" (Simple mode) opens "What happened?"; every one of the 27 types
+    // stays reachable through "Show all" and the specialist types.
+    fireEvent.click(screen.getByTestId("new-transaction-button"));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("heading", { name: /What happened\?/i })).toBeTruthy();
+    expect(within(dialog).getByRole("link", { name: /A customer paid me/i }).getAttribute("href")).toBe(
+      "/transactions/receive-money/new",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: /Show all transaction types/i }));
+    expect(dialog.querySelector('a[href="/transactions/general-journal/new"]')).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: /specialist types/i }));
+    for (const txType of TRANSACTION_TYPES) {
+      const links = dialog.querySelectorAll(`a[href="/transactions/${txType.id}/new"]`);
+      expect(links.length).toBeGreaterThanOrEqual(1);
+    }
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Close$/ }));
+    expect(screen.queryByRole("dialog")).toBeNull();
 
     const results = await axe.run(container);
     expect(results.violations).toHaveLength(0);
@@ -101,6 +111,7 @@ describe("Transactions Hub & Dedicated Create/Edit Pages (Phase 5 Enterprise)", 
     expect(screen.queryByRole("tablist")).toBeNull();
 
     // Fill customer, description, qty, unit price -> auto-calculates 7.5% VAT
+    // A name that isn't a customer in Admin can't be invoiced (a receivable needs a customer account).
     fireEvent.change(screen.getByLabelText(/^Customer$/i), {
       target: { value: "Victoria Island Suites Ltd" },
     });
@@ -112,7 +123,8 @@ describe("Transactions Hub & Dedicated Create/Edit Pages (Phase 5 Enterprise)", 
     });
 
     // 100,000 + 7.5% VAT = 107,500.00
-    expect(screen.getByText(/₦107,500\.00/i)).toBeTruthy();
+    // Shown as the hero Total Value and as the footer Total.
+    expect(screen.getAllByText(/₦107,500\.00/i).length).toBeGreaterThan(0);
 
     // Switch to Full Creation -> reveals enterprise Full tabs + GL impact preview
     fireEvent.click(screen.getByRole("button", { name: /^Full Creation$/i }));
@@ -121,7 +133,13 @@ describe("Transactions Hub & Dedicated Create/Edit Pages (Phase 5 Enterprise)", 
     expect(screen.getByText(/Automatic Double-Entry Impact Preview/i)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /Post Sales Invoice/i }));
-    expect(await screen.findByText(/Created .* for Victoria Island Suites Ltd/i)).toBeTruthy();
+    expect((await screen.findByRole("alert")).textContent).toMatch(/isn't a customer in Admin/);
+
+    fireEvent.change(screen.getByLabelText(/^Customer$/i), {
+      target: { value: "Abuja Civic Catering" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Post Sales Invoice/i }));
+    expect(await screen.findByText(/Created .* for Abuja Civic Catering/i)).toBeTruthy();
 
     const createAxe = await axe.run(container);
     expect(createAxe.violations).toHaveLength(0);
@@ -133,7 +151,7 @@ describe("Transactions Hub & Dedicated Create/Edit Pages (Phase 5 Enterprise)", 
         <TransactionsHubWorkspace />
       </WorkspaceModeProvider>,
     );
-    expect(screen.getByRole("heading", { name: "Victoria Island Suites Ltd" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Abuja Civic Catering" })).toBeTruthy();
     hubRender.unmount();
 
     // 2. Edit Mode: ALWAYS locked to Full Mode
@@ -195,36 +213,38 @@ describe("Transactions Hub & Dedicated Create/Edit Pages (Phase 5 Enterprise)", 
     const rcpt = render(
       <TransactionRecordEditorWorkspace mode="create" typeId="receive-money" />,
     );
-    expect(screen.getByText(/Direct Items Received \(No Invoice Needed\)/i)).toBeTruthy();
-    expect(screen.getByText(/No open customer invoices linked/i)).toBeTruthy();
+    // Receipts start empty (an invoice payment needs no item line) with plain labels.
+    expect(screen.getByText(/Cash Sale Items \(Paid Now, No Invoice\)/i)).toBeTruthy();
+    expect(screen.getByText(/No invoices picked/i)).toBeTruthy();
+    expect(screen.queryByLabelText("Cash Sale Item 1 Description")).toBeNull();
 
     fireEvent.change(screen.getByLabelText(/Customer Paying/i), {
       target: { value: "Lekki Walk-In Buyer" },
     });
-    fireEvent.change(screen.getByLabelText("Manual Item 1 Description"), {
+    fireEvent.click(screen.getByRole("button", { name: /Add Cash Sale Item/i }));
+    fireEvent.change(screen.getByLabelText("Cash Sale Item 1 Description"), {
       target: { value: "Walk-in Inverter Battery" },
     });
-    fireEvent.change(screen.getByLabelText("Manual Item 1 Quantity"), {
+    fireEvent.change(screen.getByLabelText("Cash Sale Item 1 Quantity"), {
       target: { value: "2" },
     });
-    fireEvent.change(screen.getByLabelText("Manual Item 1 Unit Price (NGN)"), {
+    fireEvent.change(screen.getByLabelText("Cash Sale Item 1 Unit Price (NGN)"), {
       target: { value: "45000" },
     });
 
     // 2 x 45,000 = ₦90,000.00
     expect(screen.getAllByText(/₦90,000\.00/i).length).toBeGreaterThanOrEqual(1);
 
-    // Add a second manual item and save without linking any invoice
-    fireEvent.click(screen.getByRole("button", { name: /Add Manual Item/i }));
-    fireEvent.change(screen.getByLabelText("Manual Item 2 Description"), {
+    // Add a second item and post without linking any invoice (a cash sale needs no Admin customer)
+    fireEvent.click(screen.getByRole("button", { name: /Add Cash Sale Item/i }));
+    fireEvent.change(screen.getByLabelText("Cash Sale Item 2 Description"), {
       target: { value: "Installation Cable Kit" },
     });
-    fireEvent.change(screen.getByLabelText("Manual Item 2 Unit Price (NGN)"), {
+    fireEvent.change(screen.getByLabelText("Cash Sale Item 2 Unit Price (NGN)"), {
       target: { value: "10000" },
     });
 
-    // Enable optional 7.5% VAT -> 100,000 -> wait VAT checkbox on new lines matches vatEnabled
-    fireEvent.click(screen.getByRole("button", { name: /Post Customer Receipt/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Post Receipt$/i }));
     expect(await screen.findByText(/Created .* for Lekki Walk-In Buyer/i)).toBeTruthy();
 
     const rcptAxe = await axe.run(rcpt.container);
@@ -250,9 +270,9 @@ describe("Transactions Hub & Dedicated Create/Edit Pages (Phase 5 Enterprise)", 
       target: { value: "5000" },
     });
 
-    // Enable 7.5% Nigeria VAT in Simple Creation and tick Manual Item 1 VAT checkbox
+    // Turning on 7.5% VAT ticks the lines already entered (each can still be unticked).
     fireEvent.click(screen.getByRole("switch", { name: /Apply 7\.5% Nigeria VAT/i }));
-    fireEvent.click(screen.getByLabelText("Manual Item 1 Apply 7.5% VAT"));
+    expect((screen.getByLabelText("Manual Item 1 Apply 7.5% VAT") as HTMLInputElement).checked).toBe(true);
     // 15,000 + 7.5% (1,125) = ₦16,125.00
     expect(screen.getByText(/₦16,125\.00/i)).toBeTruthy();
 
@@ -270,15 +290,15 @@ describe("Transactions Hub & Dedicated Create/Edit Pages (Phase 5 Enterprise)", 
       </WorkspaceModeProvider>,
     );
     expect(screen.getByRole("heading", { name: "Lekki Walk-In Buyer" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: "Money Out" }));
+    fireEvent.click(screen.getByRole("button", { name: "Money out" }));
     expect(screen.getByRole("heading", { name: "Yaba Logistics Riders" })).toBeTruthy();
     hub.unmount();
   }, 35000);
 
-  it("renders the 3 hero action gateway choices and seamlessly switches between Create, List, and Edit modes with zero axe violations", async () => {
+  it("has one list (no Create/List/Edit tabs), opens New transaction from ?choice=create and the N key, with zero axe violations", async () => {
     resetTransactionsStore();
 
-    const { container } = render(
+    const { container, unmount } = render(
       <WorkspaceModeProvider>
         <TopNavCapsule activeTab="transactions" />
         <main id="main-content">
@@ -287,39 +307,42 @@ describe("Transactions Hub & Dedicated Create/Edit Pages (Phase 5 Enterprise)", 
       </WorkspaceModeProvider>,
     );
 
-    // 1. Verify all 3 Action Buttons exist
-    const createChoiceBtn = screen.getByTestId("hero-choice-create");
-    const listChoiceBtn = screen.getByTestId("hero-choice-list");
-    const editChoiceBtn = screen.getByTestId("hero-choice-edit");
-
-    expect(createChoiceBtn).toBeTruthy();
-    expect(listChoiceBtn).toBeTruthy();
-    expect(editChoiceBtn).toBeTruthy();
-
-    expect(screen.getByRole("tab", { name: /Create New/i })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /Transaction List/i })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /Edit a Transaction/i })).toBeTruthy();
-
-    // 2. Click Create New Transaction -> Switches to Creation Studio
-    fireEvent.click(createChoiceBtn);
-    expect(createChoiceBtn.getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByRole("heading", { name: /What happened\?/i })).toBeTruthy();
-    expect(screen.getByRole("searchbox", { name: /Search transaction types/i })).toBeTruthy();
-
-    // 3. Click Edit a Transaction -> Switches to Edit & Audit Studio
-    fireEvent.click(editChoiceBtn);
-    expect(editChoiceBtn.getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByRole("heading", { name: /Edit & Manage Transactions/i })).toBeTruthy();
-    expect(screen.getAllByText(/CAMA 2020 Section 374/i).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText(/Edit Full Sheet/i).length).toBeGreaterThanOrEqual(1);
-
-    // 4. Click Transaction List -> Switches back to Transaction Register
-    fireEvent.click(listChoiceBtn);
-    expect(listChoiceBtn.getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByTestId("hero-choice-create")).toBeNull();
+    expect(screen.queryByTestId("hero-choice-edit")).toBeNull();
     expect(container.querySelector('[data-testid="transactions-outline-list"]')).toBeTruthy();
+    expect(screen.getAllByText(/CAMA 2020 s\.374/i).length).toBeGreaterThanOrEqual(1);
 
-    // 5. Verify WCAG Accessibility across the revamped workspace
+    // Status filter lists counts and narrows the list
+    fireEvent.change(screen.getByLabelText("Filter transactions by status"), { target: { value: "Voided" } });
+    expect(screen.getByText(/^Showing \d+ of \d+$/)).toBeTruthy();
+
+    // "N" opens the picker, but not while typing in a field
+    fireEvent.keyDown(screen.getByLabelText("Search transactions"), { key: "n" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.keyDown(window, { key: "n" });
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByRole("searchbox", { name: /Search transaction types/i })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+
     const results = await axe.run(container);
     expect(results.violations).toHaveLength(0);
+    unmount();
+
+    // Old links: ?choice=create opens the picker, ?choice=edit lands on the list
+    const created = render(
+      <WorkspaceModeProvider>
+        <TransactionsHubWorkspace initialChoice="create" />
+      </WorkspaceModeProvider>,
+    );
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    created.unmount();
+    render(
+      <WorkspaceModeProvider>
+        <TransactionsHubWorkspace initialChoice="edit" />
+      </WorkspaceModeProvider>,
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByTestId("transactions-outline-list")).toBeTruthy();
   }, 35000);
 });

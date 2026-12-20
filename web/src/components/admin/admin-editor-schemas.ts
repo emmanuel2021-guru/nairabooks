@@ -1,4 +1,5 @@
 import type { RecordModuleId } from "@/components/admin/admin-maintain-data";
+import { CUSTOMER_WHT_OPTIONS } from "@/components/transactions/time-billing";
 import { STATUTORY_BODY_OPTIONS } from "@/components/admin/payroll-rules";
 import { PAYE_TAX_AUTHORITIES, PFA_SUGGESTIONS } from "@/components/admin/employee-rules";
 import { BUDGET_KIND_OPTIONS, OVER_BUDGET_BLOCK, OVER_BUDGET_WARN } from "@/components/admin/budget-actuals";
@@ -282,14 +283,18 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         tab: "sales-info",
         type: "select",
         // Price tiers from Item Prices are added to these when the dropdown is drawn.
-        options: [
-          "Standard Retail Price",
-          "Corporate Tier A (-8%)",
-          "Wholesale Bulk Tier B (-15%)",
-        ],
+        options: ["Standard Retail Price"],
         defaultValue: "Standard Retail Price",
         helperText:
           "Stock items on new invoices and quotes for this customer are priced at this tier (list price adjusted by its %, before VAT).",
+      },
+      {
+        key: "hourlyRate",
+        label: "Hourly Billing Rate (₦)",
+        tab: "sales-info",
+        type: "text",
+        placeholder: "e.g. ₦45,000 (blank = type it on the invoice)",
+        helperText: "Time lines on new time & expense invoices start on this rate (a job's own rate comes first).",
       },
       {
         key: "paymentTerms",
@@ -327,6 +332,16 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         ],
         defaultValue: "Good Standing",
         helperText: "\"Hold — Cash Only\" blocks new credit invoices for this customer.",
+      },
+      {
+        key: "whtDeducted",
+        label: "Withholding Tax Deducted",
+        tab: "payment-credit",
+        type: "select",
+        options: [...CUSTOMER_WHT_OPTIONS],
+        defaultValue: CUSTOMER_WHT_OPTIONS[0],
+        helperText:
+          "Companies and government deduct WHT from what they pay you; individuals usually don't. New invoices for this customer use this rate.",
       },
       {
         key: "paymentMethod",
@@ -934,6 +949,13 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         helperText: "Share of each invoice the customer holds back until the defects period ends (often 5%).",
       },
       {
+        key: "billingRate",
+        label: "Hourly Billing Rate (₦)",
+        tab: "estimates",
+        type: "number",
+        helperText: "Time billed on this job starts on this rate (before the customer's own rate).",
+      },
+      {
         key: "poNumber",
         label: "Client PO Number",
         tab: "estimates",
@@ -1011,6 +1033,13 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         type: "text",
         placeholder: "e.g. Regional Sales Lead",
         includeInSimple: true,
+      },
+      {
+        key: "billRate",
+        label: "Bill Rate to Customers (₦/hr)",
+        tab: "general",
+        type: "number",
+        helperText: "What an hour of this person's time is billed at when their tickets go on a time & expense invoice.",
       },
       {
         key: "email",

@@ -104,7 +104,7 @@ export function Paper({ label, children }: { readonly label: string; readonly ch
   return (
     <article
       aria-label={label}
-      className="invoice-document mx-auto w-full max-w-[210mm] bg-white p-8 text-[13px] leading-relaxed text-slate-900 shadow-xl ring-1 ring-slate-900/10 sm:p-12 print:max-w-none print:p-0 print:shadow-none print:ring-0"
+      className="invoice-document mx-auto w-full max-w-[210mm] bg-white p-8 text-table leading-relaxed text-slate-900 shadow-xl ring-1 ring-slate-900/10 sm:p-12 print:max-w-none print:p-0 print:shadow-none print:ring-0"
     >
       {children}
     </article>

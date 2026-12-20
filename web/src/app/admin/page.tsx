@@ -12,9 +12,9 @@ import {
   ADMIN_MODULES,
   type AdminModuleId,
 } from "@/components/admin/admin-maintain-data";
-import { ensureHydrated } from "@/lib/persistence";
 import { companyDefaultsFromSignup } from "@/lib/company-profile";
 import { resolveEmailConfig } from "@/lib/email";
+import { requireSignIn } from "@/lib/require-sign-in";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +29,7 @@ export default async function AdminMaintainPage({
 }: {
   searchParams?: Promise<{ module?: string }>;
 }) {
-  await ensureHydrated();
+  await requireSignIn();
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   const activeSession = getOptionalSessionFromToken(token);

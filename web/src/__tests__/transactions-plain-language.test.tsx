@@ -3,9 +3,10 @@
  * specialist types tucked away in Simple mode, and "Record payment" on unpaid invoices.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import axe from "axe-core";
-import { TransactionsHubWorkspace } from "@/components/TransactionsHubWorkspace";
+import { TOAST_MS, TransactionsHubWorkspace } from "@/components/TransactionsHubWorkspace";
+import { DashboardPageHeader } from "@/components/workspace/DashboardKit";
 import { TransactionRecordEditorWorkspace } from "@/components/transactions/TransactionRecordEditorWorkspace";
 import { resetTransactionsStore, saveTransactions } from "@/components/transactions/transactions-store";
 import { TRANSACTION_TYPES, type TransactionRecord } from "@/components/transactions/transactions-data";
@@ -75,14 +76,14 @@ describe("Create New", () => {
   });
 
   it("Pro mode keeps the full accounting catalogue", () => {
-    const { container } = render(
+    render(
       <WorkspaceModeProvider initialMode="pro">
         <TransactionsHubWorkspace initialChoice="create" />
       </WorkspaceModeProvider>,
     );
     expect(screen.getByRole("heading", { name: /Record a New Transaction/i })).toBeTruthy();
     for (const t of TRANSACTION_TYPES) {
-      expect(container.querySelector(`a[href="/transactions/${t.id}/new"]`), t.id).toBeTruthy();
+      expect(document.querySelector(`a[href="/transactions/${t.id}/new"]`), t.id).toBeTruthy();
     }
     expect(screen.getByRole("heading", { name: "Write Checks" })).toBeTruthy();
   });
@@ -98,9 +99,9 @@ describe("Transaction List", () => {
         </main>
       </WorkspaceModeProvider>,
     );
-    const chips = screen.getByRole("group", { name: /Filter by transaction type/i });
-    expect(within(chips).getByRole("button", { name: /Send an invoice/i })).toBeTruthy();
-    expect(within(chips).queryByRole("button", { name: /Bank a batch of receipts/i })).toBeNull();
+    const typeSelect = screen.getByLabelText("Filter by transaction type");
+    expect(within(typeSelect).getByRole("option", { name: /Send an invoice \(1\)/i })).toBeTruthy();
+    expect(within(typeSelect).queryByRole("option", { name: /Bank a batch of receipts/i })).toBeNull();
 
     const pay = screen.getByRole("link", { name: /Record payment for INV-2026-001 Eko Atlantic Suites Ltd/i });
     expect(pay.getAttribute("href")).toBe(
@@ -108,6 +109,20 @@ describe("Transaction List", () => {
     );
     expect(screen.getByText(/₦70,578\.05 still owed to you/i)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Clear$/ })).toBeNull();
+
+    // Clean rows: short date, no auto-generated note, the rest behind the ⋯ menu.
+    expect(screen.getAllByText(/^1 Dec( 2026)?$/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText("Sales Invoice recorded in NairaBooks")).toBeNull();
+    const more = screen.getByRole("button", { name: /More actions for INV-2026-001/i });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(more);
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getByRole("menuitem", { name: "Mark cleared" })).toBeTruthy();
+    expect(within(menu).getByRole("menuitem", { name: /Open and edit/i }).getAttribute("href")).toBe(
+      "/transactions/sales-invoicing/inv-honey-1",
+    );
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
 
     expect((await axe.run(container)).violations).toHaveLength(0);
   });
@@ -133,6 +148,53 @@ describe("Transaction List", () => {
       </WorkspaceModeProvider>,
     );
     expect(screen.queryByRole("link", { name: /Record payment for INV-2026-001/i })).toBeNull();
+  });
+});
+
+describe("Refresh", () => {
+  it("re-reads the records and says so", () => {
+    render(
+      <WorkspaceModeProvider>
+        <TransactionsHubWorkspace initialChoice="list" />
+      </WorkspaceModeProvider>,
+    );
+    expect(screen.queryByText("INV-2026-001 · Send an invoice")).toBeNull();
+    // Another tab saved a record: the storage changed without this page hearing about it.
+    saveTransactions([invoice]);
+    fireEvent.click(screen.getByRole("button", { name: "Refresh figures" }));
+    expect(screen.getByRole("heading", { name: "Eko Atlantic Suites Ltd" })).toBeTruthy();
+    expect(screen.getByText("Figures refreshed.")).toBeTruthy();
+  });
+
+  it("the confirmation goes away on its own", async () => {
+    // Fake only the message timer; the fade-out animation runs on real frames.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      render(
+        <WorkspaceModeProvider>
+          <TransactionsHubWorkspace initialChoice="list" />
+        </WorkspaceModeProvider>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Refresh figures" }));
+      expect(screen.getByText("Figures refreshed.")).toBeTruthy();
+      act(() => {
+        vi.advanceTimersByTime(TOAST_MS - 500);
+      });
+      expect(screen.getByText("Figures refreshed.")).toBeTruthy();
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      vi.useRealTimers();
+      await waitFor(() => expect(screen.queryByText("Figures refreshed.")).toBeNull());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("the page header shows no refresh icon when the page cannot refresh", () => {
+    const { container } = render(<DashboardPageHeader pageTitle="X" summary="Y" />);
+    expect(screen.queryByRole("button", { name: "Refresh figures" })).toBeNull();
+    expect(container.querySelector("svg.lucide-refresh-cw")).toBeNull();
   });
 });
 

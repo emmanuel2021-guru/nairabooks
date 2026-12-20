@@ -297,12 +297,12 @@ export function CompanyWizardStepTwoPreview({ state }: { readonly state: WizardF
             <p className="truncate text-base font-semibold text-ink">
               {state.workspaceName || "Your company name"}
             </p>
-            <p className="truncate text-[11px] text-mutedInk">
+            <p className="truncate text-2xs text-mutedInk">
               {[legal, state.state].filter(Boolean).join(" · ")}
             </p>
           </div>
         </div>
-        <dl className="mt-4 grid grid-cols-2 gap-2 text-[11px]">
+        <dl className="mt-4 grid grid-cols-2 gap-2 text-2xs">
           <div className="rounded-lg bg-surfaceAlt px-2.5 py-2">
             <dt className="text-mutedInk">RC / BN</dt>
             <dd className="truncate font-semibold tabular-nums text-ink">{state.rcNumber || "Add later"}</dd>
@@ -321,10 +321,10 @@ export function CompanyWizardStepTwoPreview({ state }: { readonly state: WizardF
           </span>
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold text-ink">{state.fullName || "Owner name"}</p>
-            <p className="truncate text-[11px] text-mutedInk">{state.email || "you@company.ng"}</p>
+            <p className="truncate text-2xs text-mutedInk">{state.email || "you@company.ng"}</p>
           </div>
         </div>
-        <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-positiveSoft px-2 py-0.5 text-[10px] font-semibold text-positiveSoftInk">
+        <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-positiveSoft px-2 py-0.5 text-2xs font-semibold text-positiveSoftInk">
           <ShieldCheck className="h-3 w-3" aria-hidden="true" />
           Managing Director · CAMA audit trail on
         </p>
@@ -514,7 +514,7 @@ export function CompanyWizardStepThreePreview({ state }: { readonly state: Wizar
               key={`${abbr}-${index}`}
               className="rounded-lg border border-borderSubtle bg-surfaceAlt px-1 py-1.5 text-center"
             >
-              <p className="text-[10px] tabular-nums text-mutedInk">P{index + 1}</p>
+              <p className="text-2xs tabular-nums text-mutedInk">P{index + 1}</p>
               <p className="text-xs font-semibold text-ink">{abbr}</p>
             </div>
           ))}
@@ -624,8 +624,8 @@ export function CompanyWizardStepFourPreview({ state }: { readonly state: Wizard
         </span>
         <div className="min-w-0">
           <p className="truncate text-base font-semibold text-ink">{state.workspaceName || "Your company"}</p>
-          <p className="truncate text-[11px] text-mutedInk">{sectorLabelOf(state)}</p>
-          <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-positiveSoft px-2 py-0.5 text-[10px] font-semibold text-positiveSoftInk">
+          <p className="truncate text-2xs text-mutedInk">{sectorLabelOf(state)}</p>
+          <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-positiveSoft px-2 py-0.5 text-2xs font-semibold text-positiveSoftInk">
             <Check className="h-3 w-3" strokeWidth={3} aria-hidden="true" />
             Ready to launch
           </span>

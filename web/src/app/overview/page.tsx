@@ -11,15 +11,15 @@ import {
   fetchJournalVouchers,
   fetchKpiSummary,
 } from "@/lib/bff-client";
-import { ensureHydrated } from "@/lib/persistence";
 import { buildLiveOverview } from "@/lib/overview-bff";
+import { requireSignIn } from "@/lib/require-sign-in";
 
 const DEMO_WORKSPACE_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa0001";
 
 export const dynamic = "force-dynamic";
 
 export default async function OverviewPage() {
-  await ensureHydrated();
+  await requireSignIn();
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   const activeSession = getOptionalSessionFromToken(token);

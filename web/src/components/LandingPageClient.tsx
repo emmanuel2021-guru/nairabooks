@@ -32,9 +32,11 @@ const navLink = `inline-flex min-h-[44px] items-center rounded-lg px-3 py-1.5 te
 
 function GetStartedFooter({
   signedIn,
+  showDemo,
   onPlayLoader,
 }: {
   readonly signedIn: boolean;
+  readonly showDemo: boolean;
   readonly onPlayLoader: () => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -50,13 +52,14 @@ function GetStartedFooter({
       >
         <motion.h2
           variants={riseIn}
-          className="text-[32px] font-semibold leading-[1.15] text-ink sm:text-[40px] sm:leading-[48px]"
+          className="text-3xl font-semibold leading-[1.15] text-ink sm:text-4xl sm:leading-[48px]"
         >
           Get started for free
         </motion.h2>
-        <motion.p variants={riseIn} className="mt-4 text-[17px] font-medium leading-[1.5] text-inkBody">
-          Open a workspace in two minutes, or explore the sample Lagos business before adding
-          your own records.
+        <motion.p variants={riseIn} className="mt-4 text-base font-medium leading-[1.5] text-inkBody">
+          {showDemo
+            ? "Open a workspace in two minutes, or explore the sample Lagos business before adding your own records."
+            : "Open a workspace in two minutes and start with your own records."}
         </motion.p>
         <motion.div variants={riseIn} className="mt-8 flex flex-col items-center gap-3 sm:flex-row">
           <Button asChild size="lg" className="w-[240px]">
@@ -74,10 +77,10 @@ function GetStartedFooter({
       </motion.div>
 
       <div className="mx-auto flex w-full max-w-7xl flex-col items-start justify-between gap-3 border-t border-borderSubtle px-4 py-6 sm:flex-row sm:items-center sm:px-6">
-        <p className="text-[13px] font-medium text-inkBody">
+        <p className="text-table font-medium text-inkBody">
           nairabooks · Clean bookkeeping built for Nigerian businesses
         </p>
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px] font-medium text-inkBody">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-table font-medium text-inkBody">
           <button
             type="button"
             onClick={onPlayLoader}
@@ -85,9 +88,11 @@ function GetStartedFooter({
           >
             Play loader
           </button>
-          <Link href="/overview" className="inline-flex min-h-[44px] items-center opacity-70 transition-opacity duration-nb-fast ease-nb-standard hover:opacity-100">
-            Live Demo
-          </Link>
+          {showDemo && (
+            <Link href="/overview" className="inline-flex min-h-[44px] items-center opacity-70 transition-opacity duration-nb-fast ease-nb-standard hover:opacity-100">
+              Live Demo
+            </Link>
+          )}
           <Link href="/login" className="inline-flex min-h-[44px] items-center opacity-70 transition-opacity duration-nb-fast ease-nb-standard hover:opacity-100">
             Sign In
           </Link>
@@ -102,8 +107,11 @@ function GetStartedFooter({
 
 export function LandingPageClient({
   activeSession,
+  showDemo = false,
 }: {
   readonly activeSession: AuthSessionPayload | null;
+  /** Whether this server has the demo company (never on the live site unless switched on). */
+  readonly showDemo?: boolean;
 }) {
   const [loaderPreviewOpen, setLoaderPreviewOpen] = useState(false);
   const signedIn = Boolean(activeSession);
@@ -115,11 +123,11 @@ export function LandingPageClient({
           <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
             <Link
               href="/"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg text-[15px] font-semibold text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg text-sm font-semibold text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
             >
               <span
                 aria-hidden="true"
-                className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-brand text-[11px] font-bold text-white"
+                className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-brand text-2xs font-bold text-white"
               >
                 ₦
               </span>
@@ -158,7 +166,7 @@ export function LandingPageClient({
 
         <main id="main-content">
           <div id="top" className="scroll-mt-20">
-            <HeroSection signedIn={signedIn} />
+            <HeroSection signedIn={signedIn} showDemo={showDemo} />
           </div>
 
           <FeatureHighlights />
@@ -170,7 +178,7 @@ export function LandingPageClient({
           <SectorAndFaqSections />
         </main>
 
-        <GetStartedFooter signedIn={signedIn} onPlayLoader={() => setLoaderPreviewOpen(true)} />
+        <GetStartedFooter signedIn={signedIn} showDemo={showDemo} onPlayLoader={() => setLoaderPreviewOpen(true)} />
 
         <Dialog open={loaderPreviewOpen} onOpenChange={setLoaderPreviewOpen}>
           <DialogContent className="max-w-lg rounded-2xl border-borderSubtle bg-surface p-5">

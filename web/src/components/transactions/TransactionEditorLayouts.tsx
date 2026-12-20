@@ -11,8 +11,13 @@ import {
   type TransactionTypeId,
 } from "@/components/transactions/transactions-data";
 import type { EditorLayoutKind } from "@/components/transactions/transaction-editor-schemas";
-import { loadAdminRecords } from "@/components/admin/admin-store";
+import { MoneyInput } from "@/components/transactions/MoneyInput";
+import { LINE_KIND_LABELS, lineKindOf, type LineKind } from "@/components/transactions/time-billing";
+import { ADMIN_STORE_EVENT, loadAdminRecords } from "@/components/admin/admin-store";
 import { loadTransactions } from "@/components/transactions/transactions-store";
+import { onHandLabel, type Overpayment } from "@/components/transactions/receipt-rules";
+import { describeLineIssues, lineIssues } from "@/components/transactions/document-lines";
+import { LineDescriptionField, type StockOption } from "@/components/transactions/LineDescriptionField";
 import {
   computePayslip,
   computeStockCount,
@@ -23,6 +28,11 @@ import {
   stockItemUnitCost,
   stockItemUnitPrice,
 } from "@/lib/posting-rules";
+
+/** A line cell: a stacked block in the card layout, a table cell from 1100px. */
+const CELL = "block min-w-0 min-[1100px]:table-cell min-[1100px]:px-3 min-[1100px]:py-2 min-[1100px]:align-middle";
+/** A field's name above it in the card layout (the table header names it on wide screens). */
+const STACK_LABEL = "mb-1 block text-2xs font-semibold text-mutedInk min-[1100px]:hidden";
 
 /** Types whose lines buy stock in (priced at cost) rather than sell it (priced at list). */
 const PURCHASE_LINE_TYPES: ReadonlySet<string> = new Set([
@@ -78,6 +88,21 @@ interface LayoutCanvasProps {
   readonly openDocuments?: readonly OpenDocument[];
   readonly counterparty?: string;
   readonly onLinkDocument?: (doc: OpenDocument) => void;
+  /** Time & expense invoices: each line is Time, Expense or Item. */
+  readonly lineKinds?: boolean;
+  readonly onSetLineKind?: (index: number, kind: LineKind) => void;
+  /** Live stock on hand by item id: the stock picker shows it instead of the opening count. */
+  readonly stockOnHand?: ReadonlyMap<string, number>;
+  /**
+   * Customer receipts: plain labels (cash sale items, invoices being paid, customer credit),
+   * invoice numbers locked once picked, and a fix for paying more than an invoice owes.
+   */
+  readonly receiptMode?: boolean;
+  readonly overpayments?: readonly Overpayment[];
+  readonly onKeepExtraAsCredit?: (over: Overpayment) => void;
+  readonly onAddCustomerCredit?: () => void;
+  /** Document layout: a calmer line table that reads like the printed document. */
+  readonly documentStyle?: boolean;
 }
 
 interface IndexedLineRow {
@@ -101,6 +126,10 @@ interface LineItemsTableProps {
   readonly onAdd: () => void;
   readonly onUpdateLine: (index: number, patch: Partial<TransactionLineItem>) => void;
   readonly onRemoveLine: (index: number) => void;
+  readonly lineKinds?: boolean;
+  readonly onSetLineKind?: (index: number, kind: LineKind) => void;
+  readonly stockOnHand?: ReadonlyMap<string, number>;
+  readonly documentStyle?: boolean;
 }
 
 function LineItemsTable({
@@ -119,22 +148,88 @@ function LineItemsTable({
   onAdd,
   onUpdateLine,
   onRemoveLine,
+  lineKinds = false,
+  onSetLineKind,
+  stockOnHand,
+  documentStyle = false,
 }: LineItemsTableProps) {
-  const inventoryItems = React.useMemo(() => {
-    return loadAdminRecords().filter((r) => r.module === "inventory");
+  // The line being typed in isn't reported as unfinished until you leave it.
+  const [activeLineId, setActiveLineId] = React.useState<string | null>(null);
+  const issues = documentStyle
+    ? lineIssues(rows.map((r) => r.line)).filter((i) => i.lineId !== activeLineId)
+    : [];
+  // A lone line can't be removed, so the Action column only appears with two or more.
+  const showActions = totalLineCount > 1;
+  // Stock items arrive from the server shortly after a fresh page load: follow the store.
+  const [inventoryItems, setInventoryItems] = React.useState(() =>
+    loadAdminRecords().filter((r) => r.module === "inventory"),
+  );
+  React.useEffect(() => {
+    const refresh = () => setInventoryItems(loadAdminRecords().filter((r) => r.module === "inventory"));
+    refresh();
+    window.addEventListener(ADMIN_STORE_EVENT, refresh);
+    return () => window.removeEventListener(ADMIN_STORE_EVENT, refresh);
   }, []);
+  // Stock as the description box lists it: sale price (cost on purchases) and quantity on hand.
+  const isPurchase = PURCHASE_LINE_TYPES.has(typeId);
+  const activeStockCount = inventoryItems.filter((i) => i.isActive).length;
+  const stockOptions: StockOption[] = inventoryItems.map((inv) => {
+    const price = isPurchase ? stockItemUnitCost(inv) : stockItemUnitPrice(inv);
+    // Quantity only: the headline's stock value is at cost, not for a sales screen.
+    const onHand = stockOnHand
+      ? isTrackedStockItem(inv)
+        ? onHandLabel(stockOnHand.get(inv.id) ?? 0).trim().replace(/^\(|\)$/g, "")
+        : ""
+      : (inv.primaryMetricValue?.split(" · ")[0] ?? "");
+    return {
+      id: inv.id,
+      code: inv.code,
+      name: inv.name,
+      isActive: inv.isActive,
+      detail: [price > 0 ? formatNaira(price) : "", onHand].filter(Boolean).join(" · ") || undefined,
+    };
+  });
+  const pickStockItem = (originalIndex: number, line: TransactionLineItem, itemId: string) => {
+    const item = inventoryItems.find((i) => i.id === itemId);
+    if (!item) return;
+    const price = isPurchase ? stockItemUnitCost(item) : stockItemUnitPrice(item);
+    const glCode = parseAccountCode(isPurchase ? item.details?.glInventoryAcct : item.details?.glSalesAcct);
+    const glOption = glCode ? accountOptions.find((opt) => parseAccountCode(opt) === glCode) : undefined;
+    const typedDescription = isPurchase ? item.details?.purchaseDescription : item.details?.salesDescription;
+    onUpdateLine(originalIndex, {
+      description: typedDescription?.trim() || item.name,
+      unitPriceNgn: price > 0 ? price : line.unitPriceNgn,
+      accountCode: glOption ?? line.accountCode,
+      itemId: item.id,
+    });
+  };
+  const addButton = (
+    <button
+      type="button"
+      data-enter-add=""
+      onClick={onAdd}
+      className={
+        documentStyle
+          ? "inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-sm font-medium text-ink transition hover:bg-surfaceAlt sm:min-h-[36px]"
+          : "inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-borderInteractive bg-surface px-3.5 text-sm font-medium text-ink transition hover:bg-surfaceAlt sm:min-h-[38px]"
+      }
+    >
+      <Plus className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
+      <span>{addButtonLabel}</span>
+    </button>
+  );
   return (
-    <div className="space-y-3">
+    <div className={documentStyle ? "nb-doc-lines space-y-2" : "space-y-3"} data-enter-lines="">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs font-semibold text-ink">{title}</p>
-        <button
-          type="button"
-          onClick={onAdd}
-          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-borderInteractive bg-surface px-3.5 text-sm font-medium text-ink transition hover:bg-surfaceAlt"
-        >
-          <Plus className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
-          <span>{addButtonLabel}</span>
-        </button>
+        {documentStyle ? (
+          // Lines started but not finished, e.g. "Line 2 needs a price".
+          <p role="status" data-testid="line-issues" className="text-xs font-medium text-warningSoftInk">
+            {describeLineIssues(issues, rowAriaPrefix)}
+          </p>
+        ) : (
+          addButton
+        )}
       </div>
 
       {rows.length === 0 ? (
@@ -142,90 +237,98 @@ function LineItemsTable({
           {emptyMessage ?? "No items added yet."}
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-borderSubtle">
-          <table className="w-full min-w-[640px] border-collapse bg-surface text-left text-xs">
-            <thead className="border-b border-borderSubtle bg-surfaceAlt text-xs font-semibold text-mutedInk">
+        // Wide screens: a table; in Full mode Description gets 36% and GL Account the rest of the free width.
+        // Below 1100px each line is a card with its fields stacked, so nothing is cut off.
+        // Document style: no box, just rules above and below, like the printed table.
+        <div className={documentStyle ? "border-y border-borderInteractive" : "overflow-hidden rounded-2xl border border-borderSubtle"}>
+          <table className="block w-full border-collapse bg-surface text-left text-xs min-[1100px]:table min-[1100px]:table-fixed">
+            <thead
+              className={`hidden border-b border-borderSubtle text-xs font-semibold text-mutedInk min-[1100px]:table-header-group ${
+                documentStyle ? "uppercase tracking-wider [&_th]:text-2xs" : "bg-surfaceAlt"
+              }`}
+            >
               <tr>
-                <th scope="col" className="px-3 py-2.5">Description</th>
+                <th scope="col" className={`px-3 py-2.5 ${isFullMode ? "w-[36%]" : ""}`}>Description</th>
                 {isFullMode && <th scope="col" className="px-3 py-2.5">GL Account</th>}
-                <th scope="col" className="px-3 py-2.5 text-right">Qty</th>
-                <th scope="col" className="px-3 py-2.5 text-right">Unit Price (₦)</th>
-                {vatEnabled && <th scope="col" className="px-3 py-2.5 text-center">VAT 7.5%</th>}
-                <th scope="col" className="px-3 py-2.5 text-right">Line Total</th>
-                <th scope="col" className="px-3 py-2.5 text-right">Action</th>
+                <th scope="col" className="w-[68px] px-3 py-2.5 text-right">{lineKinds ? "Qty / Hrs" : "Qty"}</th>
+                <th scope="col" className="w-[124px] px-3 py-2.5 text-right">{lineKinds ? "Price / Rate (₦)" : "Unit Price (₦)"}</th>
+                {vatEnabled && <th scope="col" className="w-[56px] px-3 py-2.5 text-center">VAT 7.5%</th>}
+                <th scope="col" className="w-[116px] px-3 py-2.5 text-right">Line Total</th>
+                {showActions && <th scope="col" className="w-[52px] px-3 py-2.5 text-right">Action</th>}
               </tr>
             </thead>
-            <tbody className="divide-y divide-borderSubtle">
+            <tbody className="block divide-y divide-borderSubtle min-[1100px]:table-row-group">
               <AnimatePresence initial={false}>
                 {rows.map(({ line, originalIndex }, displayIndex) => {
                   const lineBase = line.quantity * line.unitPriceNgn;
                   const rowNum = displayIndex + 1;
+                  const kind = lineKinds ? lineKindOf(line) : null;
+                  // On a time & expense invoice the stock picker is for Item lines only.
+                  const showStockPicker = inventoryItems.length > 0 && (kind === null || kind === "item");
                   return (
                     <motion.tr
                       key={line.id}
+                      onFocus={documentStyle ? () => setActiveLineId(line.id) : undefined}
+                      onBlur={
+                        documentStyle
+                          ? (e) => {
+                              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setActiveLineId(null);
+                            }
+                          : undefined
+                      }
+                      data-enter-row=""
+                      data-enter-blank={!line.description.trim() && line.unitPriceNgn === 0 ? "" : undefined}
                       initial={prefersReduced ? false : { opacity: 0, y: 4 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={prefersReduced ? undefined : { opacity: 0 }}
+                      className="grid grid-cols-2 gap-x-3 gap-y-2.5 p-3 sm:grid-cols-4 min-[1100px]:table-row min-[1100px]:p-0"
                     >
-                      <td className="px-3 py-2">
-                        {inventoryItems.length > 0 && (
-                          <div className="mb-1">
+                      <td className={`${CELL} col-span-2 sm:col-span-4`}>
+                        <span className={STACK_LABEL} aria-hidden="true">Line {rowNum}</span>
+                        {kind && (
+                          <div className="mb-1 flex flex-wrap items-center gap-2">
                             <select
-                              aria-label={`${rowAriaPrefix} ${rowNum} Inventory Item Picker`}
-                              onChange={(e) => {
-                                const selectedId = e.target.value;
-                                if (!selectedId) return;
-                                const item = inventoryItems.find((i) => i.id === selectedId);
-                                if (item) {
-                                  const isPurchase = PURCHASE_LINE_TYPES.has(typeId);
-                                  const price = isPurchase
-                                    ? stockItemUnitCost(item)
-                                    : stockItemUnitPrice(item);
-                                  const glCode = parseAccountCode(
-                                    isPurchase ? item.details?.glInventoryAcct : item.details?.glSalesAcct,
-                                  );
-                                  const glOption = glCode
-                                    ? accountOptions.find((opt) => parseAccountCode(opt) === glCode)
-                                    : undefined;
-                                  const typedDescription = isPurchase
-                                    ? item.details?.purchaseDescription
-                                    : item.details?.salesDescription;
-                                  onUpdateLine(originalIndex, {
-                                    description: typedDescription?.trim() || item.name,
-                                    unitPriceNgn: price > 0 ? price : line.unitPriceNgn,
-                                    accountCode: glOption ?? line.accountCode,
-                                    itemId: item.id,
-                                  });
-                                }
-                              }}
-                              className="min-h-[26px] w-full rounded-[6px] border border-borderSubtle bg-surfaceAlt px-1.5 text-xs font-medium text-positive"
-                              value={line.itemId ?? ""}
+                              aria-label={`${rowAriaPrefix} ${rowNum} Bills`}
+                              value={kind}
+                              onChange={(e) => onSetLineKind?.(originalIndex, e.target.value as LineKind)}
+                              className="min-h-[44px] rounded-[10px] border border-borderInteractive bg-surface px-3 text-xs font-semibold text-ink min-[1100px]:min-h-[32px]"
                             >
-                              <option value="">-- Pick from Inventory ({inventoryItems.filter((i) => i.isActive).length}) --</option>
-                              {/* Inactive items can't be picked, but a line that already has one keeps it. */}
-                              {inventoryItems.filter((i) => i.isActive || i.id === line.itemId).map((inv) => (
-                                <option key={inv.id} value={inv.id}>
-                                  {inv.code} — {inv.name} ({inv.primaryMetricValue || "₦0.00"}){inv.isActive ? "" : " — inactive"}
+                              {(Object.keys(LINE_KIND_LABELS) as LineKind[]).map((k) => (
+                                <option key={k} value={k}>
+                                  {LINE_KIND_LABELS[k]}
                                 </option>
                               ))}
                             </select>
+                            {line.sourceTicketId && (
+                              <span className="rounded-full bg-surfaceAlt px-2 py-0.5 text-2xs font-medium text-mutedInk">
+                                From a staff ticket
+                              </span>
+                            )}
                           </div>
                         )}
-                        <input
+                        {/* One box: type a description, or search stock and pick an item. */}
+                        <LineDescriptionField
+                          id={`line-${line.id}-description`}
                           aria-label={`${rowAriaPrefix} ${rowNum} Description`}
-                          type="text"
                           value={line.description}
-                          onChange={(e) =>
-                            onUpdateLine(originalIndex, { description: e.target.value })
+                          onChange={(description) => onUpdateLine(originalIndex, { description })}
+                          options={showStockPicker ? stockOptions : []}
+                          pickedId={line.itemId}
+                          onPick={(itemId) => pickStockItem(originalIndex, line, itemId)}
+                          placeholder={
+                            showStockPicker
+                              ? `Type a description or search stock (${activeStockCount} items)`
+                              : descriptionPlaceholder
                           }
-                          placeholder={descriptionPlaceholder}
-                          className="min-h-[38px] w-full rounded-[10px] border border-borderInteractive bg-surface px-2.5 text-xs font-medium text-ink"
+                          className="min-h-[44px] w-full rounded-[10px] border border-borderInteractive bg-surface px-2.5 text-xs font-medium text-ink min-[1100px]:min-h-[38px]"
                         />
                       </td>
                       {isFullMode && (
-                        <td className="px-3 py-2">
+                        <td className={`${CELL} col-span-2 sm:col-span-4`}>
+                          <span className={STACK_LABEL} aria-hidden="true">GL Account</span>
                           <select
                             aria-label={`${rowAriaPrefix} ${rowNum} Account`}
+                            title={line.accountCode || "Default account (automatic)"}
                             value={line.accountCode}
                             onChange={(e) =>
                               onUpdateLine(originalIndex, { accountCode: e.target.value })
@@ -240,36 +343,40 @@ function LineItemsTable({
                           </select>
                         </td>
                       )}
-                      <td className="px-3 py-2 text-right">
+                      <td className={`${CELL} min-[1100px]:text-right`}>
+                        <span className={STACK_LABEL} aria-hidden="true">{kind === "time" ? "Hours" : "Qty"}</span>
                         <input
                           aria-label={`${rowAriaPrefix} ${rowNum} Quantity`}
                           type="number"
-                          min="1"
+                          min="0"
+                          step="any"
                           value={line.quantity}
                           onChange={(e) =>
+                            // Part units (0.5 hr, 2.5 kg) are allowed; a zero quantity is caught on save.
                             onUpdateLine(originalIndex, {
-                              quantity: Math.max(1, Number(e.target.value) || 1),
+                              quantity: Math.max(0, Number(e.target.value) || 0),
                             })
                           }
-                          className="min-h-[38px] w-16 rounded-[10px] border border-borderInteractive bg-surface px-2 text-right tabular-nums text-xs font-semibold text-ink"
+                          className="min-h-[44px] w-full rounded-[10px] border border-borderInteractive bg-surface px-2 text-right tabular-nums text-xs font-semibold text-ink min-[1100px]:min-h-[38px]"
                         />
                       </td>
-                      <td className="px-3 py-2 text-right">
-                        <input
+                      <td className={`${CELL} min-[1100px]:text-right`}>
+                        <span className={STACK_LABEL} aria-hidden="true">{kind === "time" ? "Rate (₦/hr)" : "Unit Price (₦)"}</span>
+                        <MoneyInput
                           aria-label={`${rowAriaPrefix} ${rowNum} Unit Price (NGN)`}
-                          type="number"
-                          min="0"
                           value={line.unitPriceNgn}
-                          onChange={(e) =>
+                          onValueChange={(price) =>
+                            // Naira prices are kept to the kobo.
                             onUpdateLine(originalIndex, {
-                              unitPriceNgn: Math.max(0, Number(e.target.value) || 0),
+                              unitPriceNgn: Math.max(0, Math.round(price * 100) / 100),
                             })
                           }
-                          className="min-h-[38px] w-28 rounded-[10px] border border-borderInteractive bg-surface px-2.5 text-right tabular-nums text-xs font-semibold text-ink"
+                          className="min-h-[44px] w-full rounded-[10px] border border-borderInteractive bg-surface px-2.5 text-right tabular-nums text-xs font-semibold text-ink min-[1100px]:min-h-[38px]"
                         />
                       </td>
                       {vatEnabled && (
-                        <td className="px-3 py-2 text-center">
+                        <td className={`${CELL} min-[1100px]:text-center`}>
+                          <span className={STACK_LABEL} aria-hidden="true">VAT 7.5%</span>
                           <input
                             aria-label={`${rowAriaPrefix} ${rowNum} Apply 7.5% VAT`}
                             type="checkbox"
@@ -281,21 +388,24 @@ function LineItemsTable({
                           />
                         </td>
                       )}
-                      <td className="nb-money-cell px-3 py-2 text-xs font-semibold text-ink">
-                        {formatNaira(lineBase)}
+                      <td className={`${CELL} nb-money-cell text-xs font-semibold text-ink`}>
+                        <span className={STACK_LABEL} aria-hidden="true">Line Total</span>
+                        <span className="inline-flex min-h-[38px] items-center">{formatNaira(lineBase)}</span>
                       </td>
-                      <td className="px-3 py-2 text-right">
-                        {totalLineCount > 1 && (
+                      {showActions && (
+                      <td className={`${CELL} text-right`}>
+                        {(
                           <button
                             type="button"
                             onClick={() => onRemoveLine(originalIndex)}
                             aria-label={`Remove ${rowAriaPrefix.toLowerCase()} ${rowNum}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-mutedInk hover:bg-destructiveSoft hover:text-destructiveSoftInk"
+                            className="inline-flex h-11 w-11 items-center justify-center rounded-full text-mutedInk hover:bg-destructiveSoft hover:text-destructiveSoftInk min-[1100px]:h-8 min-[1100px]:w-8"
                           >
                             <Trash2 className="h-4 w-4" aria-hidden="true" />
                           </button>
                         )}
                       </td>
+                      )}
                     </motion.tr>
                   );
                 })}
@@ -304,6 +414,8 @@ function LineItemsTable({
           </table>
         </div>
       )}
+      {/* Document style: add the next line where you would write it, under the last one. */}
+      {documentStyle && <div>{addButton}</div>}
     </div>
   );
 }
@@ -325,6 +437,14 @@ export function TransactionLayoutCanvas({
   openDocuments = [],
   counterparty = "",
   onLinkDocument,
+  lineKinds = false,
+  onSetLineKind,
+  stockOnHand,
+  receiptMode = false,
+  overpayments = [],
+  onKeepExtraAsCredit,
+  onAddCustomerCredit,
+  documentStyle = false,
 }: LayoutCanvasProps) {
   const prefersReduced = useReducedMotion();
 
@@ -568,6 +688,7 @@ export function TransactionLayoutCanvas({
       ? indexedLines.filter((item) => item.line.entryKind !== "manual-item")
       : indexedLines;
     const isReceipt = typeId === "receive-money";
+    const hasParty = counterparty.trim() !== "";
 
     return (
       <div className="space-y-5">
@@ -575,20 +696,26 @@ export function TransactionLayoutCanvas({
           <LineItemsTable
             typeId={typeId}
             title={
-              isReceipt
-                ? "Direct Items Received (No Invoice Needed)"
-                : "Direct Items Paid (No Bill / Invoice Needed)"
+              receiptMode
+                ? "Cash Sale Items (Paid Now, No Invoice)"
+                : isReceipt
+                  ? "Direct Items Received (No Invoice Needed)"
+                  : "Direct Items Paid (No Bill / Invoice Needed)"
             }
-            addButtonLabel="Add Manual Item"
-            rowAriaPrefix="Manual Item"
+            addButtonLabel={receiptMode ? "Add Cash Sale Item" : "Add Manual Item"}
+            rowAriaPrefix={receiptMode ? "Cash Sale Item" : "Manual Item"}
             descriptionPlaceholder={
               isReceipt
                 ? "Walk-in sale, service, or item paid on this receipt"
                 : "Item, utility, supply, or direct expense paid"
             }
-            emptyMessage="No direct manual items yet. Click Add Manual Item to pay or receive items without creating an invoice first."
+            emptyMessage={
+              receiptMode
+                ? "No cash sale items. Add one for goods or services paid for on the spot without an invoice."
+                : "No direct manual items yet. Click Add Manual Item to pay or receive items without creating an invoice first."
+            }
             rows={manualRows}
-            totalLineCount={lineItems.length}
+            totalLineCount={receiptMode ? Math.max(2, lineItems.length) : lineItems.length}
             isFullMode={isFullMode}
             accountOptions={accountOptions}
             vatEnabled={vatEnabled}
@@ -596,40 +723,56 @@ export function TransactionLayoutCanvas({
             onAdd={() => onAddLine("manual-item")}
             onUpdateLine={onUpdateLine}
             onRemoveLine={onRemoveLine}
+            stockOnHand={stockOnHand}
           />
         )}
 
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs font-semibold text-ink">
-              {supportsDirectManualItems
-                ? isReceipt
-                  ? "Apply to Open Customer Invoices (Optional)"
-                  : "Apply to Open Supplier Bills (Optional)"
-                : "Tick Invoices, Bills, or Batches Included"}
-            </p>
-            <button
-              type="button"
-              onClick={() =>
-                onAddLine(supportsDirectManualItems ? "invoice-link" : undefined)
-              }
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-borderInteractive bg-surface px-3.5 text-sm font-medium text-ink hover:bg-surfaceAlt"
-            >
-              <Plus className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
-              <span>
-                {supportsDirectManualItems
+              {receiptMode
+                ? "Invoices Being Paid"
+                : supportsDirectManualItems
                   ? isReceipt
-                    ? "Enter Invoice Manually"
-                    : "Enter Bill Manually"
-                  : "Add Item"}
-              </span>
-            </button>
+                    ? "Apply to Open Customer Invoices (Optional)"
+                    : "Apply to Open Supplier Bills (Optional)"
+                  : "Tick Invoices, Bills, or Batches Included"}
+            </p>
+            {receiptMode ? (
+              <button
+                type="button"
+                onClick={() => onAddCustomerCredit?.()}
+                disabled={!hasParty}
+                title={hasParty ? "Money paid ahead of an invoice, held on the customer's account" : "Pick the customer first"}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-borderInteractive bg-surface px-3.5 text-sm font-medium text-ink hover:bg-surfaceAlt disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
+                <span>Add Customer Credit (On Account)</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() =>
+                  onAddLine(supportsDirectManualItems ? "invoice-link" : undefined)
+                }
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-borderInteractive bg-surface px-3.5 text-sm font-medium text-ink hover:bg-surfaceAlt"
+              >
+                <Plus className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
+                <span>
+                  {supportsDirectManualItems
+                    ? isReceipt
+                      ? "Enter Invoice Manually"
+                      : "Enter Bill Manually"
+                    : "Add Item"}
+                </span>
+              </button>
+            )}
           </div>
 
           {supportsDirectManualItems && (() => {
             const unlinked = openDocuments.filter((d) => !lineItems.some((l) => l.linkedTxId === d.txId));
             const docWord = isReceipt ? "invoice" : "bill";
-            if (!counterparty.trim()) {
+            if (!hasParty) {
               return (
                 <p className="text-xs text-mutedInk">
                   Choose the {isReceipt ? "customer" : "supplier"} above to see their unpaid {docWord}s.
@@ -678,22 +821,35 @@ export function TransactionLayoutCanvas({
 
           {settlementRows.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-borderInteractive bg-surfaceAlt px-4 py-3 text-xs font-medium text-mutedInk">
-              {isReceipt
-                ? "No open customer invoices linked. Leave blank for direct non-invoiced receipts."
-                : "No open vendor bills linked. Leave blank for direct non-invoiced payments."}
+              {receiptMode
+                ? "No invoices picked. Pick one above, or use Amount Received to pay the oldest first."
+                : isReceipt
+                  ? "No open customer invoices linked. Leave blank for direct non-invoiced receipts."
+                  : "No open vendor bills linked. Leave blank for direct non-invoiced payments."}
             </div>
           ) : (
             <div className="divide-y divide-borderSubtle overflow-hidden rounded-2xl border border-borderSubtle bg-surface">
               {settlementRows.map(({ line, originalIndex }, displayIndex) => {
                 const isChecked = line.selected !== false;
                 const rowNum = displayIndex + 1;
+                const locked = receiptMode && !!line.linkedTxId;
+                const onAccount = receiptMode && !line.linkedTxId;
+                const over = line.linkedTxId ? overpayments.find((o) => o.linkedTxId === line.linkedTxId) : undefined;
+                const creditNum =
+                  settlementRows.slice(0, displayIndex + 1).filter((r) => !r.line.linkedTxId).length;
+                const rowName = receiptMode
+                  ? onAccount
+                    ? `Customer credit ${creditNum}`
+                    : `Invoice ${line.description || rowNum}`
+                  : `Settlement ${rowNum}`;
                 return (
                   <div
                     key={line.id}
-                    className={`flex flex-col gap-3 px-4 py-3 transition sm:flex-row sm:items-center sm:justify-between ${
- isChecked ? "bg-positiveSoft/35" : "bg-surface opacity-70"
- }`}
+                    className={`flex flex-col gap-3 px-4 py-3 transition ${
+                      isChecked ? "bg-positiveSoft/35" : "bg-surface opacity-70"
+                    }`}
                   >
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex flex-1 items-center gap-3">
                       <button
                         type="button"
@@ -701,62 +857,89 @@ export function TransactionLayoutCanvas({
                         aria-checked={isChecked}
                         aria-label={`Include ${line.description || `item ${rowNum}`}`}
                         onClick={() => onUpdateLine(originalIndex, { selected: !isChecked })}
-                        className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition ${
- isChecked
- ? "border-transparent bg-surfaceSubtle text-ink"
- : "border-borderInteractive bg-surface text-transparent"
- }`}
+                        className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border transition sm:h-7 sm:w-7 ${
+                          isChecked
+                            ? "border-transparent bg-surfaceSubtle text-ink"
+                            : "border-borderInteractive bg-surface text-transparent"
+                        }`}
                       >
                         <Check className="h-4 w-4" aria-hidden="true" />
                       </button>
                       <div className="min-w-0 flex-1">
                         <label htmlFor={`settle-desc-${line.id}`} className="sr-only">
-                          Settlement {rowNum} Reference or Description
+                          {receiptMode ? `${rowName} Description` : `Settlement ${rowNum} Reference or Description`}
                         </label>
                         <input
                           id={`settle-desc-${line.id}`}
                           type="text"
                           value={line.description}
+                          readOnly={locked}
+                          title={locked ? "The invoice this pays. Remove the row to pay a different one." : undefined}
                           onChange={(e) =>
                             onUpdateLine(originalIndex, { description: e.target.value })
                           }
                           placeholder={
-                            isReceipt
-                              ? "Customer invoice # or reference"
-                              : "Vendor bill # or reference"
+                            onAccount
+                              ? "What is it for? (e.g. advance for January order)"
+                              : isReceipt
+                                ? "Customer invoice # or reference"
+                                : "Vendor bill # or reference"
                           }
-                          className="min-h-[38px] w-full rounded-[10px] border border-borderSubtle bg-surface px-3 text-xs font-semibold text-ink"
+                          className={`min-h-[44px] w-full rounded-[10px] border border-borderSubtle px-3 text-xs font-semibold text-ink sm:min-h-[38px] ${
+                            locked ? "bg-surfaceAlt" : "bg-surface"
+                          }`}
                         />
+                        {onAccount && (
+                          <p className="mt-1 text-xs text-mutedInk">
+                            Kept on the customer&apos;s account and set against their invoices, oldest first.
+                          </p>
+                        )}
                       </div>
                     </div>
 
                     <div className="flex items-center gap-2">
                       <label htmlFor={`settle-amt-${line.id}`} className="sr-only">
-                        Settlement {rowNum} Amount (NGN)
+                        {receiptMode ? `${rowName} Amount (NGN)` : `Settlement ${rowNum} Amount (NGN)`}
                       </label>
-                      <input
+                      <MoneyInput
                         id={`settle-amt-${line.id}`}
-                        type="number"
-                        min="0"
                         value={line.unitPriceNgn}
-                        onChange={(e) =>
+                        onValueChange={(amount) =>
                           onUpdateLine(originalIndex, {
-                            unitPriceNgn: Math.max(0, Number(e.target.value) || 0),
+                            unitPriceNgn: Math.max(0, Math.round(amount * 100) / 100),
                           })
                         }
-                        className="min-h-[38px] w-36 rounded-[10px] border border-borderInteractive bg-surface px-3 text-right tabular-nums text-xs font-semibold text-ink"
+                        className="min-h-[44px] w-36 rounded-[10px] border border-borderInteractive bg-surface px-3 text-right tabular-nums text-xs font-semibold text-ink sm:min-h-[38px]"
                       />
-                      {lineItems.length > 1 && (
+                      {(receiptMode || lineItems.length > 1) && (
                         <button
                           type="button"
                           onClick={() => onRemoveLine(originalIndex)}
-                          aria-label={`Remove settlement line ${rowNum}`}
-                          className="inline-flex h-9 w-9 items-center justify-center rounded-full text-mutedInk hover:bg-destructiveSoft hover:text-destructiveSoftInk"
+                          aria-label={receiptMode ? `Remove ${rowName}` : `Remove settlement line ${rowNum}`}
+                          className="inline-flex h-11 w-11 items-center justify-center rounded-full text-mutedInk hover:bg-destructiveSoft hover:text-destructiveSoftInk sm:h-9 sm:w-9"
                         >
                           <Trash2 className="h-4 w-4" aria-hidden="true" />
                         </button>
                       )}
                     </div>
+                    </div>
+                    {over && (
+                      <div
+                        role="status"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/40 bg-warningSoft px-3 py-2 text-xs font-semibold text-ink"
+                      >
+                        <span>
+                          {formatNaira(over.extra)} more than the {formatNaira(over.owed)} owed on {over.reference}.
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onKeepExtraAsCredit?.(over)}
+                          className="inline-flex min-h-[44px] items-center rounded-full border border-borderInteractive bg-surface px-3 text-xs font-medium text-ink hover:bg-surfaceAlt sm:min-h-[36px]"
+                        >
+                          Keep the extra as customer credit
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -774,7 +957,7 @@ export function TransactionLayoutCanvas({
     const balanced = diff < 0.01 && totalDebit > 0;
 
     return (
-      <div className="space-y-3">
+      <div className="space-y-3" data-enter-lines="">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div
             aria-live="polite"
@@ -792,6 +975,7 @@ export function TransactionLayoutCanvas({
 
           <button
             type="button"
+            data-enter-add=""
             onClick={() => onAddLine()}
             className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-borderInteractive bg-surface px-3.5 text-sm font-medium text-ink hover:bg-surfaceAlt"
           >
@@ -813,7 +997,11 @@ export function TransactionLayoutCanvas({
             </thead>
             <tbody className="divide-y divide-borderSubtle">
               {lineItems.map((line, index) => (
-                <tr key={line.id}>
+                <tr
+                  key={line.id}
+                  data-enter-row=""
+                  data-enter-blank={!line.accountCode && !line.debitNgn && !line.creditNgn ? "" : undefined}
+                >
                   <td className="px-3 py-2">
                     <select
                       aria-label={`Line ${index + 1} GL Account`}
@@ -839,28 +1027,24 @@ export function TransactionLayoutCanvas({
                     />
                   </td>
                   <td className="px-3 py-2">
-                    <input
+                    <MoneyInput
                       aria-label={`Line ${index + 1} Debit (NGN)`}
-                      type="number"
-                      min="0"
                       value={line.debitNgn ?? 0}
-                      onChange={(e) =>
+                      onValueChange={(amount) =>
                         onUpdateLine(index, {
-                          debitNgn: Math.max(0, Number(e.target.value) || 0),
+                          debitNgn: Math.max(0, Math.round(amount * 100) / 100),
                         })
                       }
                       className="min-h-[38px] w-28 rounded-[10px] border border-borderInteractive bg-surface px-2.5 text-right tabular-nums text-xs font-semibold text-ink"
                     />
                   </td>
                   <td className="px-3 py-2">
-                    <input
+                    <MoneyInput
                       aria-label={`Line ${index + 1} Credit (NGN)`}
-                      type="number"
-                      min="0"
                       value={line.creditNgn ?? 0}
-                      onChange={(e) =>
+                      onValueChange={(amount) =>
                         onUpdateLine(index, {
-                          creditNgn: Math.max(0, Number(e.target.value) || 0),
+                          creditNgn: Math.max(0, Math.round(amount * 100) / 100),
                         })
                       }
                       className="min-h-[38px] w-28 rounded-[10px] border border-borderInteractive bg-surface px-2.5 text-right tabular-nums text-xs font-semibold text-ink"
@@ -954,6 +1138,9 @@ export function TransactionLayoutCanvas({
       onAdd={() => onAddLine()}
       onUpdateLine={onUpdateLine}
       onRemoveLine={onRemoveLine}
+      lineKinds={lineKinds}
+      onSetLineKind={onSetLineKind}
+      documentStyle={documentStyle}
     />
   );
 }

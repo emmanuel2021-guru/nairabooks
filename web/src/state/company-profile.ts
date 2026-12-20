@@ -15,10 +15,14 @@ export const SAMPLE_COMPANY_PROFILE: CompanyProfile = {
   bank: { bankName: "", accountName: "", accountNumber: "" },
 };
 
-/** Fetches the company's own details after mount (Admin → Company Information). */
-export function useCompanyProfile(): CompanyProfile {
+/**
+ * Fetches the company's own details after mount (Admin → Company Information).
+ * `enabled: false` skips the request (shared screens that only need it for some document types).
+ */
+export function useCompanyProfile(enabled = true): CompanyProfile {
   const [profile, setProfile] = useState<CompanyProfile>(SAMPLE_COMPANY_PROFILE);
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
     fetch("/api/company-profile", { cache: "no-store" })
       .then((response) => (response.ok ? (response.json() as Promise<CompanyProfile>) : null))
@@ -29,6 +33,6 @@ export function useCompanyProfile(): CompanyProfile {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [enabled]);
   return profile;
 }

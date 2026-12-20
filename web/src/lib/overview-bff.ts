@@ -13,6 +13,7 @@ import type {
   OverdueInvoiceItem,
   OverviewTimeframeId,
   TimeframeSnapshot,
+  UpcomingBillItem,
 } from "@/types/overview";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -126,31 +127,40 @@ export interface OverdueInvoiceDetail extends OverdueInvoiceItem {
   readonly counterpartyId?: string;
 }
 
-/** Customer invoices past their due date with money still owed (payments settle oldest first). */
-function overdueInvoices(workspaceId: string, today: string): { list: OverdueInvoiceItem[]; count: number } {
-  const all = listOverdueInvoices(workspaceId, today);
-  return { list: all.slice(0, 3).map(({ due: _due, openNgn: _open, counterpartyId: _id, ...item }) => item), count: all.length };
+interface OpenDocument {
+  readonly id: string;
+  readonly reference: string;
+  readonly counterparty: string;
+  readonly counterpartyId?: string;
+  readonly due: string;
+  readonly openNgn: number;
 }
 
-/** Every overdue customer invoice, oldest due date first. */
-export function listOverdueInvoices(workspaceId: string, today: string): OverdueInvoiceDetail[] {
+/**
+ * Documents (invoices or bills) with money still owed. Payments linked to a document pay it
+ * first; the rest of each payment settles that party's oldest documents.
+ */
+function openDocuments(
+  workspaceId: string,
+  up: ReadonlySet<string>,
+  down: ReadonlySet<string>,
+  payType: string,
+): OpenDocument[] {
   const raw = readDocument<unknown>(`records:transactions:${workspaceId}`);
   if (!Array.isArray(raw)) return [];
   type Tx = { id: string; typeId: string; status?: string; reference: string; counterparty: string; counterpartyId?: string; date: string; dueDate?: string; amountNgn: number; whtAmountNgn?: number; lineItems?: PostingLineInput[] };
   const txs = (raw as Tx[])
     .filter((t) => t && typeof t.typeId === "string" && isPostingTransaction(t))
     .sort((a, b) => a.date.localeCompare(b.date));
-  const up = new Set(["sales-invoicing", "invoice-time-expenses", "finance-charge"]);
-  const down = new Set(["receive-money", "credit-memos"]);
   const credits = new Map<string, number>();
-  /** Receipt lines linked to one invoice pay that invoice first. */
+  /** Payment lines linked to one document pay that document first. */
   const directed = new Map<string, number>();
   for (const t of txs) {
     if (down.has(t.typeId)) {
       const k = t.counterparty.trim().toLowerCase();
-      // Direct items on a receipt are cash sales, not payments against invoices.
-      let settled = t.typeId === "receive-money" ? settledDocumentsAmount(t) : toAmount(t.amountNgn);
-      if (t.typeId === "receive-money") {
+      // Direct items on a receipt or payment are cash sales/purchases, not settlements.
+      let settled = t.typeId === payType ? settledDocumentsAmount(t) : toAmount(t.amountNgn);
+      if (t.typeId === payType) {
         for (const l of t.lineItems ?? []) {
           if (!l.linkedTxId || l.entryKind === "manual-item" || l.selected === false) continue;
           const amt = toAmount(l.quantity ?? 1) * toAmount(l.unitPriceNgn ?? 0);
@@ -161,7 +171,7 @@ export function listOverdueInvoices(workspaceId: string, today: string): Overdue
       credits.set(k, (credits.get(k) ?? 0) + settled);
     }
   }
-  // Linked payments first; any excess stays on the customer's account.
+  // Linked payments first; any excess stays on the party's account.
   for (const t of txs) {
     const pay = directed.get(t.id);
     if (!pay || !up.has(t.typeId)) continue;
@@ -171,32 +181,67 @@ export function listOverdueInvoices(workspaceId: string, today: string): Overdue
     directed.set(t.id, applied);
     credits.set(k, (credits.get(k) ?? 0) + (pay - applied));
   }
-  const overdue: OverdueInvoiceDetail[] = [];
+  const open: OpenDocument[] = [];
   for (const t of txs) {
     if (!up.has(t.typeId)) continue;
     const k = t.counterparty.trim().toLowerCase();
-    let open = toAmount(t.amountNgn) - toAmount(t.whtAmountNgn ?? 0) - (directed.get(t.id) ?? 0);
+    let left = toAmount(t.amountNgn) - toAmount(t.whtAmountNgn ?? 0) - (directed.get(t.id) ?? 0);
     const available = credits.get(k) ?? 0;
-    const applied = Math.min(open, available);
+    const applied = Math.min(left, available);
     credits.set(k, available - applied);
-    open -= applied;
-    const due = t.dueDate || t.date;
-    if (open > 0.005 && due < today) {
-      const days = Math.floor((Date.parse(today) - Date.parse(due)) / 86_400_000);
-      overdue.push({
+    left -= applied;
+    if (left > 0.005) {
+      open.push({
         id: t.id,
-        clientName: t.counterparty,
-        daysOverdue: days,
-        amountNgn: `₦${money(open)}`,
-        invoiceRef: t.reference,
-        due,
-        openNgn: open,
+        reference: t.reference,
+        counterparty: t.counterparty,
+        due: t.dueDate || t.date,
+        openNgn: left,
         ...(t.counterpartyId ? { counterpartyId: t.counterpartyId } : {}),
       });
     }
   }
-  overdue.sort((a, b) => a.due.localeCompare(b.due));
-  return overdue;
+  return open.sort((a, b) => a.due.localeCompare(b.due));
+}
+
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+
+/** Every overdue customer invoice, oldest due date first. */
+export function listOverdueInvoices(workspaceId: string, today: string): OverdueInvoiceDetail[] {
+  return openDocuments(
+    workspaceId,
+    new Set(["sales-invoicing", "invoice-time-expenses", "finance-charge"]),
+    new Set(["receive-money", "credit-memos"]),
+    "receive-money",
+  )
+    .filter((d) => d.due < today)
+    .map((d) => ({
+      id: d.id,
+      clientName: d.counterparty,
+      daysOverdue: daysBetween(d.due, today),
+      amountNgn: `₦${money(d.openNgn)}`,
+      invoiceRef: d.reference,
+      due: d.due,
+      openNgn: d.openNgn,
+      ...(d.counterpartyId ? { counterpartyId: d.counterpartyId } : {}),
+    }));
+}
+
+/** Unpaid supplier bills, soonest (or most late) first. */
+export function listUpcomingBills(workspaceId: string, today: string): (UpcomingBillItem & { openNgn: number })[] {
+  return openDocuments(
+    workspaceId,
+    new Set(["bills", "purchases-receive-inventory"]),
+    new Set(["payments", "vendor-credit-memos"]),
+    "payments",
+  ).map((d) => ({
+    id: d.id,
+    vendorName: d.counterparty,
+    billRef: d.reference,
+    daysUntilDue: daysBetween(today, d.due),
+    amountNgn: `₦${money(d.openNgn)}`,
+    openNgn: d.openNgn,
+  }));
 }
 
 export function buildLiveOverview(workspaceId: string, now: Date = new Date()): LiveOverviewData {
@@ -254,6 +299,7 @@ export function buildLiveOverview(workspaceId: string, now: Date = new Date()): 
   for (const id of ["month", "quarter", "ytd"] as const) {
     const r = ranges[id];
     const net = netIncome(accounts, vouchers, r.current);
+    const cash = cashMoves(accounts, vouchers, r.current);
     timeframes[id] = {
       id,
       label: r.label,
@@ -264,9 +310,19 @@ export function buildLiveOverview(workspaceId: string, now: Date = new Date()): 
       cashFlowSummary: `${trailing} · Net ${thisMonthNet >= 0 ? "+" : "-"}₦${money(thisMonthNet)} this month`,
       topExpenses: topExpenses(accounts, vouchers, r.current),
       unreconciledCount: 0,
+      moneyInNgn: shortMoney(cash.inflow),
+      moneyOutNgn: shortMoney(cash.outflow),
     };
   }
 
-  const overdue = overdueInvoices(workspaceId, today);
-  return { timeframes, overdueInvoices: overdue.list, overdueCount: overdue.count };
+  const overdue = listOverdueInvoices(workspaceId, today);
+  const bills = listUpcomingBills(workspaceId, today);
+  return {
+    timeframes,
+    overdueInvoices: overdue.slice(0, 3).map(({ due: _due, openNgn: _open, counterpartyId: _id, ...item }) => item),
+    overdueCount: overdue.length,
+    overdueTotalNgn: `₦${money(overdue.reduce((sum, inv) => sum + inv.openNgn, 0))}`,
+    upcomingBills: bills.slice(0, 3).map(({ openNgn: _open, ...bill }) => bill),
+    billsDueSoonCount: bills.filter((b) => b.daysUntilDue <= 7).length,
+  };
 }

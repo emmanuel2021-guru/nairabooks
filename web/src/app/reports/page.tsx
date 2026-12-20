@@ -6,13 +6,19 @@ import {
   getOptionalSessionFromToken,
   SESSION_COOKIE_NAME,
 } from "@/lib/auth-bff";
-import { ensureHydrated } from "@/lib/persistence";
 import { getCompanyProfile } from "@/lib/company-profile";
+import { requireSignIn } from "@/lib/require-sign-in";
 
 export const dynamic = "force-dynamic";
 
-export default async function FrcnReportsPage() {
-  await ensureHydrated();
+export default async function FrcnReportsPage({
+  searchParams,
+}: {
+  readonly searchParams: Promise<{ report?: string | string[] }>;
+}) {
+  await requireSignIn();
+  const { report } = await searchParams;
+  const defaultReportId = typeof report === "string" ? report : null;
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   const activeSession = getOptionalSessionFromToken(token);
@@ -45,6 +51,7 @@ export default async function FrcnReportsPage() {
         <FrcnReportsDashboard
           periods={periods}
           initialPackage={rep.body}
+          defaultReportId={defaultReportId}
           workspaceName={workspaceName}
           workspaceRc={workspaceRc}
           company={company}

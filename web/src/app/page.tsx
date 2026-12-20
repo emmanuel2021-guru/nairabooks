@@ -6,6 +6,7 @@ import {
   getOptionalSessionFromToken,
   SESSION_COOKIE_NAME,
 } from "@/lib/auth-bff";
+import { resolveAuthRuntimeConfig } from "@/lib/auth-config";
 import { ensureHydrated } from "@/lib/persistence";
 
 export const dynamic = "force-dynamic";
@@ -77,7 +78,10 @@ export default async function PublicLandingPage() {
           __html: JSON.stringify(FAQ_JSON_LD).replace(/</g, "\\u003c"),
         }}
       />
-      <LandingPageClient activeSession={activeSession} />
+      <LandingPageClient
+        activeSession={activeSession}
+        showDemo={resolveAuthRuntimeConfig().demoPassword !== null}
+      />
     </>
   );
 }

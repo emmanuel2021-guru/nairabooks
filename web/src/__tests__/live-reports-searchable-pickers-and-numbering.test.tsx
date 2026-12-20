@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, it, expect, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import {
   getNextTransactionReference,
   getNextAdminRecordCode,
@@ -23,6 +23,7 @@ import { ReportViewer } from "@/components/reports/ReportViewer";
 import { TransactionRecordEditorWorkspace } from "@/components/transactions/TransactionRecordEditorWorkspace";
 import { AdminRecordEditorWorkspace } from "@/components/admin/AdminRecordEditorWorkspace";
 import { AdminMaintainWorkspace } from "@/components/AdminMaintainWorkspace";
+import { ADMIN_MODULES } from "@/components/admin/admin-maintain-data";
 import { AdminEditorTabWidget } from "@/components/admin/AdminEditorWidgets";
 import { WorkspaceModeProvider } from "@/state/workspace-mode";
 
@@ -271,20 +272,24 @@ describe("Live Reports, Searchable Pickers, and 1-Based Numbering Suite", () => 
   });
 
   describe("4. Dark Mode Tab Contrast and Inventory Stock KPI Calculations", () => {
-    it("renders AdminMaintainWorkspace tablist with high-contrast dark mode classes", () => {
+    it("renders the Admin side menu with every screen, marks the current one, and switches screens", () => {
       render(
         <WorkspaceModeProvider>
           <AdminMaintainWorkspace workspaceName="Lagos Trading & Hospitality Ltd" workspaceRc="RC 1482910" />
         </WorkspaceModeProvider>,
       );
-      const tablist = screen.getByRole("tablist", { name: /Admin Pillars/i });
-      expect(tablist).toBeInTheDocument();
-      // Colours come from theme tokens (light & dark); the selected pillar is marked for AT
-      expect(tablist.className).not.toMatch(/#[0-9A-Fa-f]{6}/);
-      expect(screen.getAllByRole("tab", { selected: true }).length).toBeGreaterThanOrEqual(1);
+      const nav = screen.getByRole("navigation", { name: /Admin sections/i });
+      // Colours come from theme tokens (light & dark)
+      expect(nav.className).not.toMatch(/#[0-9A-Fa-f]{6}/);
+      // All 17 screens are one click away, grouped under their section names
+      expect(within(nav).getAllByRole("button")).toHaveLength(ADMIN_MODULES.length);
+      expect(within(nav).getByText(/Stock, Jobs & Assets/i)).toBeInTheDocument();
+      expect(within(nav).getByRole("button", { name: /^Customers & Prospects/i }).getAttribute("aria-current")).toBe("page");
 
-      const stockTab = screen.getByRole("tab", { name: /Stock, Jobs & Assets/i });
-      expect(stockTab).toBeInTheDocument();
+      fireEvent.click(within(nav).getByRole("button", { name: /^Sales Taxes/i }));
+      expect(screen.getByRole("heading", { name: /^Sales Taxes$/i })).toBeInTheDocument();
+      expect(within(nav).getByRole("button", { name: /^Sales Taxes/i }).getAttribute("aria-current")).toBe("page");
+      expect(window.location.search).toContain("module=taxes");
     });
 
     it("calculates Inventory Stock KPIs: onHand - committedOnSalesOrder = availableToPromise", () => {

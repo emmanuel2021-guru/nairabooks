@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, CheckCircle, PlusCircle, ArrowDownLeft, ArrowUpRight } from "lucide-react";
 import type { ParsedStatementLine, CompanyLedgerEntry } from "./reconcile-data";
+import { formatNaira, formatStatementDate, statementSignedAmount } from "./format";
 import type { ChartOfAccount } from "@/types/ledger";
 
 export function QuickPostModal({
@@ -30,6 +31,19 @@ export function QuickPostModal({
         ? "Federal Inland Revenue Service / Bank"
         : "Direct Payee",
   );
+
+  // Esc closes the dialog
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isOpen, onClose]);
 
   if (!isOpen || !statementLine) return null;
 
@@ -111,7 +125,7 @@ export function QuickPostModal({
                   {statementLine.description}
                 </p>
                 <p className="mt-1 text-xs text-mutedInk">
-                  Value Date: <span className="font-semibold">{statementLine.valueDate}</span>
+                  Value date: <span className="font-semibold">{formatStatementDate(statementLine.valueDate)}</span>
                 </p>
               </div>
 
@@ -121,10 +135,10 @@ export function QuickPostModal({
                 </span>
                 <p
                   className={`mt-0.5 text-lg tabular-nums font-semibold ${
- isDeposit ? "text-positive" : "text-rose-700"
+ statementSignedAmount(statementLine) > 0 ? "text-positive" : "text-ink"
  }`}
                 >
-                  {isDeposit ? `+₦${amountStr}` : `-₦${amountStr}`}
+                  {formatNaira(statementSignedAmount(statementLine), { signed: true })}
                 </p>
                 <span className="text-xs text-mutedInk">
                   {isDeposit ? "Credit (Deposit)" : "Debit (Withdrawal)"}

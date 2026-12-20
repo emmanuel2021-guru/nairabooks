@@ -7,6 +7,7 @@ import {
   isRecordModuleId,
 } from "@/components/admin/admin-maintain-data";
 import { AdminEditorRouteClient } from "@/components/admin/AdminEditorRouteClient";
+import { requireSignIn } from "@/lib/require-sign-in";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,7 @@ export default async function AdminCreateRecordPage({
 }: {
   params: Promise<{ module: string }>;
 }) {
+  await requireSignIn();
   const { module } = await params;
   if (!isRecordModuleId(module)) {
     notFound();

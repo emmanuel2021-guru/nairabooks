@@ -6,16 +6,14 @@ import { AdminRecordEditorWorkspace } from "@/components/admin/AdminRecordEditor
 import { loadAdminRecords, resetAdminStore } from "@/components/admin/admin-store";
 import { accountChoices, accountPickerRule } from "@/components/admin/account-pickers";
 import { MODULE_EDITOR_BLUEPRINTS } from "@/components/admin/admin-editor-schemas";
+import { pickerOptions } from "@/test/record-picker";
 
 beforeEach(() => resetAdminStore());
 
 const codes = (moduleId: string, key: string) =>
   accountChoices(moduleId, key, loadAdminRecords()).map((a) => a.code);
 
-function optionTexts(label: RegExp): { value: string; texts: string[] } {
-  const select = screen.getByLabelText(label) as HTMLSelectElement;
-  return { value: select.value, texts: Array.from(select.options).map((o) => o.text) };
-}
+const optionTexts = pickerOptions;
 
 describe("chart-of-account pickers", () => {
   it("no admin form carries a hard-coded account code as a default", () => {

@@ -1,12 +1,12 @@
 import { join } from "node:path";
 import { NextResponse } from "next/server";
-import { Pool } from "pg";
 import {
   FileDocumentStore,
   MemoryDocumentStore,
   PostgresDocumentStore,
   type DocumentStore,
 } from "@/lib/persistence/document-store";
+import { createPostgresConnection } from "@/lib/persistence/postgres-connection";
 
 /**
  * Process-wide document cache with write-through persistence.
@@ -22,6 +22,7 @@ interface PersistenceRuntime {
   cache: Map<string, unknown>;
   hydrated: boolean;
   hydration: Promise<void> | null;
+  /** Last unfinished save per key; removed only when it finishes, so later saves queue behind it. */
   chains: Map<string, Promise<void>>;
   queued: Set<string>;
   errors: unknown[];
@@ -37,7 +38,7 @@ function resolveDataDir(): string {
 function createDefaultStore(): DocumentStore {
   const url = process.env.DATABASE_URL?.trim();
   if (url) {
-    return new PostgresDocumentStore(new Pool({ connectionString: url, max: 5 }));
+    return new PostgresDocumentStore(createPostgresConnection(url));
   }
   if (process.env.VITEST || process.env.NODE_ENV === "test") {
     return new MemoryDocumentStore();
@@ -101,6 +102,31 @@ export function ensureHydrated(): Promise<void> {
   return rt.hydration;
 }
 
+const SEQUENCES_KEY = "__sequences__";
+
+/**
+ * Next value of a named counter (e.g. "numbering:<ws>:INV-2026"), at least `floor + 1`.
+ * With a database the counter lives in Postgres and is unique across server processes;
+ * otherwise it is kept in the process's documents (one process, so still unique).
+ */
+export async function nextSequence(scope: string, floor: number): Promise<number> {
+  const rt = runtime();
+  if (rt.store.sequences) return rt.store.sequences.next(scope, floor);
+  const all = (rt.cache.get(SEQUENCES_KEY) as Record<string, number> | undefined) ?? {};
+  const next = Math.max(all[scope] ?? 0, floor) + 1;
+  writeDocument(SEQUENCES_KEY, { ...all, [scope]: next });
+  return next;
+}
+
+/** Move a counter up to `value` (never down): a number typed by hand is not issued again. */
+export async function raiseSequence(scope: string, value: number): Promise<void> {
+  const rt = runtime();
+  if (rt.store.sequences) return rt.store.sequences.raise(scope, value);
+  const all = (rt.cache.get(SEQUENCES_KEY) as Record<string, number> | undefined) ?? {};
+  if ((all[scope] ?? 0) >= value) return;
+  writeDocument(SEQUENCES_KEY, { ...all, [scope]: value });
+}
+
 export function readDocument<T>(key: string): T | undefined {
   return runtime().cache.get(key) as T | undefined;
 }
@@ -116,7 +142,7 @@ export function writeDocument(key: string, doc: unknown): void {
   if (rt.queued.has(key)) return;
   rt.queued.add(key);
   const previous = rt.chains.get(key) ?? Promise.resolve();
-  const next = previous.then(async () => {
+  const next: Promise<void> = previous.then(async () => {
     rt.queued.delete(key);
     try {
       await rt.store.save(key, rt.cache.get(key));
@@ -124,6 +150,7 @@ export function writeDocument(key: string, doc: unknown): void {
       rt.errors.push(err);
       console.error(`[nairabooks] failed to save document '${key}':`, err);
     }
+    if (rt.chains.get(key) === next) rt.chains.delete(key);
   });
   rt.chains.set(key, next);
 }
@@ -131,11 +158,9 @@ export function writeDocument(key: string, doc: unknown): void {
 /** Wait for every queued save; throws if any failed since the last flush. */
 export async function flushDocumentWrites(): Promise<void> {
   const rt = runtime();
-  while (rt.queued.size > 0 || rt.chains.size > 0) {
-    const pending = [...rt.chains.values()];
-    rt.chains.clear();
-    await Promise.all(pending);
-  }
+  // One pass covers everything queued so far. Never loop on "still queued" here: waiting on an
+  // empty list does not let the database answer, which froze the whole server.
+  await Promise.all([...rt.chains.values()]);
   if (rt.errors.length > 0) {
     const [first] = rt.errors.splice(0);
     throw first instanceof Error ? first : new Error(String(first));

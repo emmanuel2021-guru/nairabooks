@@ -1,3 +1,4 @@
+import { pickerOptions } from "@/test/record-picker";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
@@ -137,9 +138,8 @@ describe("New Vendor form", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /^Full Creation$/i }));
     fireEvent.click(screen.getByRole("tab", { name: /Purchase Info/ }));
-    const expense = screen.getByLabelText(/Default GL Expense Account/) as HTMLSelectElement;
-    expect(expense.value).toBe("");
-    const options = Array.from(expense.options).map((o) => o.text);
+    const { value: expenseValue, texts: options } = pickerOptions(/Default GL Expense Account/);
+    expect(expenseValue).toBe("");
     expect(options.some((o) => /Trade Accounts Payable|Output VAT|Retained Earnings|Zenith Bank/.test(o))).toBe(false);
     expect(options.some((o) => /6130/.test(o))).toBe(true);
 

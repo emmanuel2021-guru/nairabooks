@@ -120,6 +120,12 @@ export interface TransactionLineItem {
   readonly itemId?: string;
   /** Receipts / payments: the invoice or bill (record id) this line pays off. */
   readonly linkedTxId?: string;
+  /** Receipts / payments of an invoice or bill: share of the amount WHT is worked out on (before VAT). */
+  readonly whtBaseRatio?: number;
+  /** Time & expense invoices: what the line bills (hours, a re-billed cost, or a stock item). */
+  readonly lineKind?: "time" | "expense" | "item";
+  /** Time & expense invoices: the staff time / expense ticket (record id) this line bills. */
+  readonly sourceTicketId?: string;
 }
 
 export interface TransactionRecord {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { NextRequest } from "next/server";
@@ -176,8 +176,9 @@ describe("Slice 2 BFF routes and FRCN Reports + Reconcile A11Y", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: /Financial & Operational Reports/i }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/FRCN & IFRS Compliant Suite/i)).toBeInTheDocument();
-    expect(screen.getByText(/Featured Statutory & Executive Statements/i)).toBeInTheDocument();
+    expect(screen.getByRole("searchbox", { name: /Search reports/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Financial statements" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Customers & vendors" })).toBeInTheDocument();
     expect(screen.queryByText(/Sage 50/i)).not.toBeInTheDocument();
 
     // Equilibrium status banner visible on catalog
@@ -186,7 +187,7 @@ describe("Slice 2 BFF routes and FRCN Reports + Reconcile A11Y", () => {
 
     // 2. 1-Click FRCN Compliant Annual Report Generator Modal
     const genFrcnBtn = screen.getByRole("button", {
-      name: /Generate FRCN Compliant Annual Report/i,
+      name: /Generate annual report/i,
     });
     expect(genFrcnBtn).toBeInTheDocument();
     await user.click(genFrcnBtn);
@@ -266,24 +267,22 @@ describe("Slice 2 BFF routes and FRCN Reports + Reconcile A11Y", () => {
     // 9. Back to All Reports Catalog
     await user.click(screen.getByRole("button", { name: /Back to All Reports/i }));
     expect(
-      screen.getByRole("heading", { level: 1, name: /Financial & Operational Reports/i }),
+      await screen.findByRole("heading", { level: 1, name: /Financial & Operational Reports/i }),
     ).toBeInTheDocument();
 
-    // Category tabs present
-    expect(screen.getByRole("tab", { name: /Receivables/i })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Payables/i })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Inventory/i })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Payroll/i })).toBeInTheDocument();
+    // Four report groups replace the ten category tabs
+    const groups = screen.getByRole("group", { name: /Report groups/i });
+    for (const label of [/^All/, /^Financial statements/, /^Customers & vendors/, /^Operations/, /^Ledger & audit/]) {
+      expect(within(groups).getByRole("button", { name: label })).toBeInTheDocument();
+    }
 
-    // Filter by Receivables category tab
-    await user.click(screen.getByRole("tab", { name: /Receivables/i }));
-    expect(screen.getByText(/Aged Receivables Schedule/i)).toBeInTheDocument();
+    // Filter to Customers & vendors
+    await user.click(within(groups).getByRole("button", { name: /^Customers & vendors/ }));
+    expect(within(groups).getByRole("button", { name: /^Customers & vendors/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("heading", { level: 2, name: "Financial statements" })).not.toBeInTheDocument();
 
-    // Open Aged Receivables Schedule
-    const viewArButtons = screen.getAllByRole("button", {
-      name: /View & Customize Report/i,
-    });
-    await user.click(viewArButtons[0]!);
+    // Open Aged Receivables Schedule (the whole card is one button)
+    await user.click(screen.getByRole("button", { name: "Aged Receivables Schedule" }));
     expect(
       screen.getByRole("heading", { level: 1, name: /Aged Receivables Schedule/i }),
     ).toBeInTheDocument();
@@ -340,7 +339,7 @@ describe("Slice 2 BFF routes and FRCN Reports + Reconcile A11Y", () => {
     await user.click(allBtn);
 
     // 5. Test 1-click Auto-Match
-    const autoMatchBtn = screen.getByRole("button", { name: /Auto-Match Feed/i });
+    const autoMatchBtn = screen.getByRole("button", { name: /^Auto-match$/i });
     await user.click(autoMatchBtn);
     expect(screen.getAllByRole("status").length).toBeGreaterThanOrEqual(1);
 
@@ -412,15 +411,15 @@ describe("Slice 2 BFF routes and FRCN Reports + Reconcile A11Y", () => {
     });
     expect(proceedToStep4Btn).toBeDisabled();
 
-    // 3. Click ⚡ 1-Click Resolve All Remaining Bank Charges
+    // 3. Post every remaining line to its suggested account
     const batchResolveBtn = screen.getByRole("button", {
-      name: /⚡ 1-Click Resolve All Remaining Bank Charges \(32\)/i,
+      name: /Post all remaining \(32\)/i,
     });
     await user.click(batchResolveBtn);
 
     // Status notification verified
     expect(screen.getByRole("status")).toHaveTextContent(
-      /posted and matched 32 pending bank charges/i,
+      /Posted and matched 32 lines/i,
     );
 
     // Step 4 is now unlocked in Stepper!

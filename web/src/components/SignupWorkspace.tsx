@@ -388,7 +388,7 @@ export function SignupWorkspace() {
     <div className="min-h-screen bg-surfaceAlt text-ink">
       <header className="nb-ios-glass sticky top-0 z-30 border-b border-borderSubtle">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
-          <Link href="/" className="inline-flex min-h-[44px] items-center gap-2 text-[15px] font-semibold text-ink">
+          <Link href="/" className="inline-flex min-h-[44px] items-center gap-2 text-sm font-semibold text-ink">
             <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-brand text-xs font-semibold text-white">
               ₦
             </span>

@@ -33,6 +33,8 @@ import {
   type EditorFieldSpec,
 } from "@/components/admin/admin-editor-schemas";
 import { AdminEditorTabWidget } from "@/components/admin/AdminEditorWidgets";
+import { DateField } from "@/components/transactions/DateField";
+import { RecordSearchField } from "@/components/admin/RecordSearchField";
 import {
   ADMIN_STORE_EVENT,
   deleteAdminRecord,
@@ -705,6 +707,12 @@ function AdminRecordEditorForm({
     : 0;
   const removeBlocked = removeBlockedBy > 0 || savedOpening !== 0;
 
+  /** A pick from a search list: the form's own change event doesn't see it, so mark the edit here. */
+  function pickDetail(key: string, value: string) {
+    setEdited(true);
+    updateDetail(key, value);
+  }
+
   function updateDetail(key: string, value: string) {
     // Payroll: a different statutory body brings its own statutory rates, base and deadline.
     const body = moduleId === "payroll" && key === "authority" ? statutoryBodyOf(value) : null;
@@ -1222,51 +1230,27 @@ function AdminRecordEditorForm({
             );
           })()
         ) : field.key === "preferredVendor" || field.key === "vendor" ? (
-          <div className="mt-1.5 space-y-1">
-            <select
-              id={inputId}
-              value={value}
-              onChange={(e) => updateDetail(field.key, e.target.value)}
-              className="min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3 text-sm text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
-            >
-              <option value="">-- Pick Vendor ({liveVendors.length} registered) --</option>
-              {liveVendors.map((v) => (
-                <option key={v.id} value={v.name}>
-                  {v.code} — {v.name}
-                </option>
-              ))}
-            </select>
-            <input
-              type="text"
-              value={value}
-              onChange={(e) => updateDetail(field.key, e.target.value)}
-              placeholder="Or type custom vendor name..."
-              className="min-h-[36px] w-full rounded-[10px] border border-borderSubtle bg-surface px-3 text-xs text-ink"
-            />
-          </div>
+          <RecordSearchField
+            id={inputId}
+            value={value}
+            freeText
+            listLabel="Vendors"
+            placeholder={`Search ${liveVendors.length} vendors or type a name`}
+            options={liveVendors.map((v) => ({ value: v.name, code: v.code, name: v.name }))}
+            onChange={(v) => pickDetail(field.key, v)}
+            className={"mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 text-sm text-ink placeholder:text-mutedInk focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"}
+          />
         ) : field.key === "customer" ? (
-          <div className="mt-1.5 space-y-1">
-            <select
-              id={inputId}
-              value={value}
-              onChange={(e) => updateDetail(field.key, e.target.value)}
-              className="min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3 text-sm text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
-            >
-              <option value="">-- Pick Customer ({liveCustomers.length} registered) --</option>
-              {liveCustomers.map((c) => (
-                <option key={c.id} value={c.name}>
-                  {c.code} — {c.name}
-                </option>
-              ))}
-            </select>
-            <input
-              type="text"
-              value={value}
-              onChange={(e) => updateDetail(field.key, e.target.value)}
-              placeholder="Or type custom customer name..."
-              className="min-h-[36px] w-full rounded-[10px] border border-borderSubtle bg-surface px-3 text-xs text-ink"
-            />
-          </div>
+          <RecordSearchField
+            id={inputId}
+            value={value}
+            freeText
+            listLabel="Customers"
+            placeholder={`Search ${liveCustomers.length} customers or type a name`}
+            options={liveCustomers.map((c) => ({ value: c.name, code: c.code, name: c.name }))}
+            onChange={(v) => pickDetail(field.key, v)}
+            className={"mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 text-sm text-ink placeholder:text-mutedInk focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"}
+          />
         ) : accountPickerRule(moduleId, field.key) ? (
           (() => {
             const rule = accountPickerRule(moduleId, field.key);
@@ -1276,27 +1260,21 @@ function AdminRecordEditorForm({
             const unmatched = value !== "" && !choices.some((a) => `${a.code} ${a.name}` === value);
             return (
               <>
-                <select
+                <RecordSearchField
                   id={inputId}
                   value={value}
-                  aria-invalid={unmatched || undefined}
-                  onChange={(e) => updateDetail(field.key, e.target.value)}
-                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3 text-sm text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
-                >
-                  <option value="">
-                    {rule?.emptyLabel ?? `-- Pick Chart of Account (${choices.length} accounts) --`}
-                  </option>
-                  {unmatched && (
-                    <option value={value}>
-                      {liveAccounts.some((a) => `${a.code} ${a.name}` === value) ? "Not allowed here" : "Not in your chart"}: {value}
-                    </option>
-                  )}
-                  {choices.map((acc) => (
-                    <option key={acc.id} value={`${acc.code} ${acc.name}`}>
-                      {acc.code} — {acc.name} ({acc.category})
-                    </option>
-                  ))}
-                </select>
+                  invalid={unmatched}
+                  listLabel="Accounts"
+                  emptyLabel={rule?.emptyLabel ?? `Search ${choices.length} accounts by code or name`}
+                  options={choices.map((acc) => ({
+                    value: `${acc.code} ${acc.name}`,
+                    code: acc.code,
+                    name: acc.name,
+                    detail: acc.category,
+                  }))}
+                  onChange={(v) => pickDetail(field.key, v)}
+                  className={"mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 text-sm text-ink placeholder:text-mutedInk focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"}
+                />
                 {unmatched && (
                   <p data-testid={`${field.key}-not-in-chart`} className="mt-1 text-xs font-semibold text-destructiveSoftInk">
                     {liveAccounts.some((a) => `${a.code} ${a.name}` === value) ? (
@@ -1322,27 +1300,29 @@ function AdminRecordEditorForm({
             const choices = jobCustomerChoices(allRecords, linkedId);
             const unlinked = value !== "" && !choices.some((c) => c.id === linkedId);
             return (
-              <select
+              <RecordSearchField
                 id={inputId}
-                value={unlinked ? "__typed" : (linkedId ?? "")}
-                onChange={(e) => {
-                  const picked = choices.find((c) => c.id === e.target.value);
+                value={unlinked ? value : (linkedId ?? "")}
+                invalid={unlinked}
+                listLabel="Customers"
+                emptyLabel="No customer yet"
+                options={choices.map((c) => ({
+                  value: c.id,
+                  code: c.code,
+                  name: c.name,
+                  text: c.name,
+                  detail: c.isActive ? undefined : "inactive",
+                }))}
+                onChange={(id) => {
+                  const picked = choices.find((c) => c.id === id);
+                  setEdited(true);
                   setForm((prev) => ({
                     ...prev,
                     details: { ...prev.details, forCustomer: picked?.name ?? "", forCustomerId: picked?.id ?? "" },
                   }));
                 }}
-                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3 text-sm text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
-              >
-                <option value="">-- No customer yet --</option>
-                {unlinked && <option value="__typed">{value} (not in your customers: pick one)</option>}
-                {choices.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.code} — {c.name}
-                    {c.isActive ? "" : " (inactive)"}
-                  </option>
-                ))}
-              </select>
+                className={"mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 text-sm text-ink placeholder:text-mutedInk focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"}
+              />
             );
           })()
         ) : moduleId === "jobs" &&
@@ -1360,12 +1340,9 @@ function AdminRecordEditorForm({
         ) : moduleId === "customers" && field.key === "pricingLevel" ? (
           (() => {
             const tiers = pricingLevelChoices(allRecords, form.details.customerSegment?.trim() || undefined);
-            const fixed = (field.options ?? []).filter((o) => o !== STANDARD_PRICE_LEVEL);
+            // Only Standard Retail Price and real tiers: an old flat-discount level is shown as unavailable.
             const known =
-              value === "" ||
-              value === STANDARD_PRICE_LEVEL ||
-              fixed.includes(value) ||
-              tiers.some((t) => priceTierLevelValue(t) === value);
+              value === "" || value === STANDARD_PRICE_LEVEL || tiers.some((t) => priceTierLevelValue(t) === value);
             return (
               <select
                 id={inputId}
@@ -1385,47 +1362,36 @@ function AdminRecordEditorForm({
                     ))}
                   </optgroup>
                 )}
-                <optgroup label="Fixed discounts">
-                  {fixed.map((o) => (
-                    <option key={o} value={o}>
-                      {o}
-                    </option>
-                  ))}
-                </optgroup>
               </select>
             );
           })()
         ) : field.key === "salesRep" ? (
-          <select
+          <RecordSearchField
             id={inputId}
             value={value}
-            onChange={(e) => updateDetail(field.key, e.target.value)}
-            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3 text-sm text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
-          >
-            <option value="">House account (no rep)</option>
-            {value !== "" && !salesReps.some((emp) => repValue(emp) === value) && (
-              <option value={value}>{value} (not an active sales rep)</option>
-            )}
-            {salesReps.map((emp) => (
-              <option key={emp.id} value={repValue(emp)}>
-                {emp.code} — {emp.name}
-              </option>
-            ))}
-          </select>
+            invalid={value !== "" && !salesReps.some((emp) => repValue(emp) === value)}
+            listLabel="Sales reps"
+            emptyLabel="House account (no rep)"
+            options={salesReps.map((emp) => ({ value: repValue(emp), code: emp.code, name: emp.name }))}
+            onChange={(v) => pickDetail(field.key, v)}
+            className={"mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 text-sm text-ink placeholder:text-mutedInk focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"}
+          />
         ) : field.key === "itemId" && liveInventory.length > 0 ? (
-          <select
+          <RecordSearchField
             id={inputId}
             value={value}
-            onChange={(e) => updateDetail(field.key, e.target.value)}
-            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3 text-sm text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
-          >
-            <option value="">-- Pick Inventory Item ({liveInventory.length}) --</option>
-            {liveInventory.map((item) => (
-              <option key={item.id} value={item.code}>
-                {item.code} — {item.name}
-              </option>
-            ))}
-          </select>
+            listLabel="Stock items"
+            emptyLabel={`Search ${liveInventory.length} stock items`}
+            options={liveInventory.map((item) => ({
+              value: item.code,
+              code: item.code,
+              name: item.name,
+              text: `${item.code} · ${item.name}`,
+              detail: item.isActive ? undefined : "inactive",
+            }))}
+            onChange={(v) => pickDetail(field.key, v)}
+            className={"mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 text-sm text-ink placeholder:text-mutedInk focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"}
+          />
         ) : field.type === "select" ? (
           (() => {
             const options =
@@ -1460,6 +1426,14 @@ function AdminRecordEditorForm({
             placeholder={field.placeholder}
             onChange={(e) => updateDetail(field.key, e.target.value)}
             className="mt-1.5 w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 py-2.5 text-sm text-ink placeholder:text-mutedInk focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
+          />
+        ) : field.type === "date" && !readOnly ? (
+          <DateField
+            id={inputId}
+            value={value}
+            onChange={(iso) => updateDetail(field.key, iso)}
+            wrapperClassName="mt-1.5"
+            className="min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 text-sm text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
           />
         ) : (
           <input
@@ -1524,7 +1498,7 @@ function AdminRecordEditorForm({
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen bg-surfaceAlt pb-20">
-        <main className="mx-auto max-w-5xl space-y-5 px-4 pt-5 sm:px-8">
+        <main className="nb-editor mx-auto max-w-5xl space-y-5 px-4 pt-5 sm:px-8">
           {/* Top Minimal Action Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Link

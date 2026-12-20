@@ -14,12 +14,12 @@ import {
 } from "@/lib/auth-bff";
 import { fetchFiscalPeriods } from "@/lib/bff-client";
 import { resolveAuthRuntimeConfig } from "@/lib/auth-config";
-import { ensureHydrated } from "@/lib/persistence";
+import { requireSignIn } from "@/lib/require-sign-in";
 
 export const dynamic = "force-dynamic";
 
 export default async function SecurityPage() {
-  await ensureHydrated();
+  await requireSignIn();
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   const activeSession = getOptionalSessionFromToken(token);

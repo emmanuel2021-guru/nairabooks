@@ -1,3 +1,4 @@
+import { unbilledTickets } from "@/components/transactions/time-billing";
 import type { FrcnFinancialStatementPackage } from "@/types/ledger";
 import { loadAdminRecords } from "@/components/admin/admin-store";
 import { loadTransactions } from "@/components/transactions/transactions-store";
@@ -981,14 +982,9 @@ export const REPORTS_CATALOG: readonly ReportDefinition[] = [
       },
     ],
     generateRows: () => {
-      // Tickets staff logged as billable to a client. Invoices (Invoice Time & Expenses)
-      // are already billed, and drafts / voided tickets were never logged.
-      const timeTxs = loadTransactions().filter(
-        (t) =>
-          t.typeId === "time-expense" &&
-          isPostingTransaction(t) &&
-          !/^no\b/i.test(t.details?.billableToClient ?? "Yes"),
-      );
+      // Tickets staff logged as billable to a client and not yet put on a time & expense
+      // invoice (billing one marks it). Drafts / voided tickets were never logged.
+      const timeTxs = unbilledTickets(loadTransactions());
 
       const rows: ReportRow[] = timeTxs.map((t) => {
         const hours = Number(t.details?.hours) || 1;

@@ -104,6 +104,19 @@ describe("RecordSearchField", () => {
     expect(results.violations).toEqual([]);
   });
 
+  it("a tap on the box closes the full list, as the chevron does", () => {
+    render(<Harness />);
+    const box = screen.getByRole("combobox", { name: "Bank Account" });
+    const chevron = screen.getByRole("button", { name: "Show all accounts" });
+    fireEvent.click(chevron);
+    expect(screen.getByRole("listbox", { name: "Accounts" })).toBeTruthy();
+    fireEvent.click(box);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.click(chevron);
+    fireEvent.click(chevron);
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
   it("keeps typed text as the value in free-text mode", () => {
     render(<Harness freeText />);
     const box = screen.getByRole("combobox", { name: "Bank Account" });

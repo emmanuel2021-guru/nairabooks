@@ -1,6 +1,6 @@
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
 import { TransactionRecordEditorWorkspace } from "@/components/transactions/TransactionRecordEditorWorkspace";
 import { loadTransactions, resetTransactionsStore } from "@/components/transactions/transactions-store";
@@ -59,7 +59,38 @@ function priceLine1(description: string, price: string) {
   fireEvent.change(screen.getByLabelText("Line 1 Unit Price (NGN)"), { target: { value: price } });
 }
 
+/** A press as a finger or mouse makes it: pointer down, focus (first time), then the click. */
+function tap(el: HTMLElement) {
+  fireEvent.pointerDown(el);
+  if (el instanceof HTMLInputElement) act(() => el.focus());
+  fireEvent.click(el);
+}
+
 describe("new sales invoice", () => {
+  it("the customer list opens with one tap and closes with the next, or a tap elsewhere", async () => {
+    render(<TransactionRecordEditorWorkspace mode="create" typeId="sales-invoicing" />);
+    await screen.findByTestId("tx-simple-pane");
+    const box = document.getElementById("tx-counterparty") as HTMLInputElement;
+    const arrow = screen.getByRole("button", { name: "Toggle Counterparty Picker" });
+    const isOpen = () => screen.queryByRole("listbox") !== null;
+
+    tap(box);
+    expect(isOpen()).toBe(true);
+    tap(box);
+    expect(isOpen()).toBe(false);
+    tap(box);
+    expect(isOpen()).toBe(true);
+    tap(arrow);
+    expect(isOpen()).toBe(false);
+    tap(arrow);
+    expect(isOpen()).toBe(true);
+    tap(box);
+    expect(isOpen()).toBe(false);
+    tap(arrow);
+    fireEvent.pointerDown(document.body);
+    expect(isOpen()).toBe(false);
+  });
+
   it("won't save (even on this device) without a customer, a priced line or a line description", async () => {
     render(<TransactionRecordEditorWorkspace mode="create" typeId="sales-invoicing" />);
     await screen.findByTestId("tx-simple-pane");

@@ -1520,3 +1520,8 @@
 - Fixed: people were signed out 15 minutes after signing in, even while working. Sign-in now lasts 14 days from the last use, renewed (at most hourly) when a page loads, with a fresh sign-in at least every 90 days (ADR-077).
 - Resetting a password now signs out every device that signed in before it. Removing a member, switching them off or requiring a second step still takes effect on their next request.
 - Tests: new `session-lifetime.test.ts` (6).
+
+## 2026-12-20: Phone fixes for the customer list and the calendar
+- Fixed: on document editors the customer / vendor list opened when its box was tapped but a second tap, or a tap elsewhere, never closed it. Both now close it. The stock and Admin record lists also close on a tap on their box, not only on the chevron.
+- Fixed: on phones, tapping a date box opened the phone's own calendar on top of ours. On touch screens the box is now read-only and a tap on it opens or closes our calendar (`DateField`); with a mouse, dates can still be typed. Enter still stops at date boxes.
+- Tests: `date-field` (+2), `sales-invoice-editor-rules` (+1), `record-search` (+1).

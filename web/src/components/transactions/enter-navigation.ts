@@ -57,7 +57,9 @@ export function isEnterToMove(key: KeyLike, target: EventTarget | null): boolean
 export function enterFields(root: ParentNode): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>("input, select, textarea")).filter((el) => {
     if (!isValueBox(el)) return false;
-    if ((el as HTMLInputElement).disabled || (el as HTMLInputElement).readOnly || el.tabIndex < 0) return false;
+    const box = el as HTMLInputElement;
+    // A date box is read-only on phones (DateField) but still a step on the way.
+    if (box.disabled || (box.readOnly && box.type !== "date") || el.tabIndex < 0) return false;
     if (switchedOff(el) || el.closest('[hidden], [aria-hidden="true"], [inert]')) return false;
     // Browsers that can tell skip boxes hidden by CSS (e.g. a layout for another screen width).
     const visible = (el as HTMLElement & { checkVisibility?: () => boolean }).checkVisibility;

@@ -6,6 +6,7 @@ import {
   PRINTABLE_DOCUMENT_TITLES,
 } from "@/components/transactions/print/print-documents";
 import { PrintableInvoiceRouteClient } from "@/components/transactions/PrintableInvoiceRouteClient";
+import { requireSignIn } from "@/lib/require-sign-in";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +25,7 @@ export default async function PrintableInvoicePage({
 }: {
   params: Promise<{ type: string; id: string }>;
 }) {
+  await requireSignIn();
   const { type, id } = await params;
   if (!isPrintableDocumentType(type)) notFound();
   return (

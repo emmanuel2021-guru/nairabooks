@@ -367,7 +367,7 @@ describe("Google Stitch Product Landing, Login & Create Account Flows", () => {
   it("renders authentic custom-shadcn Public LandingPageClient with simple copy, interactive workspace preview, cashflow split, and zero axe violations", async () => {
     const { container } = render(
       <WorkspaceModeProvider>
-        <LandingPageClient activeSession={null} />
+        <LandingPageClient activeSession={null} showDemo />
       </WorkspaceModeProvider>,
     );
 

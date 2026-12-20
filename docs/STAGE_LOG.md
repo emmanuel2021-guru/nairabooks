@@ -1513,7 +1513,7 @@
 ## 2026-12-20: Demo company removed from the live site
 - The demo logins were already off on Render (`NAIRABOOKS_DEMO_PASSWORD` unset), but signed-out or expired visitors still saw Lagos Trading & Hospitality on every workspace page. All 17 workspace pages now start with `requireSignIn()` (`lib/require-sign-in.ts`): without a session the live site goes to `/login`. Local development keeps the demo company as before.
 - The home page "Live Demo" links and the "sample Lagos business" line show only where the demo exists; the Security page sign-in box takes a typed e-mail instead of the demo staff list when there is no demo.
-- Known gap: sign-in sessions last 15 minutes and are not renewed while working.
+- Known gap: sign-in sessions last 15 minutes and are not renewed while working. (Fixed 2026-12-21.)
 - Tests: new `live-site-no-demo.test.tsx` (5, including a check that every workspace page has the guard). Checked against a production build: 13 pages redirect with no demo content.
 
 ## 2026-12-21: Stay signed in

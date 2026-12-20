@@ -1505,3 +1505,8 @@
 - The home page "Live Demo" links and the "sample Lagos business" line show only where the demo exists; the Security page sign-in box takes a typed e-mail instead of the demo staff list when there is no demo.
 - Known gap: sign-in sessions last 15 minutes and are not renewed while working.
 - Tests: new `live-site-no-demo.test.tsx` (5, including a check that every workspace page has the guard). Checked against a production build: 13 pages redirect with no demo content.
+
+## 2026-12-21: Stay signed in
+- Fixed: people were signed out 15 minutes after signing in, even while working. Sign-in now lasts 14 days from the last use, renewed (at most hourly) when a page loads, with a fresh sign-in at least every 90 days (ADR-077).
+- Resetting a password now signs out every device that signed in before it. Removing a member, switching them off or requiring a second step still takes effect on their next request.
+- Tests: new `session-lifetime.test.ts` (6).

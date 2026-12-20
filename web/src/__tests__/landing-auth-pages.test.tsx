@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, expect, it } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import axe from "axe-core";
 import { NextRequest } from "next/server";
 
@@ -312,7 +312,7 @@ describe("Google Stitch Product Landing, Login & Create Account Flows", () => {
     expect(adminHub.queryByText(/CUS-104/i)).toBeNull();
 
     // Verify tailored Chart of Accounts is present with ₦0.00 balances
-    fireEvent.click(adminHub.getByRole("tab", { name: /Books & Budgets/i }));
+    fireEvent.click(adminHub.getByRole("button", { name: /^Chart of Accounts/i }));
     expect(adminHub.getByRole("heading", { name: /Chart of Accounts/i })).toBeTruthy();
     expect(adminHub.getByText(/Cash in Hand & Till Float/i)).toBeTruthy();
     adminHub.unmount();
@@ -337,9 +337,12 @@ describe("Google Stitch Product Landing, Login & Create Account Flows", () => {
           />
         </WorkspaceModeProvider>,
       );
-      expect(reportsHub.getByText("Assets: ₦0.00")).toBeTruthy();
-      expect(reportsHub.getByText("Net: ₦0.00")).toBeTruthy();
-      expect(reportsHub.getByText("Balanced (0.00)")).toBeTruthy();
+      expect(reportsHub.getByText(/net profit ₦0\.00 and total assets ₦0\.00/)).toBeTruthy();
+      expect(reportsHub.getByTestId("frcn-balance-status").textContent).toContain("Balanced");
+      const balanceSheetCard = reportsHub
+        .getByRole("button", { name: "Statement of Financial Position (Balance Sheet)" })
+        .closest("li")!;
+      await waitFor(() => expect(within(balanceSheetCard).getByText("₦0.00")).toBeTruthy());
       expect(reportsHub.queryByText("Assets: ₦2500000.00")).toBeNull();
       expect(reportsHub.queryByText("2,500,000.00")).toBeNull();
       reportsHub.unmount();
@@ -535,8 +538,8 @@ describe("Google Stitch Product Landing, Login & Create Account Flows", () => {
     );
     expect(ekoSwitch.getAttribute("aria-checked")).toBe("true");
 
-    // Switch pillars to Books & Budgets -> Chart of Accounts: verify IFRS Group & Individual hierarchy
-    fireEvent.click(screen.getByRole("tab", { name: /Books & Budgets/i }));
+    // Side menu -> Chart of Accounts: verify IFRS Group & Individual hierarchy
+    fireEvent.click(screen.getByRole("button", { name: /^Chart of Accounts/i }));
     expect(screen.getByRole("heading", { name: /Chart of Accounts/i })).toBeTruthy();
     expect(screen.getByRole("heading", { name: /Property, Plant and Equipment \(Fixed Assets\)/i })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Motor Vehicles" })).toBeTruthy();
@@ -547,7 +550,7 @@ describe("Google Stitch Product Landing, Login & Create Account Flows", () => {
     const newGlLink = screen.getByRole("link", { name: /New GL Account/i });
     expect(newGlLink.getAttribute("href")).toBe("/admin/accounts/new");
 
-    fireEvent.click(screen.getByRole("tab", { name: /Company & Defaults/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Company Information/i }));
     expect(screen.getByLabelText(/Legal Business Name/i)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Save Company Information/i }));
     expect(screen.getByText(/Saved Company Information/i)).toBeTruthy();

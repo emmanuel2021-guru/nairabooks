@@ -10,6 +10,16 @@ export interface DocumentStore {
   readonly kind: "memory" | "file" | "postgres";
   loadAll(): Promise<Map<string, unknown>>;
   save(key: string, doc: unknown): Promise<void>;
+  /**
+   * Shared counters that stay unique across server processes (document numbers). Stores
+   * without them (memory, file: one process) use the in-process counter in `index.ts`.
+   * `next` returns one past the higher of the stored value and `floor`, and stores it;
+   * `raise` moves the stored value up to `value` (never down).
+   */
+  readonly sequences?: {
+    next(scope: string, floor: number): Promise<number>;
+    raise(scope: string, value: number): Promise<void>;
+  };
 }
 
 /** Unit tests: documents live only in the process-wide cache. */
@@ -70,6 +80,12 @@ export const DOCUMENTS_TABLE_DDL = `CREATE TABLE IF NOT EXISTS nb_documents (
   updated_at timestamptz NOT NULL DEFAULT now()
 )`;
 
+export const SEQUENCES_TABLE_DDL = `CREATE TABLE IF NOT EXISTS nb_sequences (
+  scope text PRIMARY KEY,
+  value bigint NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+)`;
+
 /** Production: documents in a Postgres table (Neon), one row per key. */
 export class PostgresDocumentStore implements DocumentStore {
   readonly kind = "postgres" as const;
@@ -80,6 +96,7 @@ export class PostgresDocumentStore implements DocumentStore {
   private ensureTable(): Promise<void> {
     this.ready ??= this.db
       .query(DOCUMENTS_TABLE_DDL)
+      .then(() => this.db.query(SEQUENCES_TABLE_DDL))
       .then(() => undefined)
       .catch((err: unknown) => {
         this.ready = null; // try again on the next call instead of failing until a restart
@@ -87,6 +104,33 @@ export class PostgresDocumentStore implements DocumentStore {
       });
     return this.ready;
   }
+
+  /**
+   * One row per counter, updated in a single statement: Postgres locks the row, so two
+   * servers asking at the same moment always get different numbers.
+   */
+  readonly sequences = {
+    next: async (scope: string, floor: number): Promise<number> => {
+      await this.ensureTable();
+      const { rows } = await this.db.query(
+        `INSERT INTO nb_sequences (scope, value) VALUES ($1, $2::bigint + 1)
+         ON CONFLICT (scope) DO UPDATE
+           SET value = GREATEST(nb_sequences.value, $2::bigint) + 1, updated_at = now()
+         RETURNING value`,
+        [scope, floor],
+      );
+      return Number(rows[0]?.value);
+    },
+    raise: async (scope: string, value: number): Promise<void> => {
+      await this.ensureTable();
+      await this.db.query(
+        `INSERT INTO nb_sequences (scope, value) VALUES ($1, $2::bigint)
+         ON CONFLICT (scope) DO UPDATE
+           SET value = GREATEST(nb_sequences.value, $2::bigint), updated_at = now()`,
+        [scope, value],
+      );
+    },
+  };
 
   async loadAll(): Promise<Map<string, unknown>> {
     await this.ensureTable();

@@ -228,14 +228,3 @@ export function canTransactWith(record: AdminRecord, typeId: string): boolean {
   return true;
 }
 
-/** Discount % in a customer's pricing level, e.g. "Corporate Tier A (-8%)" → 8. 0 when none. */
-export function pricingDiscountPct(level: string | undefined): number {
-  const match = level?.match(/-\s*(\d+(?:\.\d+)?)\s*%/);
-  const pct = match ? Number(match[1]) : 0;
-  return pct > 0 && pct < 100 ? pct : 0;
-}
-
-/** List price less the customer's trade discount, to the kobo. Revenue is recorded at this net price (IFRS 15). */
-export function discountedPrice(listPrice: number, pct: number): number {
-  return Math.round(listPrice * (1 - pct / 100) * 100) / 100;
-}

@@ -9,7 +9,7 @@
  * 40ms apart; bars grow from the baseline once (500ms, 40ms apart). All transform/opacity,
  * all switched off for `prefers-reduced-motion`, and everything renders without JS motion.
  */
-import React, { useId, useRef } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
 import { RefreshCw, TrendingDown, TrendingUp, Minus } from "lucide-react";
@@ -24,7 +24,7 @@ export interface DashboardTab<T extends string = string> {
   readonly testId?: string;
 }
 
-function formatToday(date: Date): string {
+export function formatToday(date: Date): string {
   return date.toLocaleDateString("en-NG", { weekday: "long", day: "numeric", month: "long" });
 }
 
@@ -54,6 +54,7 @@ export function DashboardPageHeader<T extends string>({
   readonly tabPanelId?: string;
   /** Right side of the tab row (e.g. a search field or primary action). */
   readonly actions?: React.ReactNode;
+  /** Re-reads the page's figures. Without it no refresh icon is shown (an icon that does nothing reads as broken). */
   readonly onRefresh?: () => void;
   /** Use "h2" when the page already has its own h1. */
   readonly headingLevel?: "h1" | "h2";
@@ -63,6 +64,12 @@ export function DashboardPageHeader<T extends string>({
   const Heading = headingLevel;
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const dateText = formatToday(date ?? new Date());
+  const [spinning, setSpinning] = useState(false);
+  useEffect(() => {
+    if (!spinning) return;
+    const t = window.setTimeout(() => setSpinning(false), 600);
+    return () => window.clearTimeout(t);
+  }, [spinning]);
 
   function onTabKeyDown(e: React.KeyboardEvent, index: number) {
     if (!tabs || !onTabChange) return;
@@ -87,15 +94,20 @@ export function DashboardPageHeader<T extends string>({
           {onRefresh ? (
             <button
               type="button"
-              onClick={onRefresh}
+              onClick={() => {
+                setSpinning(true);
+                onRefresh();
+              }}
               aria-label="Refresh figures"
+              title="Refresh figures"
               className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-ink transition-colors duration-nb-fast ease-nb-standard hover:bg-surfaceSubtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink -my-3"
             >
-              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              <RefreshCw
+                className={cn("h-4 w-4", spinning && !prefersReduced && "animate-spin")}
+                aria-hidden="true"
+              />
             </button>
-          ) : (
-            <RefreshCw className="h-4 w-4 text-mutedInk" aria-hidden="true" />
-          )}
+          ) : null}
         </p>
         <Heading className="nb-summary-heading max-w-3xl text-lg font-medium leading-snug text-inkBody sm:text-xl">
           <span className="sr-only">{pageTitle}: </span>
@@ -125,7 +137,7 @@ export function DashboardPageHeader<T extends string>({
                     onClick={() => onTabChange?.(tab.id)}
                     onKeyDown={(e) => onTabKeyDown(e, i)}
                     className={cn(
-                      "relative min-h-[44px] shrink-0 whitespace-nowrap px-3 pb-3 pt-2 text-[15px] transition-colors duration-nb-fast ease-nb-standard focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ink rounded-t-lg",
+                      "relative min-h-[44px] shrink-0 whitespace-nowrap px-3 pb-3 pt-2 text-sm transition-colors duration-nb-fast ease-nb-standard focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ink rounded-t-lg",
                       selected ? "font-semibold text-ink" : "font-medium text-mutedInk hover:text-ink",
                     )}
                   >
@@ -171,7 +183,7 @@ export function DeltaPill({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[13px] font-semibold tabular-nums",
+        "inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-table font-semibold tabular-nums",
         good === null && "bg-surfaceSubtle text-mutedInk",
         good === true && "bg-positiveSoft text-positiveSoftInk",
         good === false && "bg-destructiveSoft text-destructiveSoftInk",
@@ -234,8 +246,8 @@ export function StatCard({
 }) {
   const body = (
     <>
-      <p className="text-[15px] font-medium text-inkBody">{label}</p>
-      <p className="mt-2 whitespace-nowrap font-sans text-[28px] font-semibold leading-tight tabular-nums text-ink">
+      <p className="text-sm font-medium text-inkBody">{label}</p>
+      <p className="mt-2 whitespace-nowrap font-sans text-3xl font-semibold leading-tight tabular-nums text-ink">
         {value}
       </p>
       {(delta || caption) && (
@@ -272,7 +284,7 @@ export function StatusPill({
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-lg px-2 py-0.5 text-[13px] font-semibold",
+        "inline-flex items-center rounded-lg px-2 py-0.5 text-table font-semibold",
         tone === "positive" && "bg-positiveSoft text-positiveSoftInk",
         tone === "warning" && "bg-warningSoft text-warningSoftInk",
         tone === "negative" && "bg-destructiveSoft text-destructiveSoftInk",
@@ -317,7 +329,7 @@ export function DashboardCard({
             </h2>
             {status}
           </div>
-          {subtitle ? <p className="text-[15px] text-mutedInk">{subtitle}</p> : null}
+          {subtitle ? <p className="text-sm text-mutedInk">{subtitle}</p> : null}
         </div>
         {action}
       </div>
@@ -407,7 +419,7 @@ export function BarSeriesChart({
   });
   return (
     <figure className="space-y-4">
-      <figcaption className="flex flex-wrap items-center gap-5 text-[15px] text-inkBody">
+      <figcaption className="flex flex-wrap items-center gap-5 text-sm text-inkBody">
         <span className="inline-flex items-center gap-2">
           <span className={`h-2.5 w-2.5 rounded-full ${primaryClassName}`} aria-hidden="true" />
           {primaryName}

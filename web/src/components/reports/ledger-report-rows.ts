@@ -322,11 +322,13 @@ function entriesForTransaction(tx: PostingTransactionInput & { voucherNumber?: s
   }
   const plan = buildPostingPlan(tx, { chart: ctx.chart, stockItems: ctx.stockItems, history: ctx.history });
   if (plan.kind !== "post") return null;
+  // Accounts the posting adds to the chart (e.g. bank charges) are named as they will be.
+  const added = new Map(plan.newAccounts.map((n) => [n.code, n.name]));
   return plan.lines.map((l, i) => ({
     id: `${id}-${i}`,
     voucherRef: ref,
     postDate: tx.date,
-    account: `${l.accountCode} ${ctx.names.get(l.accountCode) ?? ""}`.trim(),
+    account: `${l.accountCode} ${ctx.names.get(l.accountCode) ?? added.get(l.accountCode) ?? ""}`.trim(),
     memo: l.memo,
     debit: l.debitKobo / 100,
     credit: l.creditKobo / 100,
@@ -382,6 +384,25 @@ export function postedLedgerMovements(excludeTxId?: string): LedgerMovement[] {
 }
 
 /** What a transaction being edited would post (empty when its type or status doesn't post). */
+export interface DraftJournalLine {
+  readonly account: string;
+  readonly memo: string;
+  readonly debit: number;
+  readonly credit: number;
+}
+
+/**
+ * The journal an unsaved document would post, from the same rules the ledger uses (null when
+ * it doesn't post: a draft, a voided document or a non-posting type).
+ */
+export function draftJournalPreview(tx: PostingTransactionInput): DraftJournalLine[] | null {
+  if (!isPostingTransaction(tx)) return null;
+  const entries = entriesForTransaction(tx, postingContext());
+  return entries
+    ? entries.map(({ account, memo, debit, credit }) => ({ account, memo, debit, credit }))
+    : null;
+}
+
 export function draftLedgerMovements(tx: PostingTransactionInput): LedgerMovement[] {
   if (!isPostingTransaction(tx)) return [];
   const entries = entriesForTransaction(tx, postingContext());
@@ -549,6 +570,9 @@ export interface OpenDocument {
   readonly dueDate: string;
   readonly totalNgn: number;
   readonly outstandingNgn: number;
+  /** The invoice's / bill's VAT and the WHT it already deducted, for the WHT base on payment. */
+  readonly vatNgn: number;
+  readonly whtNgn: number;
 }
 
 /**
@@ -577,6 +601,8 @@ export function openDocumentsForParty(
         dueDate: item.tx.dueDate || item.tx.date,
         totalNgn: item.amount,
         outstandingNgn: item.outstanding,
+        vatNgn: item.tx.vatAmountNgn || 0,
+        whtNgn: item.tx.whtAmountNgn || 0,
       });
     }
   }

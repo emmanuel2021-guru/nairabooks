@@ -95,6 +95,31 @@ const config: Config = {
   			md: 'calc(var(--radius) - 2px)',
   			sm: 'calc(var(--radius) - 4px)'
   		},
+  		// One size scale; larger sizes are set a little tighter, as display type should be.
+  		// "table" (13px) is for dense rows.
+  		fontSize: {
+  			'2xs': ['0.6875rem', { lineHeight: '1rem' }],
+  			xs: ['0.75rem', { lineHeight: '1rem' }],
+  			table: ['0.8125rem', { lineHeight: '1.25rem' }],
+  			sm: ['0.875rem', { lineHeight: '1.25rem' }],
+  			base: ['1rem', { lineHeight: '1.5rem' }],
+  			lg: ['1.125rem', { lineHeight: '1.75rem', letterSpacing: '-0.005em' }],
+  			xl: ['1.25rem', { lineHeight: '1.75rem', letterSpacing: '-0.01em' }],
+  			'2xl': ['1.5rem', { lineHeight: '2rem', letterSpacing: '-0.015em' }],
+  			'3xl': ['1.875rem', { lineHeight: '2.25rem', letterSpacing: '-0.02em' }],
+  			'4xl': ['2.25rem', { lineHeight: '2.5rem', letterSpacing: '-0.022em' }],
+  			'5xl': ['3rem', { lineHeight: '1.1', letterSpacing: '-0.025em' }],
+  			'6xl': ['3.75rem', { lineHeight: '1.05', letterSpacing: '-0.03em' }]
+  		},
+  		// Three weights only: regular (400), medium (500), semibold (600).
+  		fontWeight: {
+  			thin: '400',
+  			extralight: '400',
+  			light: '400',
+  			bold: '600',
+  			extrabold: '600',
+  			black: '600'
+  		},
   		fontFamily: {
   			heading: [
   				'var(--font-naira)',

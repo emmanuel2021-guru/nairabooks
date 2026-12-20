@@ -46,11 +46,11 @@ export function PosReceipt({ tx, company, party, paperWidth, balanceDueNgn }: Po
   return (
     <article
       aria-label={`${isReceipt ? "Receipt" : "Invoice"} ${tx.reference} (POS)`}
-      className={`pos-receipt mx-auto bg-white font-mono text-black ${small ? "text-[10px]" : "text-[12px]"} leading-snug`}
+      className={`pos-receipt mx-auto bg-white font-mono text-black ${small ? "text-[10px]" : "text-xs"} leading-snug`}
       style={{ width: `${POS_PRINT_WIDTH_MM[paperWidth]}mm`, padding: "2mm 0" }}
     >
       <header className="text-center">
-        <p className={`font-bold ${small ? "text-[12px]" : "text-[14px]"}`}>{company.legalName}</p>
+        <p className={`font-bold ${small ? "text-xs" : "text-sm"}`}>{company.legalName}</p>
         {company.address ? <p>{company.address}</p> : null}
         {company.tinNumber ? <p>TIN {company.tinNumber}</p> : null}
         {company.rcNumber ? <p>{company.rcNumber}</p> : null}

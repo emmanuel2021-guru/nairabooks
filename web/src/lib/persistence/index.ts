@@ -102,6 +102,31 @@ export function ensureHydrated(): Promise<void> {
   return rt.hydration;
 }
 
+const SEQUENCES_KEY = "__sequences__";
+
+/**
+ * Next value of a named counter (e.g. "numbering:<ws>:INV-2026"), at least `floor + 1`.
+ * With a database the counter lives in Postgres and is unique across server processes;
+ * otherwise it is kept in the process's documents (one process, so still unique).
+ */
+export async function nextSequence(scope: string, floor: number): Promise<number> {
+  const rt = runtime();
+  if (rt.store.sequences) return rt.store.sequences.next(scope, floor);
+  const all = (rt.cache.get(SEQUENCES_KEY) as Record<string, number> | undefined) ?? {};
+  const next = Math.max(all[scope] ?? 0, floor) + 1;
+  writeDocument(SEQUENCES_KEY, { ...all, [scope]: next });
+  return next;
+}
+
+/** Move a counter up to `value` (never down): a number typed by hand is not issued again. */
+export async function raiseSequence(scope: string, value: number): Promise<void> {
+  const rt = runtime();
+  if (rt.store.sequences) return rt.store.sequences.raise(scope, value);
+  const all = (rt.cache.get(SEQUENCES_KEY) as Record<string, number> | undefined) ?? {};
+  if ((all[scope] ?? 0) >= value) return;
+  writeDocument(SEQUENCES_KEY, { ...all, [scope]: value });
+}
+
 export function readDocument<T>(key: string): T | undefined {
   return runtime().cache.get(key) as T | undefined;
 }

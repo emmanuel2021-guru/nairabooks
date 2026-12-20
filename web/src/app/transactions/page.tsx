@@ -19,7 +19,7 @@ import { requireSignIn } from "@/lib/require-sign-in";
 export const metadata: Metadata = {
   title: "Transactions Hub | NairaBooks",
   description:
-    "Choose to create a new transaction, browse the full transaction list, or edit existing records in one minimalist Nigerian accounting hub.",
+    "Record new transactions and find, filter and edit existing ones in one Nigerian accounting hub.",
 };
 
 export const dynamic = "force-dynamic";

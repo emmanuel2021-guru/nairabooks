@@ -95,7 +95,7 @@ export function PreviewWindow({
           <span className="h-2.5 w-2.5 rounded-full bg-surfaceSubtle" />
           <span className="h-2.5 w-2.5 rounded-full bg-surfaceSubtle" />
         </span>
-        <span className="rounded-lg border border-borderSubtle bg-surface px-3 py-1 text-[11px] font-medium text-inkBody">
+        <span className="rounded-lg border border-borderSubtle bg-surface px-3 py-1 text-2xs font-medium text-inkBody">
           {title}
         </span>
       </div>

@@ -40,6 +40,8 @@ export const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // The dev-only Next.js badge sat bottom-left, over the phone drawer's theme switch.
+  devIndicators: { position: "top-right" },
   distDir: process.env.NEXT_DIST_DIR || ".next",
   reactStrictMode: true,
   async headers() {

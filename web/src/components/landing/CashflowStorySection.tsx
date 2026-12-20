@@ -228,7 +228,7 @@ export function CashflowStorySection() {
                 aria-pressed={isFront}
                 className={`min-w-[162px] rounded-2xl p-4 text-left shadow-md ${card.colorClass}`}
               >
-                <p className="text-[11px] font-medium opacity-80">{card.subtitle}</p>
+                <p className="text-2xs font-medium opacity-80">{card.subtitle}</p>
                 <p className="mt-0.5 text-xs font-semibold">{card.title}</p>
                 <p className="mt-2 tabular-nums text-base font-bold tracking-tight">
                   {card.amount}
@@ -333,7 +333,7 @@ export function CashflowStorySection() {
 
                 <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
                   <div className="rounded-xl border border-borderSubtle bg-surfaceAlt/75 p-2 sm:p-3">
-                    <div className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs text-mutedInk">
+                    <div className="flex items-center gap-1 sm:gap-1.5 text-2xs sm:text-xs text-mutedInk">
                       <span className="h-2 w-2 shrink-0 rounded-full bg-night" />
                       <span className="truncate">You keep</span>
                     </div>
@@ -343,7 +343,7 @@ export function CashflowStorySection() {
                   </div>
 
                   <div className="rounded-xl border border-borderSubtle bg-surfaceAlt/75 p-2 sm:p-3">
-                    <div className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs text-mutedInk">
+                    <div className="flex items-center gap-1 sm:gap-1.5 text-2xs sm:text-xs text-mutedInk">
                       <span className="h-2 w-2 shrink-0 rounded-full bg-[#D97706]" />
                       <span className="truncate">7.5% VAT pot</span>
                     </div>
@@ -353,7 +353,7 @@ export function CashflowStorySection() {
                   </div>
 
                   <div className="rounded-xl border border-borderSubtle bg-surfaceAlt/75 p-2 sm:p-3">
-                    <div className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs text-mutedInk">
+                    <div className="flex items-center gap-1 sm:gap-1.5 text-2xs sm:text-xs text-mutedInk">
                       <span className="h-2 w-2 shrink-0 rounded-full bg-[#71717A]" />
                       <span className="truncate">Fee paid</span>
                     </div>
@@ -459,7 +459,7 @@ export function CashflowStorySection() {
                       </div>
                       <div className="mt-2">
                         <p className="text-xs font-bold text-ink">{q.id}</p>
-                        <p className="text-[11px] text-mutedInk">{q.months}</p>
+                        <p className="text-2xs text-mutedInk">{q.months}</p>
                       </div>
                     </motion.button>
                   );

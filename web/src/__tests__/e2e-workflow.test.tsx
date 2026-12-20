@@ -48,7 +48,7 @@ describe('End-to-End Business Operations Workflow (`e2e-testing-patterns`)', () 
     expect(screen.getAllByText(/Commercial Bank/i).length).toBeGreaterThanOrEqual(1);
 
     // Auto-match statement feed against General Ledger
-    const autoMatchBtn = screen.getByRole('button', { name: /Auto-Match Feed/i });
+    const autoMatchBtn = screen.getByRole('button', { name: /^Auto-match$/i });
     expect(autoMatchBtn).toBeDefined();
     fireEvent.click(autoMatchBtn);
 
@@ -70,10 +70,10 @@ describe('End-to-End Business Operations Workflow (`e2e-testing-patterns`)', () 
     // Check heading
     expect(screen.getByRole('heading', { name: /^Transactions:/i })).toBeDefined();
 
-    // Switch between Money In and Money Out pillars
-    const moneyOutTab = screen.getByRole('tab', { name: /Money Out/i });
-    fireEvent.click(moneyOutTab);
-    expect(moneyOutTab.getAttribute('aria-selected')).toBe('true');
+    // Narrow the list to money out
+    const moneyOut = screen.getByRole('button', { name: /^Money out$/i });
+    fireEvent.click(moneyOut);
+    expect(moneyOut.getAttribute('aria-pressed')).toBe('true');
 
     // Verify zero WCAG violations
     const axeResults = await axe.run(container);

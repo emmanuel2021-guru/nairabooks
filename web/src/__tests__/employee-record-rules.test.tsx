@@ -1,3 +1,4 @@
+import { pickerOptions } from "@/test/record-picker";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -113,9 +114,8 @@ describe("new employee form", () => {
     render(<AdminRecordEditorWorkspace mode="create" moduleId="customers" />);
     fireEvent.click(screen.getByRole("button", { name: /^Full Creation$/i }));
     fireEvent.click(screen.getByRole("tab", { name: /Sales Info/i }));
-    const picker = screen.getByLabelText(/Assigned Sales Rep/) as HTMLSelectElement;
-    const options = Array.from(picker.options).map((o) => o.value);
-    expect(options).toContain("EMP-501 · Rep Person");
+    const options = pickerOptions(/Assigned Sales Rep/).texts;
+    expect(options.some((o) => /EMP-501 Rep Person/.test(o))).toBe(true);
     expect(options.some((o) => /Clerk Person|Former Rep/.test(o))).toBe(false);
   });
 });

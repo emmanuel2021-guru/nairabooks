@@ -26,6 +26,12 @@ export interface PostingLineInput {
   readonly itemId?: string;
   /** Receipts / payments: the invoice or bill record this line pays off. */
   readonly linkedTxId?: string;
+  /**
+   * Receipts / payments of an invoice or bill: the share of the amount WHT is worked out on
+   * (the part before VAT; 0 when the document already deducted WHT). Older lines have none
+   * and keep the full amount as the base, so they post as they always did.
+   */
+  readonly whtBaseRatio?: number;
 }
 
 export interface PostingTransactionInput {
@@ -268,7 +274,9 @@ export function stockMovementsFor(
     for (const line of activeLines(tx)) {
       const item = line.itemId ? byId.get(line.itemId) : undefined;
       if (!item || !isTrackedStockItem(item)) continue;
-      const qty = Math.max(0, toAmount(line.quantity ?? 1)) || 1;
+      // A line with no quantity moves no stock (an old line with none saved counts as 1).
+      const qty = Math.max(0, toAmount(line.quantity ?? 1));
+      if (qty === 0) continue;
       moves.push({ itemId: item.id, quantity: sign * qty });
     }
   }
@@ -432,7 +440,8 @@ export function runInventoryCosting(
         const item = line.itemId ? byId.get(line.itemId) : undefined;
         const pool = item ? pools.get(item.id) : undefined;
         if (!item || !pool) return;
-        const qty = Math.max(0, toAmount(line.quantity ?? 1)) || 1;
+        const qty = Math.max(0, toAmount(line.quantity ?? 1));
+        if (qty === 0) return;
         const key = `${index}:${lineIndex}`;
         if (sign < 0) {
           costs.set(key, pool.issue(qty));
@@ -515,6 +524,7 @@ type Role =
   | "nsitfPayable"
   | "staffPayable"
   | "salaries"
+  | "bankCharges"
   | "revenue"
   | "financeIncome"
   | "salesReturns"
@@ -655,6 +665,11 @@ const ROLE_RULES: Readonly<Record<Role, RoleRule>> = {
     codes: ["6110"],
     match: (a) => a.category === "EXPENSE" && /salar|payroll|wage/i.test(a.name),
     create: { code: "6110", name: "Payroll & Staff Welfare Expense", category: "EXPENSE", ifrsTag: "EMPLOYEE_BENEFITS" },
+  },
+  bankCharges: {
+    codes: ["6160"],
+    match: (a) => a.category === "EXPENSE" && /bank charge|bank fee|payment fee|transaction fee|merchant fee|commission/i.test(a.name),
+    create: { code: "6160", name: "Bank Charges & Payment Fees", category: "EXPENSE", ifrsTag: "ADMINISTRATIVE_EXPENSES" },
   },
   expense: {
     codes: [],
@@ -848,6 +863,12 @@ export const WHT_TYPES: ReadonlySet<string> = new Set([
   "write-checks",
 ]);
 
+function whtRatioOf(line: PostingLineInput): number {
+  const r = line.whtBaseRatio;
+  if (typeof r !== "number" || !Number.isFinite(r)) return 1;
+  return Math.min(1, Math.max(0, r));
+}
+
 interface LineTotals {
   readonly subtotal: number;
   readonly vat: number;
@@ -858,6 +879,7 @@ interface LineTotals {
 function lineTotals(tx: PostingTransactionInput, lines: readonly PostingLineInput[]): LineTotals {
   let subtotal = 0;
   let taxable = 0;
+  let whtBase = 0;
   const vatOn = VAT_TYPES.has(tx.typeId) && vatEnabled(tx);
   for (const line of lines) {
     const base = lineBaseKobo(line);
@@ -865,10 +887,13 @@ function lineTotals(tx: PostingTransactionInput, lines: readonly PostingLineInpu
     // Linked invoices / bills already carried their VAT; only direct items add VAT here.
     const settlesDocument = SETTLEMENT_TYPES.has(tx.typeId) && !isDirectItem(tx, line);
     if (vatOn && line.vatApplicable !== false && !settlesDocument) taxable += base;
+    // WHT is on the amount before VAT: a settled invoice's VAT share (and any WHT it already
+    // deducted) is left out through the line's ratio.
+    whtBase += settlesDocument ? base * whtRatioOf(line) : base;
   }
   const vat = Math.round(taxable * 0.075);
   const rate = WHT_TYPES.has(tx.typeId) ? toAmount(tx.whtRatePct ?? 0) : 0;
-  const wht = rate > 0 ? Math.round(subtotal * (rate / 100)) : 0;
+  const wht = rate > 0 ? Math.round(whtBase * (rate / 100)) : 0;
   return { subtotal, vat, wht };
 }
 
@@ -924,6 +949,11 @@ export interface BuildPostingOptions {
    * layer at the item's unit cost is all there is.
    */
   readonly history?: readonly PostingTransactionInput[];
+  /**
+   * The receivable (or payable) account an invoice (or bill) was posted to, by its record id.
+   * A receipt clears the same account the invoice raised, even after the chart was renumbered.
+   */
+  readonly documentControlAccount?: (txId: string, side: "receivable" | "payable") => string | undefined;
 }
 
 /**
@@ -953,11 +983,21 @@ export function buildPostingPlan(tx: PostingTransactionInput, options: BuildPost
     const code = parseAccountCode(item.details?.[key]);
     return acc.has(code) ? code : acc.role(role);
   };
-  const lineQty = (line: PostingLineInput) => Math.max(0, toAmount(line.quantity ?? 1)) || 1;
+  const lineQty = (line: PostingLineInput) => Math.max(0, toAmount(line.quantity ?? 1));
   const movedCost = costsForTransaction(tx, items, options.history ?? []);
   /** IAS 2 cost (kobo) of the stock a line moves. */
   const lineCost = (lineIndex: number, line: PostingLineInput, item: PostingStockItem): number =>
     toKobo(movedCost(lineIndex) ?? lineQty(line) * stockItemUnitCost(item));
+  /** The receivable / payable a settlement line clears: the one its invoice / bill raised. */
+  const controlAccount = (line: PostingLineInput, side: "receivable" | "payable"): string => {
+    const code = line.linkedTxId ? options.documentControlAccount?.(line.linkedTxId, side) : undefined;
+    return code && acc.has(code) ? code : acc.role(side);
+  };
+  /** The bank, till or clearing account the money went into (chosen on the receipt). */
+  const depositAccount = (): string => {
+    const code = parseAccountCode(tx.details?.depositAccountCode);
+    return acc.has(code) && acc.category(code) === "ASSET" ? code : acc.role("bank");
+  };
 
   switch (tx.typeId) {
     // ---- Money in ------------------------------------------------------------------
@@ -984,10 +1024,14 @@ export function buildPostingPlan(tx: PostingTransactionInput, options: BuildPost
       // Linked invoices settle the receivable. Direct items ("no invoice needed") are a
       // cash sale: revenue, output VAT and, for stock items, cost of sales. The customer
       // may withhold tax: less cash arrives and the WHT certificate is a tax credit.
+      // Bank / Paystack charges taken out of the money are an expense, not less income.
       const t = lineTotals(tx, lines);
       for (const [lineIndex, line] of lines.entries()) {
         if (!isDirectItem(tx, line)) {
-          j.credit(acc.role("receivable"), lineBaseKobo(line), `Customer payment - ${ref} (${party})`);
+          const memo = line.linkedTxId
+            ? `Customer payment - ${ref} (${party})`
+            : `Customer credit (on account) - ${ref} (${party})`;
+          j.credit(controlAccount(line, "receivable"), lineBaseKobo(line), memo);
           continue;
         }
         j.credit(acc.lineOr(line, "revenue", ["REVENUE"]), lineBaseKobo(line), `Cash sale - ${ref} (${party})`);
@@ -999,7 +1043,10 @@ export function buildPostingPlan(tx: PostingTransactionInput, options: BuildPost
         }
       }
       j.credit(acc.role("outputVat"), t.vat, `Output VAT 7.5% - ${ref}`);
-      j.debit(acc.role("bank"), t.subtotal + t.vat - t.wht, `Receipt - ${ref} from ${party}`);
+      const received = t.subtotal + t.vat - t.wht;
+      const charges = Math.min(Math.max(0, toKobo(toAmount(tx.details?.bankChargesNgn ?? 0))), Math.max(0, received));
+      j.debit(depositAccount(), received - charges, `Receipt - ${ref} from ${party}`);
+      j.debit(acc.role("bankCharges"), charges, `Bank / payment charges - ${ref}`);
       j.debit(acc.role("whtReceivable"), t.wht, `WHT deducted by customer - ${ref}`);
       break;
     }
@@ -1050,7 +1097,7 @@ export function buildPostingPlan(tx: PostingTransactionInput, options: BuildPost
       const t = lineTotals(tx, lines);
       for (const line of lines) {
         if (!isDirectItem(tx, line)) {
-          j.debit(acc.role("payable"), lineBaseKobo(line), `Supplier payment - ${ref} to ${party}`);
+          j.debit(controlAccount(line, "payable"), lineBaseKobo(line), `Supplier payment - ${ref} to ${party}`);
           continue;
         }
         const item = stockItemFor(line);
@@ -1257,6 +1304,11 @@ const LINE_ROLE_BY_TYPE: Readonly<Record<string, Role>> = {
   payments: "expense",
 };
 
+/** Whether an account is a trade receivable / payable control account. */
+export function isControlAccountFor(side: "receivable" | "payable", account: PostingChartAccount): boolean {
+  return ROLE_RULES[side].match?.(account) ?? false;
+}
+
 /** The account a new line of this transaction type should start on, if the chart has one. */
 export function suggestLineAccountCode(
   typeId: string,
@@ -1301,6 +1353,11 @@ export function cashMovement(
   if (tx.typeId === "account-register") {
     const isDeposit = !/withdraw|decrease/i.test(tx.details?.entryDirection ?? "Deposit");
     return isDeposit ? { inNgn: amount, outNgn: 0 } : { inNgn: 0, outNgn: amount };
+  }
+  if (tx.typeId === "receive-money") {
+    // Bank / Paystack charges never reach the account either.
+    const charges = Math.min(toAmount(tx.details?.bankChargesNgn ?? 0), Math.max(0, amount));
+    return { inNgn: amount - charges, outNgn: 0 };
   }
   if (CASH_IN_TYPES.has(tx.typeId)) return { inNgn: amount, outNgn: 0 };
   if (CASH_OUT_TYPES.has(tx.typeId)) return { inNgn: 0, outNgn: amount };

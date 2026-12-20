@@ -10,4 +10,10 @@
       document.documentElement.style.colorScheme = 'light';
     }
   } catch(e) {}
+  try {
+    // Desktop sidebar folded to an icon rail (TopNavCapsule): set before paint, so no flash.
+    if (localStorage.getItem('nairabooks.sidebar') === 'collapsed') {
+      document.documentElement.setAttribute('data-nb-sidebar', 'collapsed');
+    }
+  } catch(e) {}
 })();

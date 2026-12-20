@@ -68,6 +68,7 @@ Every type posts a balanced voucher to the company's **own** accounts. If your c
 - **Profit carries forward.** Reports show earlier years' profit in *3100 Retained Earnings*, balance-sheet accounts carry their balances into the new year, and the income statement covers the selected year only. No closing journal is posted.
 
 ### 4. Reports (`/reports`) — all read the company's real books
+- **Finding a report:** search (press `/`), four group filters, "Recently opened", and a live headline figure on every card. Each report has its own link (`/reports?report=<id>`) that can be bookmarked or shared, and the browser Back button returns to the list.
 - **From the ledger:**
   - Trial Balance
   - Income Statement (P&L)
@@ -85,11 +86,13 @@ Every type posts a balanced voucher to the company's **own** accounts. If your c
 
 ### 5. Overview dashboard (`/overview`)
 - **Figures:**
-  - Cash on hand, receivables, payables
-  - Net income for this month, quarter or year to date, with the change against the previous period
-  - A six-month money in / money out chart
+  - Cash on hand, receivables, payables (as of today)
+  - Money in, money out and net income for this month, quarter or year to date, with net income's change against the previous period
+  - A six-month money in / money out chart ending on the current month
   - Top four expense accounts
-  - The oldest overdue invoices
+  - The oldest overdue invoices, and the next three unpaid supplier bills
+- **Navigation:** every figure opens its detail (reconcile, receipts, payments, P&L, aged receivables / payables); the headline links to the overdue list and Reconcile; a "Needs attention" list gathers bank lines to match, overdue invoices to chase and bills due this week.
+- **Search:** the top bar on every page has "Search or jump to…" (Ctrl+K / ⌘K) for pages, key reports, new-transaction forms and recent records, plus a New transaction button.
 - **Source:** every figure comes from the company's own books. The demo company keeps its sample dashboard.
 
 ### 6. Storage and hosting
@@ -139,7 +142,7 @@ Every type posts a balanced voucher to the company's **own** accounts. If your c
 - **No SMS sign-in codes.** Text-message codes need an SMS provider account (e.g. Termii or Twilio); they aren't built. Passkeys are tied to the site address, so ones made on `localhost` don't work on the live domain.
 - **No SMS.** Email only. In production, email needs `RESEND_API_KEY` and `NAIRABOOKS_EMAIL_FROM`; without them, reminders and password reset are refused and invites fall back to a one-time password.
 - **Printed invoices are not emailed.** Print or save them as PDF and send them yourself; reminder emails do not attach the invoice.
-- **Reminders are sent one at a time** from the Overview's overdue list; there is no automatic reminder schedule.
+- **Reminders are sent on demand** from the Overview's overdue list (one customer or "Remind all"); there is no automatic reminder schedule.
 - **No live bank feed.** Reconciliation works from uploaded bank statements. The dashboard's "unreconciled" count is always 0.
 - **Not verified in the latest round:**
   - bank reconciliation and quick-post

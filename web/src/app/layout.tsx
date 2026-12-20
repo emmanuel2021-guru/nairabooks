@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
-import { Geist_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { Geist, Geist_Mono } from "next/font/google";
 import localFont from "next/font/local";
 import { RouteLoaderOverlay } from "@/components/RouteLoaderOverlay";
 import { WorkspaceModeProvider } from "@/state/workspace-mode";
@@ -9,17 +9,17 @@ import { NigerianArtBackground } from "@/components/theme/NigerianArtBackground"
 import { RecordsSync } from "@/components/records/RecordsSync";
 import "./globals.css";
 
-// Plus Jakarta Sans: warm, readable UI face. "latin-ext" carries the naira sign (U+20A6);
-// amounts switch on its tabular figures (tabular-nums / .nb-money-cell) so columns align.
-const uiSans = Plus_Jakarta_Sans({
+// Geist: a crisp, modern UI face (pairs with Geist Mono below). Same-width digits are
+// switched on app-wide in globals.css, so money lines up in columns.
+const uiSans = Geist({
   subsets: ["latin", "latin-ext"],
   variable: "--font-ios-sans",
   display: "swap",
 });
 
 // The naira sign drawn correctly, with two bars: Inter's glyph (SIL Open Font License),
-// subset to U+20A6 only (~1.7 KB per weight). Listed first in every font stack, so ₦
-// comes from here and every other character from Plus Jakarta Sans (whose ₦ has one bar).
+// subset to U+20A6 only (~1.7 KB per weight). Listed first in every font stack, so ₦ is
+// always drawn with two bars, whatever the UI font.
 const nairaGlyph = localFont({
   src: [
     { path: "./fonts/naira-inter-400.ttf", weight: "400", style: "normal" },

@@ -5,7 +5,7 @@
  * that net price (IFRS 15), and VAT is added on the invoice, so tier prices are always VAT-exclusive.
  */
 import type { AdminRecord } from "@/components/admin/admin-maintain-data";
-import { formatNaira, pricingDiscountPct } from "@/components/admin/party-rules";
+import { formatNaira } from "@/components/admin/party-rules";
 import { stockItemUnitCost, stockItemUnitPrice } from "@/lib/posting-rules";
 
 type Details = Readonly<Record<string, string | undefined>>;
@@ -180,7 +180,12 @@ export function tierForPricingLevel(level: string | undefined, records: readonly
 /** Customer save check: the tier must exist, be active, and allow the customer's segment. */
 export function validateCustomerPricingLevel(details: Details, records: readonly AdminRecord[]): string[] {
   const level = details.pricingLevel?.trim();
-  if (!level || level === STANDARD_PRICE_LEVEL || !level.includes(" · ")) return [];
+  if (!level || level === STANDARD_PRICE_LEVEL) return [];
+  // Older versions offered flat discounts typed into the level ("Corporate Tier A (-8%)"). They
+  // skipped the tier's margin floor and dates, so they no longer price anything.
+  if (!level.includes(" · ")) {
+    return [`Pricing level "${level}" isn't a price tier. Pick a tier from Item Prices, or Standard Retail Price.`];
+  }
   const tier = tierForPricingLevel(level, records);
   if (!tier) return [`Pricing level "${level}" no longer exists. Pick another price tier.`];
   if (!tier.isActive) return [`Price tier ${tier.code} is inactive. Pick an active one.`];
@@ -206,7 +211,8 @@ export type CustomerPricing = {
 /**
  * How a customer's Pricing Level prices stock on a document dated `date` (YYYY-MM-DD).
  * Price tiers apply only while active and in their effective dates, and only to their own item
- * when they are linked to one. Older free-text levels ("Corporate Tier A (-8%)") still give their discount.
+ * when they are linked to one. Anything else (Standard Retail Price, or an old flat-discount level
+ * like "Corporate Tier A (-8%)") is list price.
  */
 export function customerPricing(
   level: string | undefined,
@@ -233,17 +239,8 @@ export function customerPricing(
       },
     };
   }
-  const legacy = pricingDiscountPct(level);
-  if (legacy <= 0) return null;
-  return {
-    label: `${level} (${adjustmentLabel(-legacy)})`,
-    pct: -legacy,
-    floorPct: null,
-    priceFor(item) {
-      const list = stockItemUnitPrice(item);
-      return list > 0 ? Math.round(list * (1 - legacy / 100) * 100) / 100 : null;
-    },
-  };
+  // Only real price tiers price stock: an old flat-discount level is reported in the editor.
+  return null;
 }
 
 /** Stock lines priced below the tier's margin floor on their item's unit cost. */

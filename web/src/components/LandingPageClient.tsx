@@ -52,11 +52,11 @@ function GetStartedFooter({
       >
         <motion.h2
           variants={riseIn}
-          className="text-[32px] font-semibold leading-[1.15] text-ink sm:text-[40px] sm:leading-[48px]"
+          className="text-3xl font-semibold leading-[1.15] text-ink sm:text-4xl sm:leading-[48px]"
         >
           Get started for free
         </motion.h2>
-        <motion.p variants={riseIn} className="mt-4 text-[17px] font-medium leading-[1.5] text-inkBody">
+        <motion.p variants={riseIn} className="mt-4 text-base font-medium leading-[1.5] text-inkBody">
           {showDemo
             ? "Open a workspace in two minutes, or explore the sample Lagos business before adding your own records."
             : "Open a workspace in two minutes and start with your own records."}
@@ -77,10 +77,10 @@ function GetStartedFooter({
       </motion.div>
 
       <div className="mx-auto flex w-full max-w-7xl flex-col items-start justify-between gap-3 border-t border-borderSubtle px-4 py-6 sm:flex-row sm:items-center sm:px-6">
-        <p className="text-[13px] font-medium text-inkBody">
+        <p className="text-table font-medium text-inkBody">
           nairabooks · Clean bookkeeping built for Nigerian businesses
         </p>
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px] font-medium text-inkBody">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-table font-medium text-inkBody">
           <button
             type="button"
             onClick={onPlayLoader}
@@ -123,11 +123,11 @@ export function LandingPageClient({
           <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
             <Link
               href="/"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg text-[15px] font-semibold text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg text-sm font-semibold text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
             >
               <span
                 aria-hidden="true"
-                className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-brand text-[11px] font-bold text-white"
+                className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-brand text-2xs font-bold text-white"
               >
                 ₦
               </span>

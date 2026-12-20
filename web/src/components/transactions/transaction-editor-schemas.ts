@@ -1,4 +1,4 @@
-import type { TransactionTypeId } from "@/components/transactions/transactions-data";
+import type { TransactionStatus, TransactionTypeId } from "@/components/transactions/transactions-data";
 
 export type EditorLayoutKind =
   | "line-items"
@@ -40,7 +40,87 @@ export interface TransactionEditorBlueprint {
   readonly fullIntro: string;
   readonly primaryActionLabel: string;
   readonly extraFields: readonly TransactionExtraField[];
+  /** Label for the document date (default "Posting Date"). */
+  readonly dateLabel?: string;
+  /** Label for the payment-method select (default "Payment / Rail Method"). */
+  readonly paymentMethodLabel?: string;
+  /** The statuses this document can have, with plain labels (default: every status). */
+  readonly statusOptions?: readonly { readonly value: TransactionStatus; readonly label: string }[];
+  /** Status a new document starts on (default "Posted"). */
+  readonly defaultStatus?: TransactionStatus;
+  /** A date field in `extraFields` that stands in for the due date (a quote's expiry). */
+  readonly dueDateFromField?: string;
+  /** Show the status and payment-method selects in Simple mode too. */
+  readonly statusInSimple?: boolean;
+  /** Saving needs a counterparty and at least one priced line. */
+  readonly requireCounterpartyAndLines?: boolean;
+  /** The counterparty must be a record in Admin (a receivable needs a customer account). */
+  readonly requireRegisteredCounterparty?: boolean;
+  /** Lines are Time, Expense or Item, and staff tickets can be billed (time & expense invoices). */
+  readonly lineKinds?: boolean;
+  /** Full mode is one page (no tabs), with the accounting preview folded away. */
+  readonly singlePageFull?: boolean;
+  /** No payment-method picker: the customer's preferred method (Admin) is saved instead. */
+  readonly hidePaymentMethod?: boolean;
+  /** Offers Save as Draft, a print preview before posting, and emailing to the customer. */
+  readonly invoiceActions?: boolean;
+  /**
+   * Customer receipts (Receive Money): the money goes into a bank / till account picked from
+   * the chart, with how it was paid beside it (no separate payment-method or status pickers).
+   */
+  readonly depositAccountPicker?: boolean;
+  /**
+   * Customer receipts: an "amount received" box that is applied to the oldest invoices, a
+   * "left to apply" figure, overpayments kept as customer credit, and the receipt checks.
+   */
+  readonly paymentAllocation?: boolean;
+  /** Customer receipts: bank / Paystack charges taken out of the money received. */
+  readonly bankCharges?: boolean;
+  /** Customer receipts: the WHT credit note number and date, and the notes still to collect. */
+  readonly whtCertificates?: boolean;
+  /** Shows the customer's balance before and after this document. */
+  readonly partyBalanceSummary?: boolean;
+  /** Save draft / Post / Void buttons in place of the status picker; Void keeps the record. */
+  readonly draftPostVoidButtons?: boolean;
+  /** Email the saved document to the customer, or send it on WhatsApp. */
+  readonly receiptSharing?: boolean;
+  /** No due date (a receipt is paid on the day). */
+  readonly hideDueDate?: boolean;
+  /** The stock picker shows live quantities on hand and warns before selling more than that. */
+  readonly liveStockPicker?: boolean;
+  /** Line accounts offer income accounts only (the bank and tax sides are posted automatically). */
+  readonly incomeOnlyLineAccounts?: boolean;
+  /** No "next free number" note under the number (a changed number is reported after saving). */
+  readonly quietReferenceHint?: boolean;
+  /**
+   * Laid out like the printed document: the party on the left, the number, dates and payment
+   * terms in a column on the right, a calmer line table, and the totals and buttons in a summary
+   * column beside the form. On for every editor; set false to keep the older stacked layout.
+   */
+  readonly documentLayout?: boolean;
 }
+
+/**
+ * A sales invoice's statuses. Whether it is paid comes from the receipts linked to it
+ * (Reports > Invoice Register), so "Paid" is not something you pick on the invoice.
+ */
+export const INVOICE_STATUS_OPTIONS = [
+  { value: "Posted", label: "Posted — owed by the customer" },
+  { value: "Draft", label: "Draft — not posted yet" },
+  { value: "Voided", label: "Voided — cancelled, not posted" },
+] as const satisfies readonly { readonly value: TransactionStatus; readonly label: string }[];
+
+/** A quote's statuses. Open and Accepted sales orders reserve stock (inventory-rules.ts). */
+export const QUOTE_STATUS_OPTIONS = [
+  { value: "Draft", label: "Draft — not sent yet" },
+  { value: "Open", label: "Open — sent to customer" },
+  { value: "Pending", label: "Accepted — awaiting invoice" },
+  { value: "Posted", label: "Closed — invoiced" },
+  { value: "Voided", label: "Declined / cancelled" },
+] as const satisfies readonly { readonly value: TransactionStatus; readonly label: string }[];
+
+/** Days a new quote stays valid when nothing else is set. */
+export const DEFAULT_QUOTE_VALIDITY_DAYS = 30;
 
 const CUSTOMER_CHIPS = [
   "Eko Atlantic Suites Ltd",
@@ -150,6 +230,13 @@ export const TRANSACTION_EDITOR_BLUEPRINTS: Record<
     simpleIntro: "Prepare a quick price quote or sales order without affecting your books yet.",
     fullIntro: "Full Quote / Sales Order sheet with validity expiry, delivery terms, and 7.5% VAT preview.",
     primaryActionLabel: "Save Quote / Order",
+    dateLabel: "Quote Date",
+    paymentMethodLabel: "Document Type",
+    statusOptions: QUOTE_STATUS_OPTIONS,
+    defaultStatus: "Open",
+    dueDateFromField: "validUntil",
+    statusInSimple: true,
+    requireCounterpartyAndLines: true,
     extraFields: [
       { key: "validUntil", label: "Quote Valid Until", type: "date", includeInSimple: true, tab: "details" },
       { key: "deliveryTerms", label: "Delivery & Lead Time", type: "text", placeholder: "e.g. 48 hrs Lagos Mainland & Island", tab: "settlement" },
@@ -175,10 +262,15 @@ export const TRANSACTION_EDITOR_BLUEPRINTS: Record<
     simpleIntro: "Create a crisp customer invoice with 7.5% Nigeria VAT calculated automatically.",
     fullIntro: "Full enterprise Sales/Invoicing worksheet with payment terms, VAT/WHT split, and AR GL routing.",
     primaryActionLabel: "Post Sales Invoice",
+    dateLabel: "Invoice Date",
+    paymentMethodLabel: "Expected Payment Method",
+    statusOptions: INVOICE_STATUS_OPTIONS,
+    requireCounterpartyAndLines: true,
+    requireRegisteredCounterparty: true,
+    // Income accounts are picked per line (GL Account column in Full mode).
     extraFields: [
       { key: "paymentTerms", label: "Payment Terms", type: "select", options: ["Due on Receipt (COD)", "Net 7 Days", "Net 14 Days", "Net 15 Days", "Net 30 Days", "Net 60 Days", "Advance Retainer"], defaultValue: "Net 30 Days", includeInSimple: true, tab: "details" },
       { key: "customerPoRef", label: "Customer PO #", type: "text", placeholder: "e.g. LPO-9914", tab: "settlement" },
-      { key: "revenueAccount", label: "Revenue GL Account", type: "select", options: SALES_ACCOUNTS, defaultValue: "4010 Sales Revenue", tab: "accounting" },
     ],
   },
   "invoice-time-expenses": {
@@ -188,45 +280,73 @@ export const TRANSACTION_EDITOR_BLUEPRINTS: Record<
     counterpartyPlaceholder: "e.g. Victoria Island Fintech Hub",
     counterpartySuggestions: CUSTOMER_CHIPS,
     referenceLabel: "Time Invoice #",
-    defaultAccountOptions: ["4020 Consulting Revenue", "4025 Reimbursed Expenses", ...SALES_ACCOUNTS],
+    // Income only: a time & expense invoice earns consulting fees and re-bills costs. Sales
+    // returns (a contra-revenue account) belong on a credit memo, not on an invoice line.
+    defaultAccountOptions: ["4020 Consulting Revenue", "4025 Reimbursed Expenses", "4010 Sales Revenue"],
     defaultDebitAccount: "1200 Trade Receivables",
     defaultCreditAccount: "4020 Consulting Revenue",
-    defaultPaymentMethod: "Bank Transfer (Net of 5% WHT)",
+    defaultPaymentMethod: "NIP Bank Transfer",
     paymentMethods: PAYMENT_IN_METHODS,
     supportsVat: true,
     defaultVatEnabled: true,
     supportsWht: true,
     defaultWhtRatePct: 5,
-    simpleIntro: "Bill tracked consulting hours and reimbursable site costs in one clean invoice.",
-    fullIntro: "Time & Expense billing sheet combining billable hours, travel claims, 7.5% VAT, and 5% WHT.",
-    primaryActionLabel: "Post Time & Expense Invoice",
+    simpleIntro: "Bill tracked hours and re-billed expenses in one clean invoice.",
+    fullIntro: "Billable hours, re-billed expenses, 7.5% VAT and the customer's withholding tax on one page.",
+    primaryActionLabel: "Post Invoice",
+    // It is a customer invoice: same date label, statuses and checks as a sales invoice.
+    dateLabel: "Invoice Date",
+    paymentMethodLabel: "Expected Payment Method",
+    statusOptions: INVOICE_STATUS_OPTIONS,
+    requireCounterpartyAndLines: true,
+    requireRegisteredCounterparty: true,
+    lineKinds: true,
+    singlePageFull: true,
+    hidePaymentMethod: true,
+    invoiceActions: true,
     extraFields: [
-      { key: "projectJobCode", label: "Job / Project Code", type: "text", placeholder: "e.g. JOB-IFRS-2026", includeInSimple: true, tab: "details" },
-      { key: "billingPeriod", label: "Timesheet Period", type: "text", placeholder: "e.g. Oct 1 – Oct 15, 2026", tab: "settlement" },
+      { key: "paymentTerms", label: "Payment Terms", type: "select", options: ["Due on Receipt (COD)", "Net 7 Days", "Net 14 Days", "Net 15 Days", "Net 30 Days", "Net 60 Days", "Advance Retainer"], defaultValue: "Net 30 Days", includeInSimple: true, tab: "details" },
+      // The work period billed: also narrows the billable tickets offered to these dates.
+      { key: "periodFrom", label: "Work Period From", type: "date", includeInSimple: true, tab: "details" },
+      { key: "periodTo", label: "Work Period To", type: "date", includeInSimple: true, tab: "details" },
+      // The job itself is picked in "Job / Project" above; this is the customer's own reference.
+      { key: "projectJobCode", label: "Customer PO / Project Ref", type: "text", placeholder: "e.g. LPO-9914", tab: "settlement" },
     ],
   },
   "receive-money": {
     typeId: "receive-money",
     editorLayout: "settlement",
     counterpartyLabel: "Customer Paying",
-    counterpartyPlaceholder: "e.g. Ikeja City Mall Pharmacy",
+    counterpartyPlaceholder: "e.g. Ikeja City Mall Pharmacy (leave empty for a walk-in cash sale)",
     counterpartySuggestions: CUSTOMER_CHIPS,
     referenceLabel: "Receipt #",
     defaultAccountOptions: [...SALES_ACCOUNTS, ...BANK_AND_CLEARING_ACCOUNTS],
     defaultDebitAccount: "1010 Zenith Bank Current (NGN)",
     defaultCreditAccount: "1200 Trade Receivables",
-    defaultPaymentMethod: "Paystack Instant Settlement",
-    paymentMethods: PAYMENT_IN_METHODS,
+    defaultPaymentMethod: "Bank transfer",
+    paymentMethods: ["Bank transfer", "Paystack / card", "POS terminal", "Cash", "Cheque"],
     supportsVat: true,
     defaultVatEnabled: false,
     supportsWht: true,
     defaultWhtRatePct: 0,
-    simpleIntro: "Enter items being paid directly on this receipt (no invoice needed) or tick off open customer invoices.",
-    fullIntro: "Full Receive Money receipt supporting direct non-invoiced revenue lines (with optional 7.5% VAT) and clearing open AR invoices.",
-    primaryActionLabel: "Post Customer Receipt",
+    simpleIntro: "Record money a customer paid: against their invoices, as credit on their account, or for a cash sale.",
+    fullIntro: "Customer receipt: clears invoices, keeps customer credit, and records cash sales with 7.5% VAT.",
+    primaryActionLabel: "Post Receipt",
+    // How it was paid and where the money went are picked together (depositAccountPicker).
+    hidePaymentMethod: true,
+    depositAccountPicker: true,
+    paymentAllocation: true,
+    bankCharges: true,
+    whtCertificates: true,
+    partyBalanceSummary: true,
+    draftPostVoidButtons: true,
+    receiptSharing: true,
+    hideDueDate: true,
+    liveStockPicker: true,
+    incomeOnlyLineAccounts: true,
+    quietReferenceHint: true,
     extraFields: [
-      { key: "depositBank", label: "Deposit Into Bank / Till", type: "select", options: BANK_CHIPS, defaultValue: BANK_CHIPS[0], includeInSimple: true, tab: "details" },
-      { key: "bankReference", label: "NIP / Paystack Reference", type: "text", placeholder: "e.g. PSK_99482101", tab: "settlement" },
+      { key: "bankReference", label: "Bank or Transfer Reference", type: "text", placeholder: "e.g. NIP session ID or PSK_99482101", includeInSimple: true, tab: "details" },
     ],
   },
   "finance-charge": {
@@ -587,6 +707,10 @@ export const TRANSACTION_EDITOR_BLUEPRINTS: Record<
     primaryActionLabel: "Submit Time / Expense",
     extraFields: [
       { key: "billableToClient", label: "Billable to Customer?", type: "select", options: ["Yes — Billable to Client", "No — Internal Overhead"], defaultValue: "Yes — Billable to Client", includeInSimple: true, tab: "details" },
+      // Time logged on the ticket. A time & expense invoice bills these hours at the ticket's
+      // rate, else the staff member's bill rate, else the job's or customer's rate.
+      { key: "hours", label: "Billable Hours", type: "number", placeholder: "e.g. 6.5", includeInSimple: true, tab: "details" },
+      { key: "rate", label: "Bill Rate (₦/hr, optional)", type: "text", placeholder: "Blank = staff / job / customer rate", tab: "details" },
       { key: "jobRef", label: "Project / Job Name", type: "text", placeholder: "e.g. Abuja Site Commissioning", tab: "settlement" },
     ],
   },

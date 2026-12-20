@@ -153,6 +153,7 @@ export function ReportViewer({
   );
 
   // Generate Base Rows & KPIs
+  const periodLabel = periods.find((p) => p.id === selectedPeriodId)?.label ?? selectedPeriodId;
   const { rows: rawRows, summaryKpis } = useMemo(
     () => report.generateRows(pkg, advancedState),
     [report, pkg, advancedState],
@@ -295,10 +296,10 @@ export function ReportViewer({
       visibleColumns.map((col) => r.values[col.id] ?? ""),
     );
     exportTableToExcel({
-      filename: `nairabooks-${report.id}-${selectedPeriodId}.xlsx`,
+      filename: `nairabooks-${report.id}-${periodLabel}.xlsx`,
       sheetName: report.title.slice(0, 30),
       title: `${report.title} - NairaBooks FRCN Statutory Ledger`,
-      subtitle: `Period: ${selectedPeriodId} · Standard: ${report.statutoryStandard} · CAMA 405 Hash: ${pkg?.snapshotHash?.slice(0, 16) ?? "N/A"}`,
+      subtitle: `Period: ${periodLabel} · Standard: ${report.statutoryStandard} · CAMA 405 Hash: ${pkg?.snapshotHash?.slice(0, 16) ?? "N/A"}`,
       columns: cols,
       rows,
     });
@@ -1267,7 +1268,7 @@ export function ReportViewer({
                 <span className="font-semibold text-ink">{visibleColumns.length}</span> visible columns
               </div>
               <div className="flex items-center gap-2">
-                <span className="tabular-nums text-xs">Period: {selectedPeriodId}</span>
+                <span className="tabular-nums text-xs">Period: {periodLabel}</span>
                 <span className="text-slate-300">·</span>
                 <span>Nigerian IFRS &amp; Tax Compliant</span>
               </div>

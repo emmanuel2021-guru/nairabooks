@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState, useTransition } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { DashboardPageHeader } from "@/components/workspace/DashboardKit";
 import { Badge } from "@/components/ui/badge";
@@ -52,6 +52,17 @@ import {
 import { ReconcileIconBadge } from "./reconcile/ReconcileIconBadge";
 import { BankStatementUploader } from "./reconcile/BankStatementUploader";
 import { QuickPostModal } from "./reconcile/QuickPostModal";
+import {
+  formatNaira,
+  formatStatementDate,
+  ledgerSignedAmount,
+  statementSignedAmount,
+} from "./reconcile/format";
+import {
+  findMatchCandidates,
+  groupUnmatchedLines,
+  isStatementDeposit,
+} from "./reconcile/match-candidates";
 
 const DEMO_MATCHED_PAIRS: Readonly<Record<string, string>> = {
   "STMT-014": "LEDGER-001",
@@ -69,6 +80,22 @@ const DEMO_MATCHED_PAIRS: Readonly<Record<string, string>> = {
   "STMT-023": "LEDGER-013",
   "STMT-012": "LEDGER-014",
 };
+
+const WIDE_QUERY = "(min-width: 1024px)";
+function subscribeWide(onChange: () => void) {
+  if (typeof window === "undefined" || !window.matchMedia) return () => {};
+  const mql = window.matchMedia(WIDE_QUERY);
+  mql.addEventListener?.("change", onChange);
+  return () => mql.removeEventListener?.("change", onChange);
+}
+/** True when the two-column (lg) layout is showing; partner suggestions then live in the right column. */
+function useIsWideLayout(): boolean {
+  return useSyncExternalStore(
+    subscribeWide,
+    () => (typeof window !== "undefined" && window.matchMedia ? window.matchMedia(WIDE_QUERY).matches : true),
+    () => true,
+  );
+}
 
 export function BankReconciliationWorkspace({
   accounts,
@@ -96,7 +123,6 @@ export function BankReconciliationWorkspace({
   const [activeTask, setActiveTask] = useState<"connect" | "match" | "resolve" | "audit">(
     isDemo ? "match" : "connect",
   );
-  const [isUploaderOpen, setIsUploaderOpen] = useState(!isDemo);
   const [isAuditRegisterOpen, setIsAuditRegisterOpen] = useState(false);
 
   // Bank Statement Uploaded State (only preloaded for demo company)
@@ -166,11 +192,17 @@ export function BankReconciliationWorkspace({
 
   // Filters & Search
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"ALL" | "UNMATCHED" | "MATCHED">("ALL");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "UNMATCHED" | "MATCHED">("UNMATCHED");
   const [directionFilter, setDirectionFilter] = useState<"ALL" | "INFLOW" | "OUTFLOW">("ALL");
 
   // Quick Post Modal State
   const [quickPostLine, setQuickPostLine] = useState<ParsedStatementLine | null>(null);
+
+  // Step 2: the bank line the user is pairing ("pick a line, then pick its partner")
+  const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
+  const [showReconciledLedger, setShowReconciledLedger] = useState(false);
+  const statementRowRefs = useRef(new Map<string, HTMLElement>());
+  const isWideLayout = useIsWideLayout();
 
   // FX Revaluation State (Preserves full backward compatibility)
   const [fxAccountId, setFxAccountId] = useState<string>(defaultFx);
@@ -266,15 +298,89 @@ export function BankReconciliationWorkspace({
       if (directionFilter === "OUTFLOW" && isDeposit) return false;
 
       if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+        const q = searchQuery.toLowerCase().trim();
+        const qAmount = q.replace(/[,₦+\-\u2212\s]/g, "");
         const matchDesc = line.description.toLowerCase().includes(q);
-        const matchAmt = (line.credit ?? line.debit ?? "").includes(q);
-        const matchDate = line.postedDate.toLowerCase().includes(q);
+        const matchAmt = qAmount !== "" && (line.credit ?? line.debit ?? "").includes(qAmount);
+        const matchDate =
+          line.postedDate.toLowerCase().includes(q) || formatStatementDate(line.postedDate).toLowerCase().includes(q);
         if (!matchDesc && !matchAmt && !matchDate) return false;
       }
       return true;
     });
   }, [statementLines, matchedPairs, statusFilter, directionFilter, searchQuery]);
+
+  const usedLedgerIds = useMemo(() => new Set(Object.values(matchedPairs)), [matchedPairs]);
+  const selectedLine = selectedLineId ? (statementLines.find((l) => l.id === selectedLineId) ?? null) : null;
+  const selectedCandidates = useMemo(
+    () =>
+      selectedLine && !matchedPairs[selectedLine.id]
+        ? findMatchCandidates(selectedLine, ledgerEntries, usedLedgerIds)
+        : [],
+    [selectedLine, matchedPairs, ledgerEntries, usedLedgerIds],
+  );
+  const resolveGroups = useMemo(() => groupUnmatchedLines(unmatchedStatementLines), [unmatchedStatementLines]);
+
+  /** The next unmatched line (in the visible list) after the given one, or null. */
+  const nextUnmatchedAfter = (stmtId: string): string | null => {
+    const visible = filteredStatementLines;
+    const from = visible.findIndex((l) => l.id === stmtId);
+    const ordered = from === -1 ? visible : [...visible.slice(from + 1), ...visible.slice(0, from)];
+    return ordered.find((l) => l.id !== stmtId && !matchedPairs[l.id])?.id ?? null;
+  };
+
+  const moveSelection = (delta: 1 | -1) => {
+    const visible = filteredStatementLines;
+    if (visible.length === 0) return;
+    const at = visible.findIndex((l) => l.id === selectedLineId);
+    const nextIndex = at === -1 ? (delta === 1 ? 0 : visible.length - 1) : Math.min(visible.length - 1, Math.max(0, at + delta));
+    setSelectedLineId(visible[nextIndex]!.id);
+  };
+
+  // Keep the selected bank line in view as the user moves through the list
+  useEffect(() => {
+    if (!selectedLineId) return;
+    statementRowRefs.current.get(selectedLineId)?.scrollIntoView?.({ block: "nearest" });
+  }, [selectedLineId]);
+
+  // Step 2 keyboard shortcuts: ↑/↓ (or J/K) move, M or 1–9 match, P quick post, U unmatch, Esc clear
+  const keyHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  keyHandlerRef.current = (e: KeyboardEvent) => {
+    if (activeTab !== "reconcile" || effectiveTask !== "match" || quickPostLine) return;
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+    const target = e.target as HTMLElement | null;
+    if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+
+    const key = e.key.toLowerCase();
+    if (key === "arrowdown" || key === "j") {
+      e.preventDefault();
+      moveSelection(1);
+      return;
+    }
+    if (key === "arrowup" || key === "k") {
+      e.preventDefault();
+      moveSelection(-1);
+      return;
+    }
+    if (!selectedLine) return;
+    const isLineMatched = Boolean(matchedPairs[selectedLine.id]);
+    if (key === "escape") {
+      setSelectedLineId(null);
+    } else if (key === "u" && isLineMatched) {
+      handleUnmatch(selectedLine.id);
+    } else if (key === "p" && !isLineMatched) {
+      e.preventDefault();
+      setQuickPostLine(selectedLine);
+    } else if (!isLineMatched && (key === "m" || /^[1-9]$/.test(key))) {
+      const pick = key === "m" ? selectedCandidates[0] : selectedCandidates[Number(key) - 1];
+      if (pick) handleMatchPair(selectedLine.id, pick.entry.id);
+    }
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => keyHandlerRef.current(e);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // 1-Click Auto-Match Engine
   const handleAutoMatch = () => {
@@ -311,23 +417,20 @@ export function BankReconciliationWorkspace({
     );
   };
 
-  // 1-Click Batch Resolver for remaining bank charges & fees (GL 5140)
-  const handleResolveAllRemainingFees = () => {
+  // Batch resolver: post a voucher for each given unmatched line to its suggested GL account
+  const handlePostLines = (lines: readonly ParsedStatementLine[], groupLabel?: string) => {
     setErrorMsg(null);
     const newMatches = { ...matchedPairs };
     const createdEntries: CompanyLedgerEntry[] = [];
-    let resolvedCount = 0;
 
-    statementLines.forEach((sLine, index) => {
+    lines.forEach((sLine) => {
       if (newMatches[sLine.id]) return; // already matched
-
-      const isDeposit = sLine.credit !== null && Number(sLine.credit) > 0;
-      const amt = isDeposit ? sLine.credit! : sLine.debit!;
-      const voucherRef = `AUTO-CHG-${String(index + 1).padStart(3, "0")}`;
-
+      const isDeposit = isStatementDeposit(sLine);
+      const amt = (isDeposit ? sLine.credit : sLine.debit) ?? "0.00";
+      const index = statementLines.findIndex((l) => l.id === sLine.id);
       const newEntry: CompanyLedgerEntry = {
         id: `LEDGER-AUTO-${sLine.id}`,
-        voucherRef,
+        voucherRef: `AUTO-${String(index + 1).padStart(3, "0")}`,
         date: sLine.postedDate,
         payeeOrCustomer: activeBankName,
         memo: sLine.description,
@@ -335,45 +438,32 @@ export function BankReconciliationWorkspace({
         debitNgn: isDeposit ? amt : null,
         creditNgn: isDeposit ? null : amt,
       };
-
       createdEntries.push(newEntry);
       newMatches[sLine.id] = newEntry.id;
-      resolvedCount++;
     });
 
+    const remaining = statementLines.filter((l) => !newMatches[l.id]).length;
     setLedgerEntries((prev) => [...createdEntries, ...prev]);
     setMatchedPairs(newMatches);
     setSuccessNotice(
-      `✓ Automatically posted and matched ${resolvedCount} pending bank charges to GL 5140. Difference is now ₦0.00! Step 4 (Audit & Sign-Off) is unlocked!`,
+      `✓ Posted and matched ${createdEntries.length} ${groupLabel ? `${groupLabel.toLowerCase()} ` : ""}line${createdEntries.length === 1 ? "" : "s"} to their suggested accounts.` +
+        (remaining === 0 ? " Every line is matched: Step 4 (Audit & Sign-Off) is unlocked." : ` ${remaining} still to resolve.`),
     );
   };
 
-  // Toggle single match
-  const handleToggleMatch = (stmtId: string) => {
+  // Pair a bank line with a chosen book entry, then move on to the next unmatched line
+  const handleMatchPair = (stmtId: string, ledgerId: string) => {
+    setErrorMsg(null);
+    setMatchedPairs((prev) => ({ ...prev, [stmtId]: ledgerId }));
+    const entry = ledgerEntries.find((l) => l.id === ledgerId);
+    setSuccessNotice(`✓ Matched to ${entry?.voucherRef ?? "book entry"}${entry ? ` (${entry.payeeOrCustomer})` : ""}.`);
+    setSelectedLineId(nextUnmatchedAfter(stmtId));
+  };
+
+  const handleUnmatch = (stmtId: string) => {
     setMatchedPairs((prev) => {
       const next = { ...prev };
-      if (next[stmtId]) {
-        delete next[stmtId];
-      } else {
-        // Find first available ledger entry or create simple pairing
-        const sLine = statementLines.find((s) => s.id === stmtId);
-        if (!sLine) return prev;
-        const isDeposit = sLine.credit !== null && Number(sLine.credit) > 0;
-        const targetAmt = isDeposit ? sLine.credit : sLine.debit;
-
-        const candidate = ledgerEntries.find((l) => {
-          const isUsed = Object.values(next).includes(l.id);
-          if (isUsed) return false;
-          return isDeposit ? l.debitNgn === targetAmt : l.creditNgn === targetAmt;
-        });
-
-        if (candidate) {
-          next[stmtId] = candidate.id;
-        } else {
-          // Open quick post modal so the user can easily record it!
-          setQuickPostLine(sLine);
-        }
-      }
+      delete next[stmtId];
       return next;
     });
   };
@@ -382,8 +472,9 @@ export function BankReconciliationWorkspace({
   const handleQuickPostComplete = (newEntry: CompanyLedgerEntry, stmtId: string) => {
     setLedgerEntries((prev) => [newEntry, ...prev]);
     setMatchedPairs((prev) => ({ ...prev, [stmtId]: newEntry.id }));
+    if (selectedLineId === stmtId) setSelectedLineId(nextUnmatchedAfter(stmtId));
     setSuccessNotice(
-      `✓ Posted voucher ${newEntry.voucherRef} (₦${newEntry.debitNgn ?? newEntry.creditNgn}) to GL ${newEntry.glAccountCode} and reconciled statement line.`,
+      `✓ Posted voucher ${newEntry.voucherRef} (${formatNaira(ledgerSignedAmount(newEntry), { signed: true })}) to GL ${newEntry.glAccountCode} and reconciled statement line.`,
     );
   };
 
@@ -418,6 +509,136 @@ export function BankReconciliationWorkspace({
     });
   };
 
+  const renderPartnerPanel = (selectedLine: ParsedStatementLine) => (
+                        <>
+                          <div className="rounded-xl bg-surfaceAlt p-3 text-xs">
+                            <p className="font-semibold text-mutedInk">
+                              {matchedPairs[selectedLine.id] ? "Matched bank line" : "Finding a partner for"}
+                            </p>
+                            <div className="mt-1 flex items-start justify-between gap-3">
+                              <p className="min-w-0 font-medium text-ink">
+                                <span className="tabular-nums text-mutedInk">{formatStatementDate(selectedLine.postedDate)}</span> · {selectedLine.description}
+                              </p>
+                              <p
+                                className={`shrink-0 tabular-nums font-semibold ${
+                                  statementSignedAmount(selectedLine) > 0 ? "text-positive" : "text-ink"
+                                }`}
+                              >
+                                {formatNaira(statementSignedAmount(selectedLine), { signed: true })}
+                              </p>
+                            </div>
+                          </div>
+
+                          {matchedPairs[selectedLine.id] ? (
+                            (() => {
+                              const linked = ledgerEntries.find((l) => l.id === matchedPairs[selectedLine.id]);
+                              return linked
+                                ? renderLedgerCard(
+                                    linked,
+                                    <button
+                                      type="button"
+                                      onClick={() => handleUnmatch(selectedLine.id)}
+                                      className="mt-1 inline-flex min-h-[44px] items-center rounded-full bg-destructiveSoft px-3 text-sm font-medium text-destructiveSoftInk"
+                                    >
+                                      Unmatch
+                                    </button>,
+                                  )
+                                : null;
+                            })()
+                          ) : selectedCandidates.length > 0 ? (
+                            <>
+                              <p className="px-1 text-xs font-semibold text-mutedInk">
+                                {selectedCandidates.length} likely partner{selectedCandidates.length === 1 ? "" : "s"} in your books
+                              </p>
+                              {selectedCandidates.slice(0, 9).map((c, i) =>
+                                renderLedgerCard(
+                                  c.entry,
+                                  <button
+                                    type="button"
+                                    onClick={() => handleMatchPair(selectedLine.id, c.entry.id)}
+                                    className="mt-1 inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primaryHover"
+                                  >
+                                    <kbd className="nb-kbd nb-kbd--inverse" aria-hidden="true">{i + 1}</kbd>
+                                    Match this
+                                  </button>,
+                                  <span className="inline-flex flex-wrap items-center gap-1">
+                                    <span
+                                      className={`rounded-full px-1.5 py-0.5 text-xs font-semibold ${
+                                        c.fit === "exact" ? "bg-positiveSoft text-positiveSoftInk" : "bg-warningSoft text-warningSoftInk"
+                                      }`}
+                                    >
+                                      {c.fit === "exact" ? "Same amount" : "Close amount"}
+                                    </span>
+                                    {c.daysApart !== null ? (
+                                      <span className="text-xs text-mutedInk">
+                                        {c.daysApart === 0 ? "same day" : `${c.daysApart} day${c.daysApart === 1 ? "" : "s"} apart`}
+                                      </span>
+                                    ) : null}
+                                  </span>,
+                                ),
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setQuickPostLine(selectedLine)}
+                                className="inline-flex min-h-[44px] items-center px-1 text-xs font-semibold text-mutedInk underline-offset-2 hover:text-ink hover:underline"
+                              >
+                                None of these? Quick post it as a new voucher
+                              </button>
+                            </>
+                          ) : (
+                            <div className="rounded-2xl border border-dashed border-borderInteractive bg-surface p-5 text-center text-xs text-mutedInk">
+                              <p className="font-semibold text-ink">No book entry has this amount.</p>
+                              <p className="mt-1">
+                                Bank charges, interest and tax usually aren&apos;t in your books yet. Post a voucher for it.
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => setQuickPostLine(selectedLine)}
+                                className="mt-3 inline-flex min-h-[44px] items-center rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primaryHover"
+                              >
+                                Quick post this line
+                              </button>
+                            </div>
+                          )}
+                        </>
+  );
+
+  const renderLedgerCard = (lEntry: CompanyLedgerEntry, action?: ReactNode, note?: ReactNode) => {
+    const isMatched = usedLedgerIds.has(lEntry.id);
+    const signed = ledgerSignedAmount(lEntry);
+    return (
+      <div
+        key={lEntry.id}
+        className="relative overflow-hidden rounded-xl border border-borderSubtle bg-surface p-3 text-xs hover:border-borderInteractive"
+      >
+        {isMatched ? <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-positive" /> : null}
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-mutedInk">
+              <span className="tabular-nums font-semibold text-ink">{lEntry.voucherRef}</span>
+              <span className="tabular-nums">{formatStatementDate(lEntry.date)}</span>
+              {isMatched ? (
+                <span className="inline-flex items-center gap-0.5 font-semibold text-positiveSoftInk">
+                  <Check className="h-3 w-3" aria-hidden="true" /> Reconciled
+                </span>
+              ) : null}
+            </div>
+            <p className="font-semibold text-ink line-clamp-1">{lEntry.payeeOrCustomer}</p>
+            <p className="text-xs text-mutedInk line-clamp-2">{lEntry.memo}</p>
+            {note}
+          </div>
+          <div className="flex shrink-0 flex-col items-end text-right">
+            <p className={`text-sm tabular-nums font-semibold ${signed > 0 ? "text-positive" : "text-ink"}`}>
+              {formatNaira(signed, { signed: true })}
+            </p>
+            <span className="text-xs text-mutedInk">{signed > 0 ? "DR Cash" : "CR Cash"}</span>
+            {action ? <div>{action}</div> : null}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="min-h-screen bg-transparent text-ink">
       <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 pb-sticky-clearance sm:px-6 sm:py-10 lg:px-10">
@@ -438,7 +659,7 @@ export function BankReconciliationWorkspace({
           onTabChange={setActiveTab}
           tabsLabel="Reconciliation workspace tabs"
           actions={
-            mode === "pro" ? <Badge variant="outline">SHA-256 audit trail</Badge> : <Badge variant="secondary">Any Nigerian bank</Badge>
+            mode === "pro" ? <Badge variant="outline">SHA-256 audit trail</Badge> : undefined
           }
         />
 
@@ -475,6 +696,27 @@ export function BankReconciliationWorkspace({
 
         {activeTab === "reconcile" ? (
           <div className="space-y-3">
+            {totalStatementLines > 0 ? (
+              <div className="flex items-center gap-3 px-1 text-xs text-mutedInk">
+                <div
+                  role="progressbar"
+                  aria-label="Statement lines matched"
+                  aria-valuemin={0}
+                  aria-valuemax={totalStatementLines}
+                  aria-valuenow={matchedStatementCount}
+                  className="h-1.5 flex-1 overflow-hidden rounded-full bg-surfaceSubtle"
+                >
+                  <div
+                    className="h-full rounded-full bg-positive transition-[width] duration-500"
+                    style={{ width: `${matchPercentage}%` }}
+                  />
+                </div>
+                <span className="shrink-0 tabular-nums">
+                  {matchedStatementCount} of {totalStatementLines} matched
+                </span>
+              </div>
+            ) : null}
+
             {/* Guided 4-step workflow: dashboard progress steps (number, label, status line) */}
             <section aria-label="Reconciliation workflow steps">
               <ol className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
@@ -487,10 +729,7 @@ export function BankReconciliationWorkspace({
                       status: isStep1Done ? "Step 1 · Connected" : "Step 1 · Pending",
                       tone: isStep1Done ? "done" : "active",
                       lockedHint: "",
-                      onSelect: () => {
-                        setActiveTask("connect");
-                        setIsUploaderOpen(true);
-                      },
+                      onSelect: () => setActiveTask("connect"),
                     },
                     {
                       key: "match",
@@ -542,10 +781,10 @@ export function BankReconciliationWorkspace({
                         }}
                         className={`flex min-h-[56px] w-full items-center gap-3 rounded-2xl border px-4 py-2.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
                           isCurrent
-                            ? "border-borderSubtle bg-surface shadow-card"
+                            ? "border-ink bg-surface shadow-card"
                             : step.unlocked
-                              ? "border-transparent bg-surfaceAlt hover:bg-surfaceSubtle"
-                              : "cursor-not-allowed border-transparent bg-surfaceAlt opacity-60"
+                              ? "border-transparent bg-transparent hover:bg-surfaceAlt"
+                              : "cursor-not-allowed border-transparent bg-transparent opacity-50"
                         }`}
                       >
                         <span
@@ -567,7 +806,9 @@ export function BankReconciliationWorkspace({
                           )}
                         </span>
                         <span className="min-w-0">
-                          <span className="block text-sm font-semibold text-ink">{step.label}</span>
+                          <span className={`block text-sm font-semibold ${isCurrent ? "text-ink" : "text-mutedInk"}`}>
+                            {step.label}
+                          </span>
                           <span
                             className={`block text-xs ${
                               step.tone === "warning" ? "text-warningSoftInk" : "text-mutedInk"
@@ -650,7 +891,7 @@ export function BankReconciliationWorkspace({
                     </div>
                     <div className="flex items-center justify-between border-t border-borderSubtle pt-1">
                       <span className="text-mutedInk">Closing Balance:</span>
-                      <span className="tabular-nums font-semibold text-positive">₦{statementMeta?.closingBalanceNgn ?? "0.00"}</span>
+                      <span className="tabular-nums font-semibold text-ink">{formatNaira(statementMeta?.closingBalanceNgn)}</span>
                     </div>
                   </div>
                 </div>
@@ -698,221 +939,173 @@ export function BankReconciliationWorkspace({
                  ══════════════════════════════════════════════════════════ */
               <div className="space-y-3">
                 <h2 className="sr-only">Step 2: Smart Auto-Match Feeds</h2>
-                {/* 1. COMPACT 1-ROW BALANCING & SOURCE STRIP */}
+                {/* 1. BALANCE SUMMARY: statement vs books, and the difference that must reach ₦0.00 */}
                 <section
                   aria-label="Reconciliation summary metrics"
-                  className="rounded-2xl border border-borderSubtle bg-surface px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs"
+                  className="rounded-2xl border border-borderSubtle bg-surface p-4 shadow-sm"
                 >
-                  <div className="flex flex-wrap items-center gap-2 font-medium">
-                    <span className="h-2 w-2 rounded-full bg-night" aria-hidden="true" />
-                    <span className="font-semibold text-ink">{activeBankName}</span>
-                    <span className="text-mutedInk">&middot;</span>
-                    <span className="tabular-nums text-mutedInk">Acct: {activeAccountNumber}</span>
-                    <span className="text-mutedInk">&middot;</span>
-                    <span className="text-mutedInk">{activeAccountName}</span>
-                    <span className="text-mutedInk">&middot;</span>
-                    <span className="tabular-nums font-semibold text-positive">
-                      Ending: ₦{statementMeta?.closingBalanceNgn ?? "0.00"}
-                    </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-mutedInk">
+                    <p className="min-w-0">
+                      <span className="font-semibold text-ink">{activeBankName}</span>
+                      <span aria-hidden="true"> · </span>
+                      <span className="tabular-nums">{activeAccountNumber}</span>
+                      <span aria-hidden="true"> · </span>
+                      <span>{activeAccountName}</span>
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTask("connect")}
+                      className="inline-flex min-h-[32px] items-center gap-1 rounded-full px-2 font-semibold text-mutedInk hover:bg-surfaceAlt hover:text-ink"
+                    >
+                      <UploadCloud className="h-3.5 w-3.5" aria-hidden="true" />
+                      Change statement
+                    </button>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span className="text-positiveSoftInk tabular-nums font-semibold">
-                      Inflow: +₦{(Number(clearedDepositsKobo) / 100).toLocaleString("en-NG", { minimumFractionDigits: 2 })}
-                    </span>
-                    <span className="text-rose-700 tabular-nums font-semibold">
-                      Outflow: -₦{(Number(clearedWithdrawalsKobo) / 100).toLocaleString("en-NG", { minimumFractionDigits: 2 })}
-                    </span>
-
+                  <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                    <div className="rounded-xl bg-surfaceAlt p-3">
+                      <p className="text-xs font-medium text-mutedInk">Statement balance</p>
+                      <p className="mt-1 text-lg tabular-nums font-semibold text-ink">
+                        {formatNaira(statementMeta?.closingBalanceNgn)}
+                      </p>
+                      <p className="text-xs text-mutedInk">Ending balance per bank</p>
+                    </div>
+                    <div className="rounded-xl bg-surfaceAlt p-3">
+                      <p className="text-xs font-medium text-mutedInk">Matched in books</p>
+                      <p className="mt-1 text-lg tabular-nums font-semibold text-ink">
+                        {formatNaira(Number(clearedDepositsKobo - clearedWithdrawalsKobo) / 100)}
+                      </p>
+                      <p className="text-xs tabular-nums text-mutedInk">
+                        {formatNaira(Number(clearedDepositsKobo) / 100)} in · {formatNaira(Number(clearedWithdrawalsKobo) / 100)} out
+                      </p>
+                    </div>
                     <div
                       data-testid="reconciliation-balance-status"
                       role="status"
                       aria-live="polite"
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
- isBalanced ? "bg-surfaceSubtle text-ink" : "bg-amber-600 text-white"
- }`}
+                      className={`rounded-xl p-3 ${isBalanced ? "bg-positiveSoft text-positiveSoftInk" : "bg-warningSoft text-warningSoftInk"}`}
                     >
-                      {isBalanced ? (
-                        <>
-                          <Check className="h-3 w-3" aria-hidden="true" />
-                          <span>Balanced (₦0.00)</span>
-                        </>
-                      ) : (
-                        <>
-                          <AlertCircle className="h-3 w-3" aria-hidden="true" />
-                          <span>Variance: ₦{(Number(varianceKobo) / 100).toFixed(2)}</span>
-                        </>
-                      )}
+                      <p className="flex items-center gap-1 text-xs font-semibold">
+                        {isBalanced ? (
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        Difference
+                      </p>
+                      <p className="mt-1 text-2xl tabular-nums font-semibold">
+                        {formatNaira(isBalanced ? 0 : Number(varianceKobo) / 100)}
+                      </p>
+                      <p className="text-xs">
+                        {isBalanced ? "Balanced: ready for sign-off" : "Reaches ₦0.00 when every line is matched"}
+                      </p>
                     </div>
                   </div>
                 </section>
 
-                {/* 2. COMPACT TOOLBAR (Direct Actions + Filters + Search) */}
-                <div className="rounded-2xl border border-borderSubtle bg-surface p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2.5 text-xs">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleAutoMatch}
-                      className=" inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primaryHover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                    >
-                      <Sparkles className="h-3.5 w-3.5 text-emerald-200" aria-hidden="true" />
-                      <span>⚡ 1-Click Auto-Match Feed</span>
-                    </button>
+                {/* 2. ONE-ROW TOOLBAR: auto-match, status, type, search */}
+                <div className="rounded-2xl border border-borderSubtle bg-surface p-2.5 shadow-sm flex flex-wrap items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={handleAutoMatch}
+                    className=" inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primaryHover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  >
+                    <Sparkles className="h-4 w-4" aria-hidden="true" />
+                    <span>Auto-match</span>
+                  </button>
 
-                    {/* Status Filter */}
-                    <div
-                      role="group"
-                      aria-label="Filter by match status"
-                      className="inline-flex rounded-full border border-borderSubtle bg-surfaceSubtle/70 p-0.5 font-semibold"
-                    >
+                  <div
+                    role="group"
+                    aria-label="Filter by match status"
+                    className="inline-flex rounded-full border border-borderSubtle bg-surfaceSubtle/70 p-0.5 font-semibold"
+                  >
+                    {(
+                      [
+                        ["UNMATCHED", `Unmatched (${unmatchedStatementCount})`],
+                        ["MATCHED", `Matched (${matchedStatementCount})`],
+                        ["ALL", `All (${totalStatementLines})`],
+                      ] as const
+                    ).map(([value, label]) => (
                       <button
+                        key={value}
                         type="button"
-                        onClick={() => setStatusFilter("ALL")}
+                        aria-pressed={statusFilter === value}
+                        onClick={() => setStatusFilter(value)}
                         className={`min-h-[44px] rounded-full px-3 py-1 transition ${
- statusFilter === "ALL" ? "bg-surface text-ink shadow-sm" : "text-mutedInk"
- }`}
+                          statusFilter === value ? "bg-surface text-ink shadow-sm" : "text-mutedInk hover:text-ink"
+                        }`}
                       >
-                        All ({totalStatementLines})
+                        {label}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setStatusFilter("UNMATCHED")}
-                        className={`min-h-[44px] rounded-full px-3 py-1 transition ${
- statusFilter === "UNMATCHED" ? "bg-surface text-ink shadow-sm" : "text-mutedInk"
- }`}
-                      >
-                        Unmatched ({unmatchedStatementCount})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setStatusFilter("MATCHED")}
-                        className={`min-h-[44px] rounded-full px-3 py-1 transition ${
- statusFilter === "MATCHED" ? "bg-surface text-ink shadow-sm" : "text-mutedInk"
- }`}
-                      >
-                        Matched ({matchedStatementCount})
-                      </button>
-                    </div>
-
-                    {/* Direction Filter */}
-                    <div
-                      role="group"
-                      aria-label="Filter by transaction direction"
-                      className="inline-flex rounded-full border border-borderSubtle bg-surfaceSubtle/70 p-0.5 font-semibold"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setDirectionFilter("ALL")}
-                        className={`min-h-[44px] rounded-full px-2.5 py-1 transition ${
- directionFilter === "ALL" ? "bg-surface text-ink shadow-sm" : "text-mutedInk"
- }`}
-                      >
-                        All Types
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDirectionFilter("INFLOW")}
-                        className={`min-h-[44px] rounded-full px-2.5 py-1 transition ${
- directionFilter === "INFLOW" ? "bg-surface text-ink shadow-sm" : "text-mutedInk"
- }`}
-                      >
-                        Deposits (+)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDirectionFilter("OUTFLOW")}
-                        className={`min-h-[44px] rounded-full px-2.5 py-1 transition ${
- directionFilter === "OUTFLOW" ? "bg-surface text-ink shadow-sm" : "text-mutedInk"
- }`}
-                      >
-                        Withdrawals (-)
-                      </button>
-                    </div>
+                    ))}
                   </div>
 
-                  {/* Search Bar + Uploader Drawer Button */}
-                  <div className="flex items-center gap-2 flex-1 max-w-sm min-w-[200px]">
-                    <div className="relative flex-1">
-                      <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-mutedInk" />
-                      <input
-                        type="text"
-                        placeholder="Search narrative, amount, date..."
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full min-h-[44px] rounded-full border border-borderInteractive bg-surface pl-8 pr-3 text-sm text-ink placeholder-mutedInk focus:border-ink focus:outline-none"
-                      />
-                    </div>
+                  <label htmlFor="reconcile-direction-filter" className="sr-only">
+                    Filter by money in or out
+                  </label>
+                  <select
+                    id="reconcile-direction-filter"
+                    value={directionFilter}
+                    onChange={(e) => setDirectionFilter(e.target.value as "ALL" | "INFLOW" | "OUTFLOW")}
+                    className="min-h-[44px] rounded-full border border-borderInteractive bg-surface px-3 text-sm font-medium text-ink focus:border-ink focus:outline-none"
+                  >
+                    <option value="ALL">All types</option>
+                    <option value="INFLOW">Money in (+)</option>
+                    <option value="OUTFLOW">Money out (−)</option>
+                  </select>
 
-                    <button
-                      type="button"
-                      onClick={() => setIsUploaderOpen((prev) => !prev)}
-                      title="Upload PDF Statement"
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-borderInteractive bg-surface px-3 py-1 text-sm font-medium text-ink hover:bg-surfaceAlt shrink-0"
-                    >
-                      <UploadCloud className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
-                      <span className="hidden sm:inline">{isUploaderOpen ? "Hide Upload" : "Upload PDF"}</span>
-                      {isUploaderOpen ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-                    </button>
+                  <div className="relative min-w-[200px] flex-1">
+                    <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-mutedInk" aria-hidden="true" />
+                    <label htmlFor="reconcile-search" className="sr-only">
+                      Search statement lines
+                    </label>
+                    <input
+                      id="reconcile-search"
+                      type="search"
+                      placeholder="Search narrative, amount, date..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="w-full min-h-[44px] rounded-full border border-borderInteractive bg-surface pl-8 pr-3 text-sm text-ink placeholder-mutedInk focus:border-ink focus:outline-none"
+                    />
                   </div>
                 </div>
 
-                {/* Collapsible Uploader Drawer */}
-                <AnimatePresence>
-                  {isUploaderOpen && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: "auto" }}
-                      exit={{ opacity: 0, height: 0 }}
-                      transition={{ duration: 0.15 }}
-                      className="rounded-2xl border border-borderSubtle bg-surface p-3 shadow-sm overflow-hidden"
-                    >
-                      <BankStatementUploader
-                        statementMetadata={statementMeta}
-                        onStatementLoaded={(meta, lines) => {
-                          setStatementMeta(meta);
-                          setStatementLines(lines);
-                          setSuccessNotice(`✓ Loaded ${meta.bankName} statement (${lines.length} lines parsed cleanly).`);
-                          setIsUploaderOpen(false);
-                        }}
-                        onResetStatement={() => {
-                          setStatementMeta(null);
-                          setStatementLines([]);
-                          setMatchedPairs({});
-                          setActiveTask("connect");
-                        }}
-                      />
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                <p className="hidden px-1 text-xs text-mutedInk md:block" aria-hidden="true">
+                  Select a bank line to see its likely partners. Keys: <kbd className="nb-kbd">↑</kbd>{" "}
+                  <kbd className="nb-kbd">↓</kbd> move · <kbd className="nb-kbd">M</kbd> match top suggestion ·{" "}
+                  <kbd className="nb-kbd">1</kbd>–<kbd className="nb-kbd">9</kbd> pick a suggestion ·{" "}
+                  <kbd className="nb-kbd">P</kbd> quick post · <kbd className="nb-kbd">U</kbd> unmatch ·{" "}
+                  <kbd className="nb-kbd">Esc</kbd> clear
+                </p>
 
-                {/* 3. SIDE-BY-SIDE SPLIT MATCHING FEEDS (Scroll-Contained, Zero Page Scrolling) */}
-                <div className="grid gap-3 lg:grid-cols-2">
+                {/* 3. PICK A LINE (left, scrolls with the page) → PICK ITS PARTNER (right, stays in view) */}
+                <div className="grid items-start gap-3 lg:grid-cols-2">
                   {/* Left Pane: Bank Statement Feed */}
                   <div className="space-y-2">
                     <div className="flex items-center justify-between px-1 text-xs">
                       <div className="flex items-center gap-2">
-                        <h3 className="font-semibold text-ink">
-                          Bank Statement Feed
-                        </h3>
-                        <span className="rounded-full bg-surfaceSubtle px-2 py-0.5 text-xs font-semibold text-mutedInk">
+                        <h3 className="whitespace-nowrap font-semibold text-ink">Bank Statement Feed</h3>
+                        <span className="whitespace-nowrap rounded-full bg-surfaceSubtle px-2 py-0.5 text-xs font-semibold text-mutedInk">
                           {filteredStatementLines.length} shown
                         </span>
                       </div>
-                      <span className="text-xs text-mutedInk">
+                      <span className="hidden truncate text-xs text-mutedInk xl:inline">
                         Source: {statementMeta?.bankName ?? "Verified Statement"}
                       </span>
                     </div>
 
-                    <div className="space-y-2 h-[340px] max-h-[340px] overflow-y-auto pr-1">
+                    <div className="space-y-2">
                       {filteredStatementLines.length === 0 ? (
                         <div className="rounded-2xl border border-dashed border-borderInteractive bg-surface p-6 text-center text-xs text-mutedInk">
-                          No statement transactions match your filter criteria.
+                          {statusFilter === "UNMATCHED" && unmatchedStatementCount === 0
+                            ? "Every bank line is matched. Move on to the next step."
+                            : "No statement transactions match your filter criteria."}
                         </div>
                       ) : (
                         filteredStatementLines.map((line) => {
                           const isMatched = Boolean(matchedPairs[line.id]);
-                          const isDeposit = line.credit !== null && Number(line.credit) > 0;
-                          const amountStr = isDeposit ? line.credit : line.debit;
+                          const isSelected = selectedLineId === line.id;
+                          const signed = statementSignedAmount(line);
                           const linkedLedgerId = matchedPairs[line.id];
                           const linkedLedger = linkedLedgerId
                             ? ledgerEntries.find((l) => l.id === linkedLedgerId)
@@ -922,69 +1115,93 @@ export function BankReconciliationWorkspace({
                             <motion.div
                               key={line.id}
                               layout
-                              className={` rounded-xl border p-2.5 text-xs ${
- isMatched
- ? "border-positive/30 bg-surface shadow-xs"
- : "border-borderSubtle bg-surface hover:border-borderInteractive"
- }`}
+                              ref={(el: HTMLDivElement | null) => {
+                                if (el) statementRowRefs.current.set(line.id, el);
+                                else statementRowRefs.current.delete(line.id);
+                              }}
+                              className={`group relative scroll-mb-24 scroll-mt-24 overflow-hidden rounded-xl border bg-surface p-3 text-xs transition-colors ${
+                                isSelected
+                                  ? "border-ink shadow-card ring-1 ring-ink"
+                                  : "border-borderSubtle hover:border-borderInteractive"
+                              }`}
                             >
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="flex items-start gap-2.5 min-w-0">
+                              {isMatched ? (
+                                <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-positive" />
+                              ) : null}
+                              <div className="flex items-start justify-between gap-3">
+                                <button
+                                  type="button"
+                                  aria-pressed={isSelected}
+                                  onClick={() => setSelectedLineId(isSelected ? null : line.id)}
+                                  className="flex min-w-0 flex-1 items-start gap-2.5 rounded-lg text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                                >
                                   <ReconcileIconBadge category={line.category} size="sm" />
-                                  <div className="space-y-0.5 min-w-0">
-                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                      <span className="font-semibold text-ink">{line.postedDate}</span>
+                                  <span className="block min-w-0 space-y-0.5">
+                                    <span className="flex flex-wrap items-center gap-x-2 text-mutedInk">
+                                      <span className="tabular-nums">{formatStatementDate(line.postedDate)}</span>
                                       {isMatched ? (
-                                        <span className="inline-flex items-center gap-0.5 rounded-full bg-positiveSoft px-1.5 py-0.5 text-xs font-semibold text-positiveSoftInk">
-                                          <Check className="h-2.5 w-2.5" /> Matched
+                                        <span className="inline-flex items-center gap-0.5 font-semibold text-positiveSoftInk">
+                                          <Check className="h-3 w-3" aria-hidden="true" /> Matched
                                         </span>
-                                      ) : (
-                                        <span className="inline-flex items-center rounded-full bg-warningSoft px-1.5 py-0.5 text-xs font-semibold text-warningSoftInk">
-                                          Unmatched
-                                        </span>
-                                      )}
-                                    </div>
-                                    <p className="text-xs text-ink font-medium leading-tight truncate max-w-[280px]">
+                                      ) : null}
+                                    </span>
+                                    <span className="block text-sm font-medium leading-snug text-ink line-clamp-2 break-words">
                                       {line.description}
-                                    </p>
+                                    </span>
                                     {linkedLedger ? (
-                                      <p className="text-xs font-semibold text-positive truncate">
-                                        Linked: {linkedLedger.voucherRef} ({linkedLedger.payeeOrCustomer})
-                                      </p>
+                                      <span className="block truncate text-xs text-mutedInk">
+                                        Linked to{" "}
+                                        <span className="font-semibold text-ink">{linkedLedger.voucherRef}</span> ·{" "}
+                                        {linkedLedger.payeeOrCustomer}
+                                      </span>
                                     ) : null}
-                                  </div>
-                                </div>
+                                  </span>
+                                </button>
 
-                                <div className="text-right shrink-0">
-                                  <p className={`tabular-nums font-semibold ${isDeposit ? "text-positive" : "text-ink"}`}>
-                                    {isDeposit ? `+₦${amountStr}` : `-₦${amountStr}`}
+                                <div className="flex shrink-0 flex-col items-end gap-1 text-right">
+                                  <p className={`text-sm tabular-nums font-semibold ${signed > 0 ? "text-positive" : "text-ink"}`}>
+                                    {formatNaira(signed, { signed: true })}
                                   </p>
-                                  <div className="mt-1 flex items-center justify-end gap-1">
+                                  {isMatched ? (
                                     <button
                                       type="button"
-                                      onClick={() => handleToggleMatch(line.id)}
-                                      className={`inline-flex min-h-[44px] items-center rounded-full px-2.5 text-sm font-medium transition ${
- isMatched
- ? "border border-transparent bg-destructiveSoft text-destructiveSoftInk hover:bg-destructiveSoft"
- : "bg-primary text-primary-foreground hover:bg-primaryHover"
- }`}
+                                      onClick={() => handleUnmatch(line.id)}
+                                      className="inline-flex min-h-[44px] items-center rounded-full px-2 text-xs font-semibold text-mutedInk underline-offset-2 hover:text-destructiveSoftInk hover:underline"
                                     >
-                                      {isMatched ? "Unmatch" : "Match"}
+                                      Unmatch
                                     </button>
-
-                                    {!isMatched ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => setQuickPostLine(line)}
-                                        title="Quick post bank item to company books"
-                                        className="inline-flex min-h-[44px] items-center rounded-full border border-borderInteractive bg-surface px-2.5 text-sm font-medium text-ink hover:bg-surfaceAlt"
-                                      >
-                                        + Quick Post
-                                      </button>
-                                    ) : null}
-                                  </div>
+                                  ) : null}
                                 </div>
                               </div>
+                              {!isMatched ? (
+                                <div
+                                  className={`mt-2 items-center justify-end gap-1 border-t border-borderSubtle pt-2 ${
+                                    isSelected ? "flex" : "flex md:hidden"
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedLineId(line.id)}
+                                    aria-label={`Match ${line.description}`}
+                                    className="inline-flex min-h-[44px] items-center rounded-full border border-borderInteractive bg-surface px-3 text-sm font-medium text-ink hover:border-ink"
+                                  >
+                                    Match
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setQuickPostLine(line)}
+                                    title="Quick post bank item to company books"
+                                    className="inline-flex min-h-[44px] items-center rounded-full px-2.5 text-sm font-medium text-mutedInk hover:bg-surfaceAlt hover:text-ink"
+                                  >
+                                    + Quick Post
+                                  </button>
+                                </div>
+                              ) : null}
+                              {isSelected && !isWideLayout ? (
+                                <div className="mt-2 space-y-2 border-t border-borderSubtle pt-2">
+                                  {renderPartnerPanel(line)}
+                                </div>
+                              ) : null}
                             </motion.div>
                           );
                         })
@@ -992,100 +1209,81 @@ export function BankReconciliationWorkspace({
                     </div>
                   </div>
 
-                  {/* Right Pane: Company Ledger Entries */}
-                  <div className="space-y-2">
+                  {/* Right Pane: Company Ledger Books (partners for the selected line) */}
+                  <div className="space-y-2 lg:sticky lg:top-20">
                     <div className="flex items-center justify-between px-1 text-xs">
                       <div className="flex items-center gap-2">
-                        <h3 className="font-semibold text-ink">
-                          Company Ledger Books
-                        </h3>
+                        <h3 className="font-semibold text-ink">Company Ledger Books</h3>
                         <span className="rounded-full bg-surfaceSubtle px-2 py-0.5 text-xs font-semibold text-mutedInk">
                           {ledgerEntries.length} entries
                         </span>
                       </div>
-                      <span className="text-xs text-mutedInk">
-                        NairaBooks General Ledger
-                      </span>
+                      {selectedLine && isWideLayout ? (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedLineId(null)}
+                          className="inline-flex min-h-[44px] items-center rounded-full px-2 text-xs font-semibold text-mutedInk hover:text-ink"
+                        >
+                          Clear selection
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          aria-pressed={showReconciledLedger}
+                          onClick={() => setShowReconciledLedger((v) => !v)}
+                          className="inline-flex min-h-[44px] items-center rounded-full px-2 text-xs font-semibold text-mutedInk hover:text-ink"
+                        >
+                          {showReconciledLedger ? "Hide reconciled" : `Show reconciled (${usedLedgerIds.size})`}
+                        </button>
+                      )}
                     </div>
 
-                    <div className="space-y-2 h-[340px] max-h-[340px] overflow-y-auto pr-1">
-                      {ledgerEntries.map((lEntry) => {
-                        const isMatched = Object.values(matchedPairs).includes(lEntry.id);
-                        const isDebitInflow = lEntry.debitNgn !== null && Number(lEntry.debitNgn) > 0;
-                        const amountStr = isDebitInflow ? lEntry.debitNgn : lEntry.creditNgn;
-
-                        return (
-                          <div
-                            key={lEntry.id}
-                            className={` rounded-xl border p-2.5 text-xs ${
- isMatched
- ? "border-positive/30 bg-surface shadow-xs"
- : "border-borderSubtle bg-surface hover:border-borderInteractive"
- }`}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="space-y-0.5 min-w-0">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="tabular-nums font-semibold text-ink">{lEntry.voucherRef}</span>
-                                  <span className="text-xs text-mutedInk">{lEntry.date}</span>
-                                  {isMatched ? (
-                                    <span className="inline-flex items-center gap-0.5 rounded-full bg-positiveSoft px-1.5 py-0.5 text-xs font-semibold text-positiveSoftInk">
-                                      <Check className="h-2.5 w-2.5" /> Reconciled
-                                    </span>
-                                  ) : (
-                                    <span className="inline-flex items-center rounded-full bg-warningSoft px-1.5 py-0.5 text-xs font-semibold text-warningSoftInk">
-                                      Pending
-                                    </span>
-                                  )}
-                                </div>
-                                <p className="font-semibold text-ink truncate max-w-[280px]">
-                                  {lEntry.payeeOrCustomer}
-                                </p>
-                                <p className="text-xs text-mutedInk truncate max-w-[280px]">
-                                  {lEntry.memo}
-                                </p>
-                              </div>
-
-                              <div className="text-right shrink-0">
-                                <p className={`tabular-nums font-semibold ${isDebitInflow ? "text-positive" : "text-ink"}`}>
-                                  {isDebitInflow ? `+₦${amountStr}` : `-₦${amountStr}`}
-                                </p>
-                                <span className="text-xs text-mutedInk">
-                                  {isDebitInflow ? "DR Cash Asset" : "CR Cash Asset"}
-                                </span>
-                              </div>
+                    <div className="space-y-2 pr-1 lg:max-h-[calc(100vh-12rem)] lg:overflow-y-auto">
+                      {selectedLine && isWideLayout ? (
+                        renderPartnerPanel(selectedLine)
+                      ) : (
+                        (() => {
+                          const visibleLedger = showReconciledLedger
+                            ? ledgerEntries
+                            : ledgerEntries.filter((l) => !usedLedgerIds.has(l.id));
+                          return visibleLedger.length === 0 ? (
+                            <div className="rounded-2xl border border-dashed border-borderInteractive bg-surface p-6 text-center text-xs text-mutedInk">
+                              <p className="font-semibold text-ink">Every book entry is matched.</p>
+                              <p className="mt-1">Select a bank line on the left to find or post its partner.</p>
                             </div>
-                          </div>
-                        );
-                      })}
+                          ) : (
+                            visibleLedger.map((lEntry) => renderLedgerCard(lEntry))
+                          );
+                        })()
+                      )}
                     </div>
                   </div>
                 </div>
 
-                {/* Step 2 Bottom Navigation */}
-                <div className="flex items-center justify-between rounded-xl border border-borderSubtle bg-surface p-2.5 shadow-sm text-xs">
+                {/* Step 2 footer: stays pinned to the bottom of the screen */}
+                <div className="sticky bottom-3 z-20 flex items-center justify-between gap-2 rounded-2xl border border-borderSubtle bg-surface/95 p-2.5 text-xs shadow-card backdrop-blur">
                   <button
                     type="button"
                     onClick={() => setActiveTask("connect")}
                     className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-borderInteractive bg-surface px-4 py-1.5 font-semibold text-ink hover:bg-surfaceAlt"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Step 1: Statement Source</span>
+                    <span>Statement source</span>
                   </button>
 
                   <div className="flex items-center gap-3">
-                    <span className="text-mutedInk">
-                      {unmatchedStatementCount} unmatched lines remaining
+                    <span className="hidden text-mutedInk sm:inline">
+                      {unmatchedStatementCount} unmatched {unmatchedStatementCount === 1 ? "line" : "lines"} left
                     </span>
                     <button
                       type="button"
                       onClick={() => {
                         setActiveTask("resolve");
-                        setStatusFilter("UNMATCHED");
+                        setSelectedLineId(null);
                       }}
                       className=" inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-primary px-5 py-2 font-semibold text-primary-foreground hover:bg-primaryHover"
                     >
-                      <span>Proceed to Step 3: Resolve Unmatched ({unmatchedStatementCount} Pending)</span>
+                      <span>Next: Resolve unmatched ({unmatchedStatementCount})</span>
                       <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                   </div>
@@ -1110,7 +1308,7 @@ export function BankReconciliationWorkspace({
                       <p className="text-xs text-warningSoftInk">
                         {unmatchedStatementCount === 0
                           ? "All statement lines are reconciled! Proceed to Step 4 for CAMA 2020 Audit Sign-Off."
-                          : `${unmatchedStatementCount} statement items need ledger vouchers to eliminate variance.`}
+                          : `${unmatchedStatementCount} statement items need ledger vouchers to eliminate variance. Each group posts to the account shown on its lines.`}
                       </p>
                     </div>
                   </div>
@@ -1118,104 +1316,127 @@ export function BankReconciliationWorkspace({
                   {unmatchedStatementCount > 0 ? (
                     <button
                       type="button"
-                      onClick={handleResolveAllRemainingFees}
-                      className=" inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-primary px-4 py-2 font-semibold text-primary-foreground hover:bg-primaryHover"
+                      onClick={() => handlePostLines(unmatchedStatementLines)}
+                      className=" inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-borderInteractive bg-surface px-4 py-2 font-semibold text-ink hover:bg-surfaceAlt"
                     >
-                      <Zap className="h-3.5 w-3.5 text-emerald-200" aria-hidden="true" />
-                      <span>⚡ 1-Click Resolve All Remaining Bank Charges ({unmatchedStatementCount})</span>
+                      <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Post all remaining ({unmatchedStatementCount})</span>
                     </button>
                   ) : (
                     <span className="inline-flex items-center gap-1 rounded-full bg-positiveSoft px-3 py-1 font-semibold text-positiveSoftInk">
-                      <Check className="h-3.5 w-3.5" />
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Zero Pending Items</span>
                     </span>
                   )}
                 </section>
 
-                {/* Unmatched statement lines list (Scroll-Contained) */}
-                <div className="space-y-2 h-[360px] max-h-[360px] overflow-y-auto pr-1">
-                  {unmatchedStatementLines.length === 0 ? (
-                    <motion.div
-                      initial={{ opacity: 0, scale: 0.98 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      className="rounded-2xl bg-positiveSoft p-6 text-center space-y-2"
+                {unmatchedStatementLines.length === 0 ? (
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.98 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    className="rounded-2xl bg-positiveSoft p-6 text-center space-y-2"
+                  >
+                    <div className="mx-auto inline-flex h-10 w-10 items-center justify-center rounded-xl bg-surfaceSubtle text-ink">
+                      <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+                    </div>
+                    <h3 className="text-sm font-semibold text-positive">
+                      All Unmatched Items Successfully Reconciled!
+                    </h3>
+                    <p className="text-xs text-positiveSoftInk max-w-md mx-auto">
+                      Every transaction from your verified bank statement has a corresponding double-entry voucher in your General Ledger.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTask("audit")}
+                      className=" inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-primary px-5 py-2 text-sm font-medium text-primary-foreground hover:bg-primaryHover"
                     >
-                      <div className="mx-auto inline-flex h-10 w-10 items-center justify-center rounded-xl bg-surfaceSubtle text-ink">
-                        <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-                      </div>
-                      <h3 className="text-sm font-semibold text-positive">
-                        All Unmatched Items Successfully Reconciled!
-                      </h3>
-                      <p className="text-xs text-positiveSoftInk max-w-md mx-auto">
-                        Every transaction from your verified bank statement has a corresponding double-entry voucher in your General Ledger.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTask("audit")}
-                        className=" inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-primary px-5 py-2 text-sm font-medium text-primary-foreground hover:bg-primaryHover"
-                      >
-                        <span>Proceed to Step 4: Audit &amp; Sign-Off</span>
-                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    </motion.div>
-                  ) : (
-                    unmatchedStatementLines.map((line) => {
-                      const isDeposit = line.credit !== null && Number(line.credit) > 0;
-                      const amountStr = isDeposit ? line.credit : line.debit;
+                      <span>Proceed to Step 4: Audit &amp; Sign-Off</span>
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </motion.div>
+                ) : (
+                  <div className="space-y-3">
+                    {resolveGroups.map((group) => {
+                      const groupTotal = group.lines.reduce((sum, l) => sum + statementSignedAmount(l), 0);
+                      const glCodes = [...new Set(group.lines.map((l) => `${l.defaultGlCode} — ${l.defaultGlName}`))];
                       return (
-                        <div
-                          key={line.id}
-                          className=" rounded-xl border border-borderSubtle bg-surface p-2.5 text-xs hover:border-borderInteractive"
+                        <section
+                          key={group.key}
+                          aria-label={`${group.label}: ${group.lines.length} unmatched`}
+                          className="rounded-2xl border border-borderSubtle bg-surface shadow-sm"
                         >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex items-start gap-2 min-w-0">
-                              <ReconcileIconBadge category={line.category} size="sm" />
-                              <div className="space-y-0.5 min-w-0">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="font-semibold text-ink">{line.postedDate}</span>
-                                  <span className="rounded-full bg-warningSoft px-1.5 py-0.5 text-xs font-semibold text-warningSoftInk">
-                                    Pending Voucher
-                                  </span>
-                                </div>
-                                <p className="font-medium text-ink truncate max-w-[360px]">
-                                  {line.description}
-                                </p>
-                                <p className="text-xs tabular-nums text-mutedInk">
-                                  Suggested GL Offset: {line.defaultGlCode} — {line.defaultGlName}
-                                </p>
-                              </div>
-                            </div>
-
-                            <div className="text-right shrink-0">
-                              <p className={`tabular-nums font-semibold ${isDeposit ? "text-positive" : "text-ink"}`}>
-                                {isDeposit ? `+₦${amountStr}` : `-₦${amountStr}`}
+                          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-borderSubtle px-3 py-2.5 text-xs">
+                            <div className="min-w-0">
+                              <h3 className="text-sm font-semibold text-ink">
+                                {group.label}{" "}
+                                <span className="ml-1 rounded-full bg-surfaceSubtle px-2 py-0.5 text-xs font-semibold text-mutedInk">
+                                  {group.lines.length}
+                                </span>
+                              </h3>
+                              <p className="truncate text-xs text-mutedInk">
+                                Posts to {glCodes.length === 1 ? glCodes[0] : `${glCodes.length} accounts`} · total{" "}
+                                <span className="tabular-nums font-semibold text-ink">
+                                  {formatNaira(groupTotal, { signed: true })}
+                                </span>
                               </p>
-                              <div className="mt-1">
-                                <button
-                                  type="button"
-                                  onClick={() => setQuickPostLine(line)}
-                                  className="inline-flex min-h-[44px] items-center rounded-full border border-borderInteractive bg-surface px-3 text-sm font-medium text-ink hover:bg-surfaceAlt"
-                                >
-                                  + Quick Post
-                                </button>
-                              </div>
                             </div>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
+                            <button
+                              type="button"
+                              onClick={() => handlePostLines(group.lines, group.label)}
+                              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primaryHover"
+                            >
+                              Post all {group.lines.length}
+                              <span className="sr-only"> {group.label.toLowerCase()} lines</span>
+                            </button>
+                          </header>
 
-                {/* Step 3 Bottom Navigation Bar */}
-                <div className="flex items-center justify-between rounded-xl border border-borderSubtle bg-surface p-2.5 shadow-sm text-xs">
+                          <ul className="divide-y divide-borderSubtle">
+                            {group.lines.map((line) => {
+                              return (
+                                <li key={line.id} className="flex items-start justify-between gap-2 px-3 py-2 text-xs">
+                                  <div className="flex min-w-0 items-start gap-2">
+                                    <ReconcileIconBadge category={line.category} size="sm" />
+                                    <div className="min-w-0 space-y-0.5">
+                                      <span className="tabular-nums text-mutedInk">{formatStatementDate(line.postedDate)}</span>
+                                      <p className="text-sm font-medium leading-snug text-ink line-clamp-2 break-words">{line.description}</p>
+                                      {glCodes.length > 1 ? (
+                                        <p className="text-xs tabular-nums text-mutedInk">
+                                          Suggested GL Offset: {line.defaultGlCode} — {line.defaultGlName}
+                                        </p>
+                                      ) : null}
+                                    </div>
+                                  </div>
+                                  <div className="shrink-0 text-right">
+                                    <p className={`text-sm tabular-nums font-semibold ${statementSignedAmount(line) > 0 ? "text-positive" : "text-ink"}`}>
+                                      {formatNaira(statementSignedAmount(line), { signed: true })}
+                                    </p>
+                                    <button
+                                      type="button"
+                                      onClick={() => setQuickPostLine(line)}
+                                      className="mt-1 inline-flex min-h-[44px] items-center rounded-full border border-borderInteractive bg-surface px-3 text-sm font-medium text-ink hover:bg-surfaceAlt"
+                                    >
+                                      + Quick Post
+                                    </button>
+                                  </div>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </section>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Step 3 footer: stays pinned to the bottom of the screen */}
+                <div className="sticky bottom-3 z-20 flex items-center justify-between gap-2 rounded-2xl border border-borderSubtle bg-surface/95 p-2.5 text-xs shadow-card backdrop-blur">
                   <button
                     type="button"
                     onClick={() => setActiveTask("match")}
                     className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-borderInteractive bg-surface px-4 py-1.5 font-semibold text-ink hover:bg-surfaceAlt"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Back to Step 2: Smart Matching</span>
+                    <span>Back to matching</span>
                   </button>
 
                   <button
@@ -1290,7 +1511,7 @@ export function BankReconciliationWorkspace({
                         Bank Ending Balance
                       </span>
                       <p className="mt-1 tabular-nums text-lg font-semibold text-ink">
-                        ₦{statementMeta?.closingBalanceNgn ?? "0.00"}
+                        {formatNaira(statementMeta?.closingBalanceNgn)}
                       </p>
                       <p className="text-xs text-mutedInk">Per verified statement feed</p>
                     </div>
@@ -1300,7 +1521,7 @@ export function BankReconciliationWorkspace({
                         Cleared Inflows
                       </span>
                       <p className="mt-1 tabular-nums text-lg font-semibold text-positive">
-                        +₦{(Number(clearedDepositsKobo) / 100).toLocaleString("en-NG", { minimumFractionDigits: 2 })}
+                        {formatNaira(Number(clearedDepositsKobo) / 100, { signed: true })}
                       </p>
                       <p className="text-xs text-positiveSoftInk">Receipts &amp; customer credits</p>
                     </div>
@@ -1310,7 +1531,7 @@ export function BankReconciliationWorkspace({
                         Cleared Outflows
                       </span>
                       <p className="mt-1 tabular-nums text-lg font-semibold text-rose-700">
-                        -₦{(Number(clearedWithdrawalsKobo) / 100).toLocaleString("en-NG", { minimumFractionDigits: 2 })}
+                        {formatNaira(-Number(clearedWithdrawalsKobo) / 100)}
                       </p>
                       <p className="text-xs text-rose-700">Vendor bills &amp; bank charges</p>
                     </div>
@@ -1375,15 +1596,13 @@ export function BankReconciliationWorkspace({
                             </thead>
                             <tbody className="divide-y divide-borderSubtle">
                               {statementLines.map((line) => {
-                                const isDeposit = line.credit !== null && Number(line.credit) > 0;
-                                const amt = isDeposit ? line.credit : line.debit;
                                 return (
                                   <tr key={line.id} className="hover:bg-positiveSoft">
-                                    <td className="p-2.5 tabular-nums text-xs">{line.postedDate}</td>
+                                    <td className="p-2.5 tabular-nums text-xs">{formatStatementDate(line.postedDate)}</td>
                                     <td className="p-2.5 font-medium text-ink">{line.description}</td>
                                     <td className="p-2.5 tabular-nums text-xs text-mutedInk">{line.defaultGlCode}</td>
-                                    <td className={`p-2.5 text-right tabular-nums font-semibold ${isDeposit ? "text-positive" : "text-ink"}`}>
-                                      {isDeposit ? `+${amt}` : `-${amt}`}
+                                    <td className={`p-2.5 text-right tabular-nums font-semibold ${statementSignedAmount(line) > 0 ? "text-positive" : "text-ink"}`}>
+                                      {formatNaira(statementSignedAmount(line), { signed: true }).replace("₦", "")}
                                     </td>
                                     <td className="p-2.5 text-center">
                                       <span className="inline-flex items-center gap-1 text-xs font-semibold text-positive">
@@ -1578,6 +1797,7 @@ export function BankReconciliationWorkspace({
 
         {/* Quick Post Modal for bank fees & unrecorded items */}
         <QuickPostModal
+          key={quickPostLine?.id ?? "none"}
           isOpen={quickPostLine !== null}
           statementLine={quickPostLine}
           accounts={accounts}

@@ -1,0 +1,84 @@
+"use client";
+
+import React from "react";
+
+/** "1234567.5" -> "1,234,567.5": groups the whole part, keeps the decimals as typed. */
+export function groupMoneyText(clean: string): string {
+  const [whole, ...rest] = clean.split(".");
+  const grouped = (whole ?? "").replace(/^0+(?=\d)/, "").replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return rest.length > 0 ? `${grouped || "0"}.${rest.join("")}` : grouped;
+}
+
+/** Keep digits and the first decimal point only, to the kobo (two decimals). */
+export function cleanMoneyText(text: string): string {
+  const digits = text.replace(/[^\d.]/g, "");
+  const dot = digits.indexOf(".");
+  return dot < 0 ? digits : digits.slice(0, dot + 1) + digits.slice(dot + 1).replace(/\./g, "").slice(0, 2);
+}
+
+function formatMoneyValue(value: number): string {
+  return Number.isFinite(value) ? groupMoneyText(String(value)) : "0";
+}
+
+type MoneyInputProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "type"> & {
+  readonly value: number;
+  /** The typed amount as a number (unrounded: the caller rounds to the kobo). */
+  readonly onValueChange: (value: number) => void;
+};
+
+/**
+ * A Naira amount box that shows thousands separators while you type (50000 reads 50,000).
+ * The caret stays after the same digit when a separator is added or removed.
+ */
+export function MoneyInput({ value, onValueChange, onBlur, ...rest }: MoneyInputProps) {
+  const [text, setText] = React.useState(() => formatMoneyValue(value));
+  const ref = React.useRef<HTMLInputElement>(null);
+  const caretDigits = React.useRef<number | null>(null);
+
+  // Follow changes made elsewhere (an inventory pick, a price tier, rounding to the kobo).
+  React.useEffect(() => {
+    const shown = Number(cleanMoneyText(text)) || 0;
+    if (shown !== value) setText(formatMoneyValue(value));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+
+  // Put the caret back after the same number of digits once the grouped text renders.
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    const want = caretDigits.current;
+    if (!el || want === null || document.activeElement !== el) return;
+    caretDigits.current = null;
+    let pos = 0;
+    for (let seen = 0; pos < text.length && seen < want; pos++) {
+      if (/[\d.]/.test(text[pos]!)) seen++;
+    }
+    el.setSelectionRange(pos, pos);
+  }, [text]);
+
+  return (
+    <input
+      {...rest}
+      ref={ref}
+      type="text"
+      inputMode="decimal"
+      autoComplete="off"
+      value={text}
+      onChange={(e) => {
+        const raw = e.target.value;
+        // Amounts here are never negative: a typed minus is refused rather than silently dropped
+        // (which would turn -5,000 into 5,000).
+        if (raw.includes("-")) return;
+        const caret = e.target.selectionStart ?? raw.length;
+        caretDigits.current = raw.slice(0, caret).replace(/[^\d.]/g, "").length;
+        const clean = cleanMoneyText(raw);
+        setText(groupMoneyText(clean));
+        onValueChange(Number(clean) || 0);
+      }}
+      onBlur={(e) => {
+        // Tidy a trailing "." or the caller's rounding once the user leaves the box.
+        setText(formatMoneyValue(value));
+        onBlur?.(e);
+      }}
+    />
+  );
+}

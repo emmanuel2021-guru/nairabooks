@@ -366,9 +366,9 @@ export function LoginWorkspace({ demoPassword = null }: { readonly demoPassword?
           {avatar}
         </span>
         <div className="mt-4 rounded-xl border border-borderSubtle p-3">
-          <p className="text-[11px] text-mutedInk">Welcome back</p>
+          <p className="text-2xs text-mutedInk">Welcome back</p>
           <p className="truncate text-lg font-semibold capitalize text-ink">{emailName.trim() || "Your workspace"}</p>
-          <p className="truncate text-[11px] text-mutedInk">{email || "you@company.ng"}</p>
+          <p className="truncate text-2xs text-mutedInk">{email || "you@company.ng"}</p>
         </div>
       </div>
     </PreviewWindow>

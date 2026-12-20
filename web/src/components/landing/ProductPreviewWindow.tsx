@@ -286,7 +286,7 @@ export function ProductPreviewWindow() {
                   <span className="absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-white bg-[#10B981]" />
                 </div>
                 <div>
-                  <CardTitle className="text-[15px] font-semibold tracking-[-0.02em] text-ink">
+                  <CardTitle className="text-sm font-semibold tracking-[-0.02em] text-ink">
                     Live Books · Ikeja &amp; Wuse
                   </CardTitle>
                   <CardDescription className="text-xs text-mutedInk">
@@ -441,7 +441,7 @@ export function ProductPreviewWindow() {
                         }`}
                       >
                         {accountantMode ? (
-                          <span className="tabular-nums text-[11px] font-bold">
+                          <span className="tabular-nums text-2xs font-bold">
                             {line.side}
                           </span>
                         ) : line.direction === "in" ? (

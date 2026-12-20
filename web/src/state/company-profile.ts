@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { CompanyProfile } from "@/lib/company-profile";
 
-/** What the sample company shows until (or unless) the signed-in company's details load. */
+/** The sample company, used in local development. */
 export const SAMPLE_COMPANY_PROFILE: CompanyProfile = {
   legalName: "Lagos Trading & Hospitality Ltd",
   rcNumber: "RC 1482910",
@@ -15,12 +15,24 @@ export const SAMPLE_COMPANY_PROFILE: CompanyProfile = {
   bank: { bankName: "", accountName: "", accountNumber: "" },
 };
 
+/** Shown on the live site until the company's own details load, so no other name ever appears. */
+const BLANK_COMPANY_PROFILE: CompanyProfile = {
+  ...SAMPLE_COMPANY_PROFILE,
+  legalName: "Your company",
+  rcNumber: "",
+  address: "",
+  senderName: "",
+};
+
+const INITIAL_COMPANY_PROFILE =
+  process.env.NODE_ENV === "production" ? BLANK_COMPANY_PROFILE : SAMPLE_COMPANY_PROFILE;
+
 /**
  * Fetches the company's own details after mount (Admin → Company Information).
  * `enabled: false` skips the request (shared screens that only need it for some document types).
  */
 export function useCompanyProfile(enabled = true): CompanyProfile {
-  const [profile, setProfile] = useState<CompanyProfile>(SAMPLE_COMPANY_PROFILE);
+  const [profile, setProfile] = useState<CompanyProfile>(INITIAL_COMPANY_PROFILE);
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;

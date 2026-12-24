@@ -13,7 +13,11 @@ import {
   SECTOR_TEMPLATES,
   getIfrsGroupForAccount,
 } from "@/components/onboarding/company-wizard-data";
-import { pullRecordCollection, scheduleRecordPush } from "@/components/records/records-sync";
+import {
+  onRecordCollectionMerged,
+  pullRecordCollection,
+  scheduleRecordPush,
+} from "@/components/records/records-sync";
 import { normalizePayrollRecord } from "@/components/admin/payroll-rules";
 import { renamePartyInTransactions } from "@/components/transactions/party-links";
 import { loadTransactions, saveTransactions } from "@/components/transactions/transactions-store";
@@ -219,6 +223,12 @@ function cacheAdminRecordsLocally(
   }
   return cloned;
 }
+
+// After a save the server answers with its merged list (records other tabs saved included).
+onRecordCollectionMerged("admin-records", (workspaceId, data) => {
+  cacheAdminRecordsLocally(workspaceId, data as AdminRecord[]);
+  notifyStoreChanged();
+});
 
 function cacheCompanySettingsLocally(targetWs: string, bundle: CompanySettingsBundle): void {
   memoryCompanyByWorkspace.set(targetWs, bundle);

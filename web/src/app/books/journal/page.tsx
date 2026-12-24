@@ -1,8 +1,7 @@
 import { cookies } from "next/headers";
-import { JournalVoucherComposer } from "@/components/JournalVoucherComposer";
+import { JournalRegister } from "@/components/JournalRegister";
 import { TopNavCapsule } from "@/components/TopNavCapsule";
 import {
-  fetchChartOfAccounts,
   fetchFiscalPeriods,
   fetchJournalVouchers,
 } from "@/lib/bff-client";
@@ -21,8 +20,7 @@ export default async function JournalVouchersPage() {
   const activeSession = getOptionalSessionFromToken(token);
   const workspaceId = activeSession?.workspace?.id;
 
-  const [accounts, periods, connection] = await Promise.all([
-    fetchChartOfAccounts(workspaceId, token),
+  const [periods, connection] = await Promise.all([
     fetchFiscalPeriods(workspaceId, token),
     fetchJournalVouchers(25, workspaceId, token),
   ]);
@@ -31,8 +29,7 @@ export default async function JournalVouchersPage() {
     <>
       <TopNavCapsule activeTab="books" />
       <main id="main-content">
-        <JournalVoucherComposer
-          accounts={accounts}
+        <JournalRegister
           periods={periods}
           initialVouchers={connection.edges}
         />

@@ -5,8 +5,10 @@
  */
 import type { AdminRecord } from "@/components/admin/admin-maintain-data";
 import type { TransactionRecord } from "@/components/transactions/transactions-data";
-import { isPostingTransaction, toAmount } from "@/lib/posting-rules";
+import { creditMemoSettlement, isPostingTransaction, settledDocumentsAmount, supplierCreditSettlement, toAmount } from "@/lib/posting-rules";
 import { isTransactionForParty } from "@/components/transactions/party-links";
+import { raisesSupplierPayable } from "@/lib/goods-receipt-posting";
+import { runAmountForSupplier, runHasLineSuppliers } from "@/components/transactions/payment-run-rules";
 
 /** + increases what the customer owes us, - reduces it. */
 const RECEIVABLE_MOVES: Readonly<Record<string, 1 | -1>> = {
@@ -29,8 +31,17 @@ const PAYABLE_MOVES: Readonly<Record<string, 1 | -1>> = {
 
 /** What this transaction adds to the party's balance (WHT withheld is not owed). */
 function movement(tx: TransactionRecord, moves: Readonly<Record<string, 1 | -1>>): number {
+  // A refund leaves the balance as it was; a refund of credit adds back what was refunded.
+  if (tx.typeId === "credit-memos" && moves === RECEIVABLE_MOVES) return -creditMemoSettlement(tx).amount;
+  // A supplier credit takes off the total less the WHT its bill held back; a refund takes off nothing.
+  if (tx.typeId === "vendor-credit-memos" && moves === PAYABLE_MOVES) return -supplierCreditSettlement(tx).amount;
+  // A goods receipt waiting for its bill, or paid on delivery, is not owed to the supplier.
+  if (!raisesSupplierPayable(tx)) return 0;
   const sign = moves[tx.typeId];
   if (!sign) return 0;
+  // A supplier payment takes off only what it pays towards bills and amounts owed: items bought
+  // for cash on it were never owed, and an advance waits as an asset until it is used.
+  if (tx.typeId === "payments" && moves === PAYABLE_MOVES) return -settledDocumentsAmount(tx);
   const amount = sign > 0 ? tx.amountNgn - (tx.whtAmountNgn || 0) : tx.amountNgn;
   return sign * amount;
 }
@@ -55,9 +66,13 @@ export function livePartyBalance(
   const moves = isCustomer ? RECEIVABLE_MOVES : PAYABLE_MOVES;
   let balance = openingBalance(rec, isCustomer ? "DR" : "CR");
   for (const tx of transactions) {
-    if (isTransactionForParty(tx, rec) && isPostingTransaction(tx)) {
-      balance += movement(tx, moves);
+    if (!isPostingTransaction(tx)) continue;
+    // A payment run pays several suppliers: each line names whose bill it pays.
+    if (!isCustomer && tx.typeId === "select-for-payment" && runHasLineSuppliers(tx.lineItems)) {
+      balance -= runAmountForSupplier(tx, rec.name);
+      continue;
     }
+    if (isTransactionForParty(tx, rec)) balance += movement(tx, moves);
   }
   return Math.round(balance * 100) / 100;
 }

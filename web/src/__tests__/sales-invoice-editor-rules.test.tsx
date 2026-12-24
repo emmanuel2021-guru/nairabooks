@@ -48,6 +48,8 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+// Opening the page also asks which number is next; only a POST saves anything.
+const posts = () => (fetchMock.mock.calls as unknown as [string, RequestInit?][]).filter(([, init]) => init?.method === "POST");
 const post = () => fireEvent.click(screen.getByRole("button", { name: /Post Sales Invoice/i }));
 const alertText = async () => (await screen.findByRole("alert")).textContent ?? "";
 function pickCustomer(name: string) {
@@ -74,7 +76,7 @@ describe("new sales invoice", () => {
     expect(await alertText()).toMatch(/Line 1 needs a description/);
 
     expect(loadTransactions().some((t) => t.typeId === "sales-invoicing" && t.amountNgn === 0)).toBe(false);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(posts()).toHaveLength(0);
   });
 
   it("refuses a customer name that isn't in Admin", async () => {
@@ -93,8 +95,9 @@ describe("new sales invoice", () => {
     priceLine1("Room hire", "1000");
     fireEvent.change(screen.getByLabelText("Payment Terms"), { target: { value: "Net 7 Days" } });
     const invoiceDate = (screen.getByLabelText("Invoice Date") as HTMLInputElement).value;
-    const due = screen.getByTestId("simple-due-date").textContent!;
-    expect(Date.parse(due) - Date.parse(invoiceDate)).toBe(7 * 86_400_000);
+    // Shown as dd/mm/yyyy, like the date boxes.
+    const [dd, mm, yyyy] = screen.getByTestId("simple-due-date").textContent!.split("/");
+    expect(Date.parse(`${yyyy}-${mm}-${dd}`) - Date.parse(invoiceDate)).toBe(7 * 86_400_000);
 
     fireEvent.click(screen.getByRole("button", { name: /^Full Creation$/i }));
     // Full mode shows the due date beside the payment terms on Details & Lines.
@@ -144,17 +147,17 @@ describe("new sales invoice", () => {
   });
 
   it("asks the server for the number and keeps the one it issues", async () => {
+    render(<TransactionRecordEditorWorkspace mode="create" typeId="sales-invoicing" />);
+    await screen.findByTestId("tx-simple-pane");
     fetchMock.mockImplementationOnce(async () =>
       new Response(JSON.stringify({ ok: true, posted: true, voucherId: "v1", voucherNumber: "JV-1", reference: "INV-2026-077" }), { status: 201 }),
     );
-    render(<TransactionRecordEditorWorkspace mode="create" typeId="sales-invoicing" />);
-    await screen.findByTestId("tx-simple-pane");
     expect(screen.getByText(/confirmed when you post/)).toBeTruthy();
     pickCustomer("Invoice Test Hotel");
     priceLine1("Room hire", "1000");
     post();
-    expect(await screen.findByText(/Created INV-2026-077 for Invoice Test Hotel/)).toBeTruthy();
-    const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(await screen.findByText(/Posted INV-2026-077 for Invoice Test Hotel/)).toBeTruthy();
+    const body = JSON.parse(posts()[0]![1]!.body as string);
     expect(body.autoReference).toBe(true);
     expect(loadTransactions().find((t) => t.id === body.id)?.reference).toBe("INV-2026-077");
   });
@@ -167,8 +170,8 @@ describe("new sales invoice", () => {
     pickCustomer("Invoice Test Hotel");
     priceLine1("Room hire", "1000");
     post();
-    await screen.findByText(/Created INV-SPECIAL-1/);
-    const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    await screen.findByText(/Posted INV-SPECIAL-1/);
+    const body = JSON.parse(posts()[0]![1]!.body as string);
     expect(body.autoReference).toBeUndefined();
   });
 

@@ -1,4 +1,4 @@
-# What NairaBooks Can and Can't Do (as of 8 Dec 2026)
+# What NairaBooks Can and Can't Do (as of 24 Dec 2026)
 
 This is an honest status sheet for the web app in `web/`.
 - **Working** means it is covered by automated tests, and the core flows were also checked in a running browser.
@@ -34,7 +34,7 @@ This is an honest status sheet for the web app in `web/`.
 - **Recurring entries (memorized transactions):** balanced multi-line journal, sales invoice or vendor bill templates (narration, per-line memo, live DR / CR totals) with weekly / monthly / quarterly / annual schedule, next run date and optional end date. Due runs are posted as General Journals from the entry or from the list ("N runs due today"); the next run date moves on only for runs the ledger accepted. Journals can't use receivables, payables, stock or Retained Earnings: for customer and vendor amounts choose Entry Type **Sales invoice** or **Vendor bill**, which post real Open invoices / bills (customer or vendor, payment terms, VAT, WHT, priced lines) after the credit-hold and budget checks. Posting is by button, not automatic; recurring documents don't carry stock items.
 - **Budgets:** a Monthly Cap plus 12 monthly allocations over a fiscal year that follows the company's year-start month. The cap and every month must be valid, non-negative naira amounts, and the year can't total ₦0. All 12 months and the annual total are saved, so a later change to the cap doesn't alter agreed months. Each budget has a type (spending, income target or capital spending) and is linked to GL accounts of that type; its actual is what is posted to them each month. The editor and the Budgets list show status (On track / Alert / Over budget, or On target / Below target), and **Reports → Budget vs Actual** shows budget, actual and favourable / adverse variance for the year to date, current month or full year. Saving a transaction that takes a spending budget's month over budget shows a warning; a budget set to block stops new over-budget transactions (edits are warned only). This check runs in the app, not on the server.
 
-### 3. Transactions — all 26 types post correct double entry
+### 3. Transactions — all 27 types
 Every type posts a balanced voucher to the company's **own** accounts. If your chart lacks a needed account (for example a pension payable), the standard one is added for you. VAT (7.5%) and withholding tax are calculated on each line.
 
 | Group | Types | What hits the books |
@@ -43,18 +43,24 @@ Every type posts a balanced voucher to the company's **own** accounts. If your c
 | | Receive money | Dr Bank, Cr Receivables |
 | | Credit memo | Dr Sales returns, Dr Output VAT; Cr Receivables. Returned stock goes back into inventory. |
 | Money out | Bill, receive inventory, write cheque | Dr Expense or Inventory, Dr Input VAT; Cr Payables (or Bank for cheques), Cr WHT payable |
-| | Payment, payment batch | Dr Payables, Cr Bank |
+| | Goods received, bill to follow | Dr Inventory (with freight, clearing and duty), Cr Goods Received Not Invoiced; the bill clears it |
+| | Payment, payment run | Dr Payables, Cr Bank, Cr WHT payable when withheld. A payment ahead of a bill waits in Advances to Suppliers. A run posts only once it is paid. |
 | | Vendor credit memo | Dr Payables; Cr Expense or Inventory, Cr Input VAT |
-| Banking | Account register | Deposit: Dr Bank, Cr chosen account. Withdrawal: the reverse. |
-| | Void cheque | Dr Bank, Cr Payables |
+| Banking | Account register | Money in, money out or a transfer between your own accounts, with bank charges |
+| | Bank deposit | Dr Bank, Cr where each receipt was waiting (till, Undeposited Funds, POS clearing); charges to expense |
+| | Void cheque | Reverses the cheque's own entry on the void date |
 | Payroll | Payslip | Dr Salaries (gross + employer pension, or employer pension to the PenCom rule's expense account); Cr PAYE, Cr PenCom (employee + employer), Cr NHF (of basic), Cr Bank (net pay); with an active NSITF rule also Dr expense / Cr NSITF payable. Rates come from the active Payroll Defaults when the payslip is created (statutory 8% / 10% / 2.5% when no rule exists) |
-| | Payroll batch | Dr Salaries, Cr Bank |
-| | Time & expense ticket | Dr Expense, Cr Staff expense claims payable |
-| Ledger & stock | General journal | Your own debit and credit lines; they must balance and use accounts in your chart |
+| | Payroll batch | As a payslip, one entry for everyone on the batch |
+| | Time & expense ticket | Dr Expense; Cr Staff expense claims payable, or the company card / petty cash account. Hours alone post nothing. |
+| Ledger & stock | General journal | Your own debit and credit lines; they must balance. Receivables, payables and stock are refused unless Admin allows them |
 | | Stock count adjustment | Shortage: Dr Shrinkage, Cr Inventory. A gain is the reverse. |
 | | Assembly | Dr Finished goods, Cr Raw materials |
 
-- **Never posted:** quotes, purchase orders, requisitions, deposit selections, reconciliations, letters, action items, system tasks, and any record saved as **Draft**.
+- **Never posted:** quotes, purchase orders, requisitions, reconciliations, letters, action items, system tasks, and any record saved as **Draft** or waiting for approval.
+- **General journals** (2026-12-24): automatic reversal on a later date, templates, account search with balances, lines pasted from Excel or CSV, a job per line, copy, and turning one into a recurring entry. Posted journals are locked; void them with a reason.
+- **Approval:** purchase requests, purchase orders, supplier payments, payment runs, payroll, staff tickets and journals can wait for someone else to approve them. The approver must be within their approval limit where money or an order is involved. For payroll, staff tickets and journals, nobody can approve what they submitted.
+- **Purchasing chain:** purchase request → purchase orders → goods receipt → bill → payment, each made from the one before.
+- **Attachments:** photos and PDFs (up to 1.5 MB each) can be kept with bills, goods receipts, journals and other saved records.
 - **Edit and delete are safe:**
   - Saving an unchanged record does nothing.
   - An edit reverses the old voucher and posts the new one.
@@ -80,7 +86,7 @@ Every type posts a balanced voucher to the company's **own** accounts. If your c
   - Aged Receivables and Aged Payables (payments settle the oldest invoices first)
   - Customer Invoice Register (Paid / Part-paid / Open)
   - Inventory Valuation (live quantity on hand)
-  - Payroll Register (from posted payslips)
+  - Payroll Register (from posted payslips and payroll batches)
 - **Hide zero balances:** one button, remembered per browser. It also applies to exports and printing.
 - **Export** to Excel, CSV, JSON or PDF, or print.
 
@@ -128,12 +134,11 @@ Every type posts a balanced voucher to the company's **own** accounts. If your c
 
 ### Accounting limits
 - **The "custom composable" chart at sign-up is ignored.** Companies get the industry template, and extra modules picked in the wizard add no accounts.
-- **Accounts the system adds automatically are hidden in Admin.** Examples are *2245 PenCom Payable* and *3900 Opening Balance Equity*. They appear in reports but not in the Admin chart of accounts or the transaction account pickers.
+- **Accounts the system adds automatically are hidden in Admin.** Examples are *2245 PenCom Payable* and *3900 Opening Balance Equity*. They appear in reports and on the General Journal page, but not in the Admin chart of accounts.
 - **NGN only for transactions.** FX revaluation exists as a separate tool, but invoices and bills cannot be in another currency.
 
 ### Payroll and stock limits
-- **PAYE is typed by hand on each payslip.** It is not worked out from the PITA tax bands.
-- **The payroll register only shows posted payslips.** Payroll batches post to the books but aren't listed per employee.
+- **PAYE** is worked out from the 2026 Nigeria Tax Act bands and can be typed over; have your accountant confirm it before filing. Nothing is filed with the tax office for you.
 - **Stock is costed when a sale is posted.** A purchase entered later with an earlier date doesn't re-cost sales already in the ledger (the Inventory Valuation report and draft entries do use it). Lower of cost and NRV is flagged (selling price below cost) but the write-down is booked by hand.
 - **Sales commission isn't calculated.** The Commissionable switch on stock items is saved only.
 - **Assemblies don't use up component stock**, and stock counts need you to pick the item.
@@ -141,7 +146,7 @@ Every type posts a balanced voucher to the company's **own** accounts. If your c
 ### Features that are display-only or not built
 - **No SMS sign-in codes.** Text-message codes need an SMS provider account (e.g. Termii or Twilio); they aren't built. Passkeys are tied to the site address, so ones made on `localhost` don't work on the live domain.
 - **No SMS.** Email only. In production, email needs `RESEND_API_KEY` and `NAIRABOOKS_EMAIL_FROM`; without them, reminders and password reset are refused and invites fall back to a one-time password.
-- **Printed invoices are not emailed.** Print or save them as PDF and send them yourself; reminder emails do not attach the invoice.
+- **Emails need setting up.** Invoices, receipts, purchase orders, remittance advice and payslips can be emailed once email is configured; until then the page says so. Reminder emails do not attach the invoice.
 - **Reminders are sent on demand** from the Overview's overdue list (one customer or "Remind all"); there is no automatic reminder schedule.
 - **No live bank feed.** Reconciliation works from uploaded bank statements. The dashboard's "unreconciled" count is always 0.
 - **Not verified in the latest round:**
@@ -153,14 +158,14 @@ Every type posts a balanced voucher to the company's **own** accounts. If your c
 - **Job costing** (verified 2026-12-12): bills, expenses, invoices, journals and other posting documents can be tagged to a job and phase; the job page and the Project & Job Profitability report show revenue earned (IFRS 15, cost-to-cost / phase / typed progress), billed to date, contract asset or liability, actual cost, gross profit, retention and onerous-contract losses. Contract asset / liability and onerous-loss provisions are shown, not posted: book them with a journal.
 
 ### Scale and hosting limits
-- **Run one server instance only.** Saves are "last writer wins", so two instances would overwrite each other.
+- **Run one server instance only.** Two tabs or users on one server no longer overwrite each other's records, but two server instances would.
 - **Each company's transaction list is one stored document capped at 2 MB**, roughly a few thousand transactions. Larger companies need the move to the relational schema in `db/migrations`, which isn't wired up yet.
 - **Records are entered in the browser first.** If the server can't be reached, a transaction is saved on that device and the editor says it was not posted.
 
 ---
 
 ## How this was checked
-- **Automated tests:** `npm --prefix web test` runs 29 test files, all passing.
+- **Automated tests:** `npm --prefix web test` runs the full suite (123 test files on 24 Dec 2026).
   - `accounting-end-to-end.test.ts` creates a company, adds accounts with opening balances, posts all 26 transaction types plus edits and deletes, and checks every core report against hand-calculated figures.
 - **Type check:** `npx tsc --noEmit` (in `web/`) is clean.
 - **Browser check:** sign-up → invoice → trial balance, customer balance, hide-zero balance sheet, and the live Overview.

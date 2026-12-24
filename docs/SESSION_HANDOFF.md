@@ -1,6 +1,6 @@
 # Session Handoff — NairaBooks
 
-- **Date:** 2026-11-19
+- **Date:** 2026-12-24
 - **Current Stage:** Phase 6 Core Build Loop: Dark Mode Tab Contrast Fix & Inventory Concepts Disambiguation
 - **Active Mandatory Skills:** `conductor-implement`, `workflow-patterns`, `full-stack-orchestration-full-stack-feature`, `backend-development-feature-development`, `tdd-orchestrator`, `tdd-workflows-tdd-cycle`, `tdd-workflows-tdd-red`, `tdd-workflows-tdd-green`, `tdd-workflows-tdd-refactor`, `typescript-pro`, `typescript-advanced-types`, `javascript-pro`, `modern-javascript-patterns`, `nextjs-app-router-patterns`, `frontend-developer`, `frontend-mobile-development-component-scaffold`, `react-state-management`, `react-modernization`, `nodejs-backend-patterns`, `error-handling-patterns`
 - **Verified Passing Across All Suites:**
@@ -10,6 +10,7 @@
   - `npm --prefix web run build` (`Compiled successfully in 20.1s, all 45 routes generated cleanly`)
   - `npm --prefix web test` (`19` test files, `73` Vitest tests, `0` `axe-core` violations)
   - `python scripts/verify_workflow.py --project .` (`128 / 128` wizard skills verified, `executed=128`, **100% Complete**)
+- **Update 5 (2026-12-24):** Every sales, purchasing, banking and payroll page audited, plus the General Journal (ADR-078 to 081). Approvals, attachments, automatic PAYE and safe saving from several tabs added. See the 2026-12-24 entries in `docs/STAGE_LOG.md`. Next: try approvals with two real members, then deploy.
 - **Update 4 (2026-11-24):** Core accounting verified end to end (ADR-054). Every transaction type posts correct double entry to the company's own ledger. Edits replace and deletes reverse vouchers, Admin accounts and opening balances reach the ledger, and all core reports read real data. Vitest 26 files, `tsc` clean. Next: commit, set `DATABASE_URL` on Render, relational schema migration.
 - **Update 3 (2026-11-23):** Postgres persistence live (ADR-053): set `DATABASE_URL` (Neon) on Render. Python package retired. Admin/Transactions records server-backed. Vitest 25 files, `tsc` clean, build OK. Next: relational schema migration, reports for non-demo workspaces, stop duplicate vouchers on transaction edits.
 - **Update 2 (2026-11-23):** Production auth hardened (ADR-052): required `NAIRABOOKS_SESSION_SECRET`, demo accounts opt-in via `NAIRABOOKS_DEMO_PASSWORD`, no anonymous owner fallback, password reset disabled in production, random one-time passwords for invites. Vitest 21 files / 87 tests, `tsc` clean, build OK. Deferred: Admin/Transactions persistence (awaiting database decision).

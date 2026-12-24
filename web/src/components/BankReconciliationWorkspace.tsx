@@ -50,6 +50,10 @@ import {
   type CompanyLedgerEntry,
 } from "./reconcile/reconcile-data";
 import { ReconcileIconBadge } from "./reconcile/ReconcileIconBadge";
+import { bookEntriesForAccount, withBookEntries } from "./reconcile/book-entries";
+import { postedLedgerMovements } from "@/components/reports/ledger-report-rows";
+import { TRANSACTIONS_STORE_EVENT, loadTransactions } from "@/components/transactions/transactions-store";
+import { getTransactionTypeMeta } from "@/components/transactions/transactions-data";
 import { BankStatementUploader } from "./reconcile/BankStatementUploader";
 import { QuickPostModal } from "./reconcile/QuickPostModal";
 import {
@@ -174,6 +178,26 @@ export function BankReconciliationWorkspace({
     }
     return isDemo ? INITIAL_COMPANY_LEDGER_ENTRIES : [];
   });
+
+  // A real company's own books: what each posted transaction put into or took out of the bank
+  // account being reconciled (one entry per transaction, so a deposit of several receipts is one
+  // line, as on the statement). Read from this browser's saved records, so after mount.
+  const reconciledAccountCode = selectedBankAccount?.code;
+  useEffect(() => {
+    if (isDemo || !reconciledAccountCode) return;
+    const refresh = () => {
+      const txs = loadTransactions();
+      const byId = new Map(txs.map((t) => [t.id, t]));
+      const entries = bookEntriesForAccount(reconciledAccountCode, postedLedgerMovements(), txs, (id) => {
+        const tx = byId.get(id);
+        return tx ? getTransactionTypeMeta(tx.typeId).singularLabel : "";
+      });
+      setLedgerEntries((prev) => withBookEntries(prev, entries));
+    };
+    refresh();
+    window.addEventListener(TRANSACTIONS_STORE_EVENT, refresh);
+    return () => window.removeEventListener(TRANSACTIONS_STORE_EVENT, refresh);
+  }, [isDemo, reconciledAccountCode]);
 
   // Match Tracking State: map statementLineId -> ledgerEntryId
   const [matchedPairs, setMatchedPairs] = useState<Record<string, string>>(() => {

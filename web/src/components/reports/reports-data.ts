@@ -5,6 +5,7 @@ import { loadTransactions } from "@/components/transactions/transactions-store";
 import { parseNairaNumeric } from "@/components/admin/admin-maintain-data";
 import { isPostingTransaction } from "@/lib/posting-rules";
 import { jobActuals, jobPosition } from "@/components/admin/job-rules";
+import { jobLabour } from "@/components/transactions/staff-ticket-rules";
 import {
   agedPayablesRows,
   agedReceivablesRows,
@@ -884,6 +885,10 @@ export const REPORTS_CATALOG: readonly ReportDefinition[] = [
       { id: "actualCosts", label: "Actual Costs (₦)", align: "right", isNumeric: true, isDefaultVisible: true },
       { id: "estimatedCost", label: "Estimated Cost (₦)", align: "right", isNumeric: true, isDefaultVisible: false },
       { id: "grossMargin", label: "Gross Profit (₦)", align: "right", isNumeric: true, isDefaultVisible: true },
+      { id: "labourHours", label: "Hours Logged", align: "right", isNumeric: true, isDefaultVisible: false },
+      { id: "labourCost", label: "Labour from Time Tickets (₦)", align: "right", isNumeric: true, isDefaultVisible: true },
+      { id: "uncostedHours", label: "Hours with No Cost Rate", align: "right", isNumeric: true, isDefaultVisible: false },
+      { id: "profitAfterLabour", label: "Profit after Labour (₦)", align: "right", isNumeric: true, isDefaultVisible: true },
       { id: "marginPct", label: "Margin (%)", align: "right", isNumeric: true, isDefaultVisible: true },
       { id: "retention", label: "Retention Held (₦)", align: "right", isNumeric: true, isDefaultVisible: false },
       { id: "expectedLoss", label: "Expected Loss (IAS 37) (₦)", align: "right", isNumeric: true, isDefaultVisible: false },
@@ -902,11 +907,14 @@ export const REPORTS_CATALOG: readonly ReportDefinition[] = [
       const jobs = records.filter((r) => r.module === "jobs" && (r.isActive || advOptions?.includeInactive === true));
       const transactions = loadTransactions();
       const movements = postedLedgerMovements();
+      const employees = records.filter((r) => r.module === "employees");
 
       const rows: ReportRow[] = jobs.map((j) => {
         const details = j.details ?? {};
         const actuals = jobActuals(j.id, transactions, movements, records);
         const pos = jobPosition(j.primaryMetricValue, details, actuals);
+        // Staff hours on the job at each person's cost rate: a management figure, not posted.
+        const labour = jobLabour(j.id, transactions, employees);
         const pct = pos.earnedRevenue > 0 ? ((pos.grossProfit / pos.earnedRevenue) * 100).toFixed(1) : "0.0";
         return {
           id: j.id,
@@ -922,6 +930,10 @@ export const REPORTS_CATALOG: readonly ReportDefinition[] = [
             actualCosts: pos.actualCost,
             estimatedCost: pos.estimatedCost,
             grossMargin: pos.grossProfit,
+            labourHours: labour.hours,
+            labourCost: labour.costNgn,
+            uncostedHours: labour.uncostedHours,
+            profitAfterLabour: Math.round((pos.grossProfit - labour.costNgn) * 100) / 100,
             marginPct: `${pct}%`,
             retention: pos.retentionHeld,
             expectedLoss: pos.expectedLoss,
@@ -940,6 +952,11 @@ export const REPORTS_CATALOG: readonly ReportDefinition[] = [
           { label: "Contract Value", value: formatNairaAmount(sum("contractSum")) },
           { label: "Revenue Earned", value: formatNairaAmount(earned) },
           { label: "Costs Incurred", value: formatNairaAmount(cost) },
+          ...(sum("labourCost") > 0 ? [{ label: "Labour from Time Tickets", value: formatNairaAmount(sum("labourCost")) }] : []),
+          // Hours logged by staff with no Cost per Hour or monthly pay in Admin: not in the labour cost.
+          ...(sum("uncostedHours") > 0
+            ? [{ label: "Hours Not Costed (set Cost per Hour in Admin → Employees)", value: `${Math.round(sum("uncostedHours") * 100) / 100} h` }]
+            : []),
           {
             label: "Gross Margin on Earned Revenue",
             value: earned > 0 ? `${(((earned - cost) / earned) * 100).toFixed(1)}%` : "0.0%",

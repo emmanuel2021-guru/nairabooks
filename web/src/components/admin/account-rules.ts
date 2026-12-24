@@ -10,6 +10,8 @@ export const CREDIT_NORMAL = "Credit Normal (Liabilities / Equity / Revenue)";
 
 export const POSTABLE_POLICY = "Postable Individual Account";
 export const CONTROL_ONLY_POLICY = "Subledger Control Only (AR / AP / Stock)";
+/** Receivables, payables and stock take no journals by default; this lets one take them. */
+export const ALLOW_JOURNALS_POLICY = "Allow Journals (even if AR / AP / Stock)";
 
 /** Assets and expenses increase with a debit; liabilities, equity and revenue with a credit. */
 export function normalSideForElement(element: IfrsElement | string | undefined): BalanceSide {

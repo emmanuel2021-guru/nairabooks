@@ -22,15 +22,19 @@ export async function generateMetadata({
 
 export default async function PrintableInvoicePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ type: string; id: string }>;
+  searchParams?: Promise<{ doc?: string | string[] }>;
 }) {
   await requireSignIn();
   const { type, id } = await params;
+  const doc = (await searchParams)?.doc;
+  const variant = doc === "wht-certificate" && type === "payments" ? "wht-certificate" : undefined;
   if (!isPrintableDocumentType(type)) notFound();
   return (
     <main id="main-content">
-      <PrintableInvoiceRouteClient typeId={type} recordId={decodeURIComponent(id)} />
+      <PrintableInvoiceRouteClient typeId={type} recordId={decodeURIComponent(id)} variant={variant} />
     </main>
   );
 }

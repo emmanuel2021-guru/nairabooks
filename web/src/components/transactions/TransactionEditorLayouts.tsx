@@ -12,6 +12,7 @@ import {
 } from "@/components/transactions/transactions-data";
 import type { EditorLayoutKind } from "@/components/transactions/transaction-editor-schemas";
 import { MoneyInput } from "@/components/transactions/MoneyInput";
+import { WHT_RATE_OPTIONS } from "@/components/transactions/invoice-rules";
 import { LINE_KIND_LABELS, lineKindOf, type LineKind } from "@/components/transactions/time-billing";
 import { ADMIN_STORE_EVENT, loadAdminRecords } from "@/components/admin/admin-store";
 import { loadTransactions } from "@/components/transactions/transactions-store";
@@ -19,11 +20,11 @@ import { onHandLabel, type Overpayment } from "@/components/transactions/receipt
 import { describeLineIssues, lineIssues } from "@/components/transactions/document-lines";
 import { LineDescriptionField, type StockOption } from "@/components/transactions/LineDescriptionField";
 import {
-  computePayslip,
   computeStockCount,
   computeStockOnHand,
   isTrackedStockItem,
   parseAccountCode,
+  roundNaira,
   runInventoryCosting,
   stockItemUnitCost,
   stockItemUnitPrice,
@@ -33,6 +34,12 @@ import {
 const CELL = "block min-w-0 min-[1100px]:table-cell min-[1100px]:px-3 min-[1100px]:py-2 min-[1100px]:align-middle";
 /** A field's name above it in the card layout (the table header names it on wide screens). */
 const STACK_LABEL = "mb-1 block text-2xs font-semibold text-mutedInk min-[1100px]:hidden";
+
+/** A bill line copied from a goods receipt: its quantity and price are fixed. */
+function isLineFromReceipt(typeId: string, line: { readonly linkedTxId?: string }): boolean {
+  return typeId === "bills" && Boolean(line.linkedTxId);
+}
+const FROM_RECEIPT_TITLE = "Copied from the goods receipt. Remove the line to change it, or add another line for any difference.";
 
 /** Types whose lines buy stock in (priced at cost) rather than sell it (priced at list). */
 const PURCHASE_LINE_TYPES: ReadonlySet<string> = new Set([
@@ -59,7 +66,8 @@ function AccountOptions({
 }) {
   return (
     <>
-      <option value="">{emptyLabel}</option>
+      {/* The blank choice only while nothing is picked: it is not something to pick again. */}
+      {!value && <option value="">{emptyLabel}</option>}
       {value && !options.includes(value) && <option value={value}>{value}</option>}
       {options.map((opt) => (
         <option key={opt} value={opt}>
@@ -101,8 +109,36 @@ interface LayoutCanvasProps {
   readonly overpayments?: readonly Overpayment[];
   readonly onKeepExtraAsCredit?: (over: Overpayment) => void;
   readonly onAddCustomerCredit?: () => void;
+  /**
+   * Supplier payments: bills first, plain labels (bills being paid, older amounts owed, advances,
+   * items bought for cash), bill numbers locked once picked, and fixes for paying too much.
+   */
+  readonly supplierMode?: boolean;
+  readonly onKeepExtraAsAdvance?: (over: Overpayment) => void;
+  readonly onAddAdvance?: () => void;
+  readonly canAddAdvance?: boolean;
+  /** Older amounts typed beyond what is owed outside the open bills. */
+  readonly oldBalanceExtraNgn?: number;
+  readonly owedOutsideBillsNgn?: number | null;
+  readonly onMoveOldExtraToAdvance?: () => void;
   /** Document layout: a calmer line table that reads like the printed document. */
   readonly documentStyle?: boolean;
+  /** No stock search on the lines (a late fee or other charge is never a stock item). */
+  readonly noStockPicker?: boolean;
+  /** Placeholder for a line's description (default "Item or service description"). */
+  readonly linePlaceholder?: string;
+  /**
+   * Credit notes: a stock item keeps the line on the document's account (Sales Returns), and
+   * stock lines get a "Back in stock" tick (returnToStock).
+   */
+  readonly creditNoteLines?: boolean;
+  /** Bills: each line can carry its own WHT rate (Full mode); blank uses the document's rate. */
+  readonly lineWhtRates?: boolean;
+  readonly documentWhtRatePct?: number;
+  /** Each line's account picker shows in Simple mode too (cheques: rent isn't diesel). */
+  readonly simpleLineAccounts?: boolean;
+  /** Heading of the line account column (default "GL Account"). */
+  readonly accountLabel?: string;
 }
 
 interface IndexedLineRow {
@@ -130,6 +166,12 @@ interface LineItemsTableProps {
   readonly onSetLineKind?: (index: number, kind: LineKind) => void;
   readonly stockOnHand?: ReadonlyMap<string, number>;
   readonly documentStyle?: boolean;
+  readonly noStockPicker?: boolean;
+  readonly creditNoteLines?: boolean;
+  readonly lineWhtRates?: boolean;
+  readonly documentWhtRatePct?: number;
+  readonly showAccounts?: boolean;
+  readonly accountLabel?: string;
 }
 
 function LineItemsTable({
@@ -152,9 +194,23 @@ function LineItemsTable({
   onSetLineKind,
   stockOnHand,
   documentStyle = false,
+  noStockPicker = false,
+  creditNoteLines = false,
+  lineWhtRates = false,
+  documentWhtRatePct = 0,
+  showAccounts = isFullMode,
+  accountLabel = "GL Account",
 }: LineItemsTableProps) {
   // The line being typed in isn't reported as unfinished until you leave it.
   const [activeLineId, setActiveLineId] = React.useState<string | null>(null);
+  // A minus typed into a quantity or price is refused; this says why, instead of nothing happening.
+  const [refusedNote, setRefusedNote] = React.useState<string | null>(null);
+  const refuse = (rowNum: number, what: "quantity" | "price") =>
+    setRefusedNote(
+      `${rowAriaPrefix} ${rowNum}: a ${what} can't be negative.${
+        PURCHASE_LINE_TYPES.has(typeId) ? " For goods returned or a refund, record a supplier credit." : " For a refund or return, use a credit note."
+      }`,
+    );
   const issues = documentStyle
     ? lineIssues(rows.map((r) => r.line)).filter((i) => i.lineId !== activeLineId)
     : [];
@@ -199,8 +255,10 @@ function LineItemsTable({
     onUpdateLine(originalIndex, {
       description: typedDescription?.trim() || item.name,
       unitPriceNgn: price > 0 ? price : line.unitPriceNgn,
-      accountCode: glOption ?? line.accountCode,
+      // A credit note credits Sales Returns whatever the item normally sells to.
+      accountCode: creditNoteLines ? line.accountCode : (glOption ?? line.accountCode),
       itemId: item.id,
+      ...(creditNoteLines ? { returnToStock: true } : {}),
     });
   };
   const addButton = (
@@ -222,7 +280,11 @@ function LineItemsTable({
     <div className={documentStyle ? "nb-doc-lines space-y-2" : "space-y-3"} data-enter-lines="">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs font-semibold text-ink">{title}</p>
-        {documentStyle ? (
+        {refusedNote ? (
+          <p role="status" data-testid="line-refused" className="text-xs font-medium text-warningSoftInk">
+            {refusedNote}
+          </p>
+        ) : documentStyle ? (
           // Lines started but not finished, e.g. "Line 2 needs a price".
           <p role="status" data-testid="line-issues" className="text-xs font-medium text-warningSoftInk">
             {describeLineIssues(issues, rowAriaPrefix)}
@@ -248,8 +310,8 @@ function LineItemsTable({
               }`}
             >
               <tr>
-                <th scope="col" className={`px-3 py-2.5 ${isFullMode ? "w-[36%]" : ""}`}>Description</th>
-                {isFullMode && <th scope="col" className="px-3 py-2.5">GL Account</th>}
+                <th scope="col" className={`px-3 py-2.5 ${showAccounts ? "w-[36%]" : ""}`}>Description</th>
+                {showAccounts && <th scope="col" className="px-3 py-2.5">{accountLabel}</th>}
                 <th scope="col" className="w-[68px] px-3 py-2.5 text-right">{lineKinds ? "Qty / Hrs" : "Qty"}</th>
                 <th scope="col" className="w-[124px] px-3 py-2.5 text-right">{lineKinds ? "Price / Rate (₦)" : "Unit Price (₦)"}</th>
                 {vatEnabled && <th scope="col" className="w-[56px] px-3 py-2.5 text-center">VAT 7.5%</th>}
@@ -264,7 +326,7 @@ function LineItemsTable({
                   const rowNum = displayIndex + 1;
                   const kind = lineKinds ? lineKindOf(line) : null;
                   // On a time & expense invoice the stock picker is for Item lines only.
-                  const showStockPicker = inventoryItems.length > 0 && (kind === null || kind === "item");
+                  const showStockPicker = !noStockPicker && inventoryItems.length > 0 && (kind === null || kind === "item");
                   return (
                     <motion.tr
                       key={line.id}
@@ -288,7 +350,7 @@ function LineItemsTable({
                         {kind && (
                           <div className="mb-1 flex flex-wrap items-center gap-2">
                             <select
-                              aria-label={`${rowAriaPrefix} ${rowNum} Bills`}
+                              aria-label={`${rowAriaPrefix} ${rowNum} type`}
                               value={kind}
                               onChange={(e) => onSetLineKind?.(originalIndex, e.target.value as LineKind)}
                               className="min-h-[44px] rounded-[10px] border border-borderInteractive bg-surface px-3 text-xs font-semibold text-ink min-[1100px]:min-h-[32px]"
@@ -322,13 +384,28 @@ function LineItemsTable({
                           }
                           className="min-h-[44px] w-full rounded-[10px] border border-borderInteractive bg-surface px-2.5 text-xs font-medium text-ink min-[1100px]:min-h-[38px]"
                         />
+                        {creditNoteLines && line.itemId && (
+                          <label className="mt-1.5 inline-flex min-h-[44px] items-center gap-2 text-xs font-medium text-ink min-[1100px]:min-h-[28px]">
+                            <input
+                              type="checkbox"
+                              aria-label={`${rowAriaPrefix} ${rowNum} Back in stock`}
+                              checked={line.returnToStock !== false}
+                              onChange={(e) => onUpdateLine(originalIndex, { returnToStock: e.target.checked })}
+                              className="h-4 w-4 accent-night"
+                            />
+                            <span>Back in stock</span>
+                            <span className="text-mutedInk">
+                              {line.returnToStock === false ? "(not returned, or written off)" : "(added back at cost)"}
+                            </span>
+                          </label>
+                        )}
                       </td>
-                      {isFullMode && (
+                      {showAccounts && (
                         <td className={`${CELL} col-span-2 sm:col-span-4`}>
-                          <span className={STACK_LABEL} aria-hidden="true">GL Account</span>
+                          <span className={STACK_LABEL} aria-hidden="true">{accountLabel}</span>
                           <select
                             aria-label={`${rowAriaPrefix} ${rowNum} Account`}
-                            title={line.accountCode || "Default account (automatic)"}
+                            title={line.accountCode || "Usual account for this document"}
                             value={line.accountCode}
                             onChange={(e) =>
                               onUpdateLine(originalIndex, { accountCode: e.target.value })
@@ -338,9 +415,28 @@ function LineItemsTable({
                             <AccountOptions
                               options={accountOptions}
                               value={line.accountCode}
-                              emptyLabel="Default account (automatic)"
+                              emptyLabel="Usual account for this document"
                             />
                           </select>
+                          {lineWhtRates && isFullMode && (
+                            <select
+                              aria-label={`${rowAriaPrefix} ${rowNum} WHT rate`}
+                              value={line.whtRatePct === undefined ? "" : String(line.whtRatePct)}
+                              onChange={(e) =>
+                                onUpdateLine(originalIndex, {
+                                  whtRatePct: e.target.value === "" ? undefined : (Number(e.target.value) as 0 | 2 | 5 | 10),
+                                })
+                              }
+                              className="mt-1.5 min-h-[44px] w-full rounded-[10px] border border-borderInteractive bg-surface px-2 text-xs font-medium text-ink min-[1100px]:min-h-[34px]"
+                            >
+                              <option value="">WHT: bill rate ({documentWhtRatePct}%)</option>
+                              {WHT_RATE_OPTIONS.map((o) => (
+                                <option key={o.value} value={String(o.value)}>
+                                  WHT: {o.label}
+                                </option>
+                              ))}
+                            </select>
+                          )}
                         </td>
                       )}
                       <td className={`${CELL} min-[1100px]:text-right`}>
@@ -350,13 +446,20 @@ function LineItemsTable({
                           type="number"
                           min="0"
                           step="any"
+                          // A bill line copied from a goods receipt clears that receipt exactly.
+                          readOnly={isLineFromReceipt(typeId, line)}
+                          title={isLineFromReceipt(typeId, line) ? FROM_RECEIPT_TITLE : undefined}
                           value={line.quantity}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const typed = Number(e.target.value);
+                            if (typed < 0 || e.target.value.trim().startsWith("-")) {
+                              refuse(rowNum, "quantity");
+                              return;
+                            }
+                            setRefusedNote(null);
                             // Part units (0.5 hr, 2.5 kg) are allowed; a zero quantity is caught on save.
-                            onUpdateLine(originalIndex, {
-                              quantity: Math.max(0, Number(e.target.value) || 0),
-                            })
-                          }
+                            onUpdateLine(originalIndex, { quantity: typed || 0 });
+                          }}
                           className="min-h-[44px] w-full rounded-[10px] border border-borderInteractive bg-surface px-2 text-right tabular-nums text-xs font-semibold text-ink min-[1100px]:min-h-[38px]"
                         />
                       </td>
@@ -364,28 +467,35 @@ function LineItemsTable({
                         <span className={STACK_LABEL} aria-hidden="true">{kind === "time" ? "Rate (₦/hr)" : "Unit Price (₦)"}</span>
                         <MoneyInput
                           aria-label={`${rowAriaPrefix} ${rowNum} Unit Price (NGN)`}
+                          readOnly={isLineFromReceipt(typeId, line)}
+                          title={isLineFromReceipt(typeId, line) ? FROM_RECEIPT_TITLE : undefined}
                           value={line.unitPriceNgn}
-                          onValueChange={(price) =>
+                          onRefusedMinus={() => refuse(rowNum, "price")}
+                          onValueChange={(price) => {
+                            setRefusedNote(null);
                             // Naira prices are kept to the kobo.
                             onUpdateLine(originalIndex, {
-                              unitPriceNgn: Math.max(0, Math.round(price * 100) / 100),
-                            })
-                          }
+                              unitPriceNgn: Math.max(0, roundNaira(price)),
+                            });
+                          }}
                           className="min-h-[44px] w-full rounded-[10px] border border-borderInteractive bg-surface px-2.5 text-right tabular-nums text-xs font-semibold text-ink min-[1100px]:min-h-[38px]"
                         />
                       </td>
                       {vatEnabled && (
                         <td className={`${CELL} min-[1100px]:text-center`}>
                           <span className={STACK_LABEL} aria-hidden="true">VAT 7.5%</span>
-                          <input
-                            aria-label={`${rowAriaPrefix} ${rowNum} Apply 7.5% VAT`}
-                            type="checkbox"
-                            checked={line.vatApplicable}
-                            onChange={(e) =>
-                              onUpdateLine(originalIndex, { vatApplicable: e.target.checked })
-                            }
-                            className="h-4 w-4 accent-night"
-                          />
+                          {/* A 44px tap target around the 16px tick box. */}
+                          <label className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center min-[1100px]:min-h-[38px]">
+                            <input
+                              aria-label={`${rowAriaPrefix} ${rowNum} Apply 7.5% VAT`}
+                              type="checkbox"
+                              checked={line.vatApplicable}
+                              onChange={(e) =>
+                                onUpdateLine(originalIndex, { vatApplicable: e.target.checked })
+                              }
+                              className="h-4 w-4 accent-night"
+                            />
+                          </label>
                         </td>
                       )}
                       <td className={`${CELL} nb-money-cell text-xs font-semibold text-ink`}>
@@ -441,113 +551,26 @@ export function TransactionLayoutCanvas({
   onSetLineKind,
   stockOnHand,
   receiptMode = false,
+  supplierMode = false,
+  onKeepExtraAsAdvance,
+  onAddAdvance,
+  canAddAdvance = false,
+  oldBalanceExtraNgn = 0,
+  owedOutsideBillsNgn = null,
+  onMoveOldExtraToAdvance,
   overpayments = [],
   onKeepExtraAsCredit,
   onAddCustomerCredit,
   documentStyle = false,
+  noStockPicker = false,
+  linePlaceholder,
+  creditNoteLines = false,
+  lineWhtRates = false,
+  documentWhtRatePct = 0,
+  simpleLineAccounts = false,
+  accountLabel,
 }: LayoutCanvasProps) {
   const prefersReduced = useReducedMotion();
-
-  if (layout === "payroll-slip") {
-    const slip = computePayslip(details);
-    const gross = slip.gross;
-    const empPencom = slip.employeePension;
-    const erPencom = slip.employerPension;
-    const nhf = slip.nhf;
-    const netPay = Math.max(0, slip.netPay);
-
-    return (
-      <div className="space-y-4">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <label htmlFor="pay-basic" className="block text-xs font-semibold text-ink">
-              Basic Salary (₦)
-            </label>
-            <input
-              id="pay-basic"
-              type="number"
-              min="0"
-              value={details.basicSalary ?? "390000"}
-              onChange={(e) => onUpdateDetail("basicSalary", e.target.value)}
-              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 tabular-nums text-sm font-semibold text-ink"
-            />
-          </div>
-          <div>
-            <label htmlFor="pay-housing" className="block text-xs font-semibold text-ink">
-              Housing Allowance (₦)
-            </label>
-            <input
-              id="pay-housing"
-              type="number"
-              min="0"
-              value={details.housingAllowance ?? "160000"}
-              onChange={(e) => onUpdateDetail("housingAllowance", e.target.value)}
-              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 tabular-nums text-sm font-semibold text-ink"
-            />
-          </div>
-          <div>
-            <label htmlFor="pay-transport" className="block text-xs font-semibold text-ink">
-              Transport Allowance (₦)
-            </label>
-            <input
-              id="pay-transport"
-              type="number"
-              min="0"
-              value={details.transportAllowance ?? "100000"}
-              onChange={(e) => onUpdateDetail("transportAllowance", e.target.value)}
-              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 tabular-nums text-sm font-semibold text-ink"
-            />
-          </div>
-          <div>
-            <label htmlFor="pay-paye" className="block text-xs font-semibold text-ink">
-              Monthly PAYE Tax (₦)
-            </label>
-            <input
-              id="pay-paye"
-              type="number"
-              min="0"
-              value={details.payeTax ?? "68400"}
-              onChange={(e) => onUpdateDetail("payeTax", e.target.value)}
-              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 tabular-nums text-sm font-semibold text-ink"
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3 rounded-2xl border border-warning/30 bg-warningSoft p-4 sm:grid-cols-5">
-          <div>
-            <p className="text-xs font-semibold text-warningSoftInk">Gross Salary</p>
-            <p className="nb-money-cell mt-0.5 text-left text-sm font-semibold text-ink">
-              {formatNaira(gross)}
-            </p>
-          </div>
-          <div>
-            <p className="text-xs font-semibold text-warningSoftInk">Employee PenCom ({slip.rates.pensionEmployee}%)</p>
-            <p className="nb-money-cell mt-0.5 text-left text-sm font-semibold text-ink">
-              {formatNaira(empPencom)}
-            </p>
-          </div>
-          <div>
-            <p className="text-xs font-semibold text-warningSoftInk">Employer PenCom ({slip.rates.pensionEmployer}%)</p>
-            <p className="nb-money-cell mt-0.5 text-left text-sm font-semibold text-ink">
-              {formatNaira(erPencom)}
-            </p>
-          </div>
-          <div>
-            <p className="text-xs font-semibold text-warningSoftInk">NHF ({slip.rates.nhf}% Basic)</p>
-            <p className="nb-money-cell mt-0.5 text-left text-sm font-semibold text-ink">
-              {formatNaira(nhf)}
-            </p>
-          </div>
-          <div>
-            <p className="text-xs font-semibold text-positive">Net Take-Home</p>
-            <p className="nb-money-cell mt-0.5 text-left text-sm font-semibold text-positive">
-              {formatNaira(netPay)}
-            </p>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   if (layout === "inventory-bom") {
     const isAssembly = typeId === "assemblies";
@@ -567,7 +590,7 @@ export function TransactionLayoutCanvas({
       if (!item) return;
       // IAS 2: the item's current cost under its formula (FIFO or weighted average).
       const position = runInventoryCosting(allStockItems, loadTransactions()).positions.get(item.id);
-      const cost = Math.round((position?.unitCost ?? stockItemUnitCost(item)) * 100) / 100;
+      const cost = roundNaira(position?.unitCost ?? stockItemUnitCost(item));
       if (cost > 0) onUpdateDetail("unitCost", String(cost));
       if (!isAssembly) {
         const onHand = computeStockOnHand(allStockItems, loadTransactions()).get(item.id) ?? 0;
@@ -689,21 +712,33 @@ export function TransactionLayoutCanvas({
       : indexedLines;
     const isReceipt = typeId === "receive-money";
     const hasParty = counterparty.trim() !== "";
+    const itemsBlock = !supportsDirectManualItems ? null : supplierMode && manualRows.length === 0 ? (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-dashed border-borderInteractive px-4 py-3">
+        <p className="text-xs text-mutedInk">Bought something without a bill (diesel, repairs, supplies)? Add it here.</p>
+        <button
+          type="button"
+          onClick={() => onAddLine("manual-item")}
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-borderInteractive bg-surface px-3.5 text-sm font-medium text-ink hover:bg-surfaceAlt"
+        >
+          <Plus className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
+          <span>Add an item bought (no bill)</span>
+        </button>
+      </div>
+    ) : (
 
-    return (
-      <div className="space-y-5">
-        {supportsDirectManualItems && (
           <LineItemsTable
             typeId={typeId}
             title={
-              receiptMode
+              supplierMode
+                ? "Items Bought Now (No Bill)"
+                : receiptMode
                 ? "Cash Sale Items (Paid Now, No Invoice)"
                 : isReceipt
                   ? "Direct Items Received (No Invoice Needed)"
                   : "Direct Items Paid (No Bill / Invoice Needed)"
             }
-            addButtonLabel={receiptMode ? "Add Cash Sale Item" : "Add Manual Item"}
-            rowAriaPrefix={receiptMode ? "Cash Sale Item" : "Manual Item"}
+            addButtonLabel={receiptMode ? "Add Cash Sale Item" : supplierMode ? "Add Item" : "Add Manual Item"}
+            rowAriaPrefix={receiptMode ? "Cash Sale Item" : supplierMode ? "Item Bought" : "Manual Item"}
             descriptionPlaceholder={
               isReceipt
                 ? "Walk-in sale, service, or item paid on this receipt"
@@ -725,20 +760,48 @@ export function TransactionLayoutCanvas({
             onRemoveLine={onRemoveLine}
             stockOnHand={stockOnHand}
           />
-        )}
+    );
 
+    return (
+      <div className="space-y-5">
+        {!supplierMode && itemsBlock}
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs font-semibold text-ink">
               {receiptMode
                 ? "Invoices Being Paid"
-                : supportsDirectManualItems
+                : supplierMode
+                  ? "Bills Being Paid"
+                  : supportsDirectManualItems
                   ? isReceipt
                     ? "Apply to Open Customer Invoices (Optional)"
                     : "Apply to Open Supplier Bills (Optional)"
                   : "Tick Invoices, Bills, or Batches Included"}
             </p>
-            {receiptMode ? (
+            {supplierMode ? (
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => onAddLine("invoice-link")}
+                  disabled={!hasParty}
+                  title={hasParty ? "An opening balance, or a bill that isn't in NairaBooks" : "Pick the supplier first"}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-borderInteractive bg-surface px-3.5 text-sm font-medium text-ink hover:bg-surfaceAlt disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Plus className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
+                  <span>Pay an older amount owed</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onAddAdvance?.()}
+                  disabled={!canAddAdvance}
+                  title={canAddAdvance ? "Money paid before the supplier's bill, held until their next bill" : "Pick a supplier from Admin first"}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-borderInteractive bg-surface px-3.5 text-sm font-medium text-ink hover:bg-surfaceAlt disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Plus className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
+                  <span>Pay an advance</span>
+                </button>
+              </div>
+            ) : receiptMode ? (
               <button
                 type="button"
                 onClick={() => onAddCustomerCredit?.()}
@@ -820,6 +883,7 @@ export function TransactionLayoutCanvas({
           })()}
 
           {settlementRows.length === 0 ? (
+            supplierMode ? null : (
             <div className="rounded-2xl border border-dashed border-borderInteractive bg-surfaceAlt px-4 py-3 text-xs font-medium text-mutedInk">
               {receiptMode
                 ? "No invoices picked. Pick one above, or use Amount Received to pay the oldest first."
@@ -827,17 +891,26 @@ export function TransactionLayoutCanvas({
                   ? "No open customer invoices linked. Leave blank for direct non-invoiced receipts."
                   : "No open vendor bills linked. Leave blank for direct non-invoiced payments."}
             </div>
+            )
           ) : (
             <div className="divide-y divide-borderSubtle overflow-hidden rounded-2xl border border-borderSubtle bg-surface">
               {settlementRows.map(({ line, originalIndex }, displayIndex) => {
                 const isChecked = line.selected !== false;
                 const rowNum = displayIndex + 1;
-                const locked = receiptMode && !!line.linkedTxId;
+                const locked = (receiptMode || supplierMode) && !!line.linkedTxId;
                 const onAccount = receiptMode && !line.linkedTxId;
+                const isAdvance = supplierMode && line.entryKind === "supplier-advance";
+                const isOlder = supplierMode && !line.linkedTxId && !isAdvance;
                 const over = line.linkedTxId ? overpayments.find((o) => o.linkedTxId === line.linkedTxId) : undefined;
                 const creditNum =
                   settlementRows.slice(0, displayIndex + 1).filter((r) => !r.line.linkedTxId).length;
-                const rowName = receiptMode
+                const rowName = supplierMode
+                  ? isAdvance
+                    ? "Advance to supplier"
+                    : isOlder
+                      ? `Older amount ${rowNum}`
+                      : `Bill ${line.description || rowNum}`
+                  : receiptMode
                   ? onAccount
                     ? `Customer credit ${creditNum}`
                     : `Invoice ${line.description || rowNum}`
@@ -867,19 +940,21 @@ export function TransactionLayoutCanvas({
                       </button>
                       <div className="min-w-0 flex-1">
                         <label htmlFor={`settle-desc-${line.id}`} className="sr-only">
-                          {receiptMode ? `${rowName} Description` : `Settlement ${rowNum} Reference or Description`}
+                          {receiptMode || supplierMode ? `${rowName} Description` : `Settlement ${rowNum} Reference or Description`}
                         </label>
                         <input
                           id={`settle-desc-${line.id}`}
                           type="text"
                           value={line.description}
-                          readOnly={locked}
+                          readOnly={locked || isAdvance}
                           title={locked ? "The invoice this pays. Remove the row to pay a different one." : undefined}
                           onChange={(e) =>
                             onUpdateLine(originalIndex, { description: e.target.value })
                           }
                           placeholder={
-                            onAccount
+                            isOlder
+                              ? "What is it for? (e.g. opening balance, or their bill 0045)"
+                              : onAccount
                               ? "What is it for? (e.g. advance for January order)"
                               : isReceipt
                                 ? "Customer invoice # or reference"
@@ -889,6 +964,11 @@ export function TransactionLayoutCanvas({
                             locked ? "bg-surfaceAlt" : "bg-surface"
                           }`}
                         />
+                        {isAdvance && (
+                          <p className="mt-1 text-xs text-mutedInk">
+                            Held as an advance (an asset) and used against their next bills. No WHT is taken until then.
+                          </p>
+                        )}
                         {onAccount && (
                           <p className="mt-1 text-xs text-mutedInk">
                             Kept on the customer&apos;s account and set against their invoices, oldest first.
@@ -899,23 +979,23 @@ export function TransactionLayoutCanvas({
 
                     <div className="flex items-center gap-2">
                       <label htmlFor={`settle-amt-${line.id}`} className="sr-only">
-                        {receiptMode ? `${rowName} Amount (NGN)` : `Settlement ${rowNum} Amount (NGN)`}
+                        {receiptMode || supplierMode ? `${rowName} Amount (NGN)` : `Settlement ${rowNum} Amount (NGN)`}
                       </label>
                       <MoneyInput
                         id={`settle-amt-${line.id}`}
                         value={line.unitPriceNgn}
                         onValueChange={(amount) =>
                           onUpdateLine(originalIndex, {
-                            unitPriceNgn: Math.max(0, Math.round(amount * 100) / 100),
+                            unitPriceNgn: Math.max(0, roundNaira(amount)),
                           })
                         }
                         className="min-h-[44px] w-36 rounded-[10px] border border-borderInteractive bg-surface px-3 text-right tabular-nums text-xs font-semibold text-ink sm:min-h-[38px]"
                       />
-                      {(receiptMode || lineItems.length > 1) && (
+                      {(receiptMode || supplierMode || lineItems.length > 1) && (
                         <button
                           type="button"
                           onClick={() => onRemoveLine(originalIndex)}
-                          aria-label={receiptMode ? `Remove ${rowName}` : `Remove settlement line ${rowNum}`}
+                          aria-label={receiptMode || supplierMode ? `Remove ${rowName}` : `Remove settlement line ${rowNum}`}
                           className="inline-flex h-11 w-11 items-center justify-center rounded-full text-mutedInk hover:bg-destructiveSoft hover:text-destructiveSoftInk sm:h-9 sm:w-9"
                         >
                           <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -933,10 +1013,10 @@ export function TransactionLayoutCanvas({
                         </span>
                         <button
                           type="button"
-                          onClick={() => onKeepExtraAsCredit?.(over)}
+                          onClick={() => (supplierMode ? onKeepExtraAsAdvance?.(over) : onKeepExtraAsCredit?.(over))}
                           className="inline-flex min-h-[44px] items-center rounded-full border border-borderInteractive bg-surface px-3 text-xs font-medium text-ink hover:bg-surfaceAlt sm:min-h-[36px]"
                         >
-                          Keep the extra as customer credit
+                          {supplierMode ? "Record the extra as an advance" : "Keep the extra as customer credit"}
                         </button>
                       </div>
                     )}
@@ -945,128 +1025,27 @@ export function TransactionLayoutCanvas({
               })}
             </div>
           )}
+          {supplierMode && oldBalanceExtraNgn > 0 && (
+            <div
+              role="status"
+              data-testid="old-balance-extra"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/40 bg-warningSoft px-3 py-2 text-xs font-semibold text-ink"
+            >
+              <span>
+                {formatNaira(oldBalanceExtraNgn)} more than the {formatNaira(Math.max(0, owedOutsideBillsNgn ?? 0))} owed outside{" "}
+                {counterparty.trim() || "the supplier"}&apos;s open bills.
+              </span>
+              <button
+                type="button"
+                onClick={() => onMoveOldExtraToAdvance?.()}
+                className="inline-flex min-h-[44px] items-center rounded-full border border-borderInteractive bg-surface px-3 text-xs font-medium text-ink hover:bg-surfaceAlt sm:min-h-[36px]"
+              >
+                Record the extra as an advance
+              </button>
+            </div>
+          )}
         </div>
-      </div>
-    );
-  }
-
-  if (layout === "journal-grid") {
-    const totalDebit = lineItems.reduce((acc, l) => acc + (l.debitNgn ?? 0), 0);
-    const totalCredit = lineItems.reduce((acc, l) => acc + (l.creditNgn ?? 0), 0);
-    const diff = Math.abs(totalDebit - totalCredit);
-    const balanced = diff < 0.01 && totalDebit > 0;
-
-    return (
-      <div className="space-y-3" data-enter-lines="">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div
-            aria-live="polite"
-            className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-semibold ${
- balanced
- ? "border-positive/30 bg-positiveSoft text-positiveSoftInk"
- : "border-warning/30 bg-warningSoft text-warningSoftInk"
- }`}
-          >
-            <Scale className="h-3.5 w-3.5" aria-hidden="true" />
-            {balanced
-              ? `Balanced (${formatNaira(totalDebit)})`
-              : `Out of balance by ${formatNaira(diff)}`}
-          </div>
-
-          <button
-            type="button"
-            data-enter-add=""
-            onClick={() => onAddLine()}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-borderInteractive bg-surface px-3.5 text-sm font-medium text-ink hover:bg-surfaceAlt"
-          >
-            <Plus className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
-            <span>Add Journal Line</span>
-          </button>
-        </div>
-
-        <div className="overflow-x-auto rounded-2xl border border-borderSubtle">
-          <table className="w-full min-w-[620px] border-collapse bg-surface text-left text-xs">
-            <thead className="border-b border-borderSubtle bg-surfaceAlt text-xs font-semibold text-mutedInk">
-              <tr>
-                <th scope="col" className="px-3 py-2.5">GL Account</th>
-                <th scope="col" className="px-3 py-2.5">Line Memo</th>
-                <th scope="col" className="px-3 py-2.5 text-right">Debit (₦)</th>
-                <th scope="col" className="px-3 py-2.5 text-right">Credit (₦)</th>
-                <th scope="col" className="px-3 py-2.5 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-borderSubtle">
-              {lineItems.map((line, index) => (
-                <tr
-                  key={line.id}
-                  data-enter-row=""
-                  data-enter-blank={!line.accountCode && !line.debitNgn && !line.creditNgn ? "" : undefined}
-                >
-                  <td className="px-3 py-2">
-                    <select
-                      aria-label={`Line ${index + 1} GL Account`}
-                      value={line.accountCode}
-                      onChange={(e) => onUpdateLine(index, { accountCode: e.target.value })}
-                      className="min-h-[38px] w-full rounded-[10px] border border-borderInteractive bg-surface px-2.5 text-xs font-semibold text-ink"
-                    >
-                      <AccountOptions
-                        options={accountOptions}
-                        value={line.accountCode}
-                        emptyLabel="Choose an account…"
-                      />
-                    </select>
-                  </td>
-                  <td className="px-3 py-2">
-                    <input
-                      aria-label={`Line ${index + 1} Memo`}
-                      type="text"
-                      value={line.description}
-                      onChange={(e) => onUpdateLine(index, { description: e.target.value })}
-                      placeholder="Line explanation"
-                      className="min-h-[38px] w-full rounded-[10px] border border-borderInteractive bg-surface px-2.5 text-xs text-ink"
-                    />
-                  </td>
-                  <td className="px-3 py-2">
-                    <MoneyInput
-                      aria-label={`Line ${index + 1} Debit (NGN)`}
-                      value={line.debitNgn ?? 0}
-                      onValueChange={(amount) =>
-                        onUpdateLine(index, {
-                          debitNgn: Math.max(0, Math.round(amount * 100) / 100),
-                        })
-                      }
-                      className="min-h-[38px] w-28 rounded-[10px] border border-borderInteractive bg-surface px-2.5 text-right tabular-nums text-xs font-semibold text-ink"
-                    />
-                  </td>
-                  <td className="px-3 py-2">
-                    <MoneyInput
-                      aria-label={`Line ${index + 1} Credit (NGN)`}
-                      value={line.creditNgn ?? 0}
-                      onValueChange={(amount) =>
-                        onUpdateLine(index, {
-                          creditNgn: Math.max(0, Math.round(amount * 100) / 100),
-                        })
-                      }
-                      className="min-h-[38px] w-28 rounded-[10px] border border-borderInteractive bg-surface px-2.5 text-right tabular-nums text-xs font-semibold text-ink"
-                    />
-                  </td>
-                  <td className="px-3 py-2 text-right">
-                    {lineItems.length > 2 && (
-                      <button
-                        type="button"
-                        onClick={() => onRemoveLine(index)}
-                        aria-label={`Remove journal line ${index + 1}`}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-full text-mutedInk hover:bg-destructiveSoft hover:text-destructiveSoftInk"
-                      >
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        {supplierMode && itemsBlock}
       </div>
     );
   }
@@ -1128,7 +1107,7 @@ export function TransactionLayoutCanvas({
       title="Line Items & Amounts"
       addButtonLabel="Add Line Item"
       rowAriaPrefix="Line"
-      descriptionPlaceholder="Item or service description"
+      descriptionPlaceholder={linePlaceholder ?? "Item or service description"}
       rows={lineItems.map((line, originalIndex) => ({ line, originalIndex }))}
       totalLineCount={lineItems.length}
       isFullMode={isFullMode}
@@ -1141,6 +1120,13 @@ export function TransactionLayoutCanvas({
       lineKinds={lineKinds}
       onSetLineKind={onSetLineKind}
       documentStyle={documentStyle}
+      noStockPicker={noStockPicker}
+      creditNoteLines={creditNoteLines}
+      lineWhtRates={lineWhtRates}
+      documentWhtRatePct={documentWhtRatePct}
+      showAccounts={isFullMode || simpleLineAccounts}
+      accountLabel={accountLabel}
+      stockOnHand={stockOnHand}
     />
   );
 }

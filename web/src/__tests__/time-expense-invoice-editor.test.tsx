@@ -81,7 +81,7 @@ describe("new time & expense invoice", () => {
 
     // Time lines don't search stock; Item lines do.
     expect(screen.getByLabelText("Line 1 Description").getAttribute("role")).toBeNull();
-    expect((screen.getByLabelText("Line 1 Bills") as HTMLSelectElement).value).toBe("time");
+    expect((screen.getByLabelText("Line 1 type") as HTMLSelectElement).value).toBe("time");
 
     // Bill the ticket: 3 hours at the customer's rate, and the taxi as a re-billed expense.
     fireEvent.click(screen.getByRole("button", { name: /Add billable time & expenses/i }));
@@ -90,7 +90,7 @@ describe("new time & expense invoice", () => {
     // The untouched starting line is replaced (its exit animation finishes first).
     await waitFor(() => expect(screen.getAllByLabelText("Line 1 Quantity")).toHaveLength(1));
     expect((screen.getByLabelText("Line 1 Quantity") as HTMLInputElement).value).toBe("3");
-    expect((screen.getByLabelText("Line 2 Bills") as HTMLSelectElement).value).toBe("expense");
+    expect((screen.getByLabelText("Line 2 type") as HTMLSelectElement).value).toBe("expense");
     expect((screen.getByLabelText("Line 2 Unit Price (NGN)") as HTMLInputElement).value).toBe("50,000");
 
     fireEvent.click(screen.getByRole("button", { name: /^Post Invoice$/ }));
@@ -98,7 +98,9 @@ describe("new time & expense invoice", () => {
     const invoice = loadTransactions().find((t) => t.typeId === "invoice-time-expenses" && t.counterparty === "Time Test Consulting");
     expect(invoice?.status).toBe("Posted");
     expect(invoice?.paymentMethod).toBe("Cheque");
-    expect(invoice?.amountNgn).toBe((3 * 40000 + 50000) * 1.075);
+    // The taxi is re-billed at cost: a pass-through cost, so only the hours carry VAT.
+    expect((screen.queryByLabelText("Line 2 Apply 7.5% VAT") as HTMLInputElement | null)?.checked ?? false).toBe(false);
+    expect(invoice?.amountNgn).toBe(3 * 40000 * 1.075 + 50000);
   });
 
   it("saves a draft, and Full mode is one page with the accounting preview folded away", async () => {

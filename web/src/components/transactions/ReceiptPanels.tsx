@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { MoneyInput } from "@/components/transactions/MoneyInput";
 import { DateField } from "@/components/transactions/DateField";
 import { formatNaira } from "@/components/transactions/transactions-data";
+import { roundNaira } from "@/lib/posting-rules";
 import {
   RECEIPT_METHODS,
   describeBalance,
@@ -126,7 +127,7 @@ export function AmountReceivedPanel({
             id="rcpt-amount-received"
             aria-describedby="rcpt-amount-received-hint"
             value={amountReceived ?? 0}
-            onValueChange={(v) => onAmountReceivedChange(v > 0 ? Math.round(v * 100) / 100 : null)}
+            onValueChange={(v) => onAmountReceivedChange(v > 0 ? roundNaira(v) : null)}
             className={`${FIELD} text-right tabular-nums font-semibold`}
           />
           <p id="rcpt-amount-received-hint" className="mt-1 text-xs text-mutedInk">
@@ -142,7 +143,7 @@ export function AmountReceivedPanel({
               id="rcpt-bank-charges"
               aria-describedby="rcpt-bank-charges-hint"
               value={bankCharges}
-              onValueChange={(v) => onBankChargesChange(Math.max(0, Math.round(v * 100) / 100))}
+              onValueChange={(v) => onBankChargesChange(Math.max(0, roundNaira(v)))}
               className={`${FIELD} text-right tabular-nums font-semibold`}
             />
             <p id="rcpt-bank-charges-hint" className="mt-1 text-xs text-mutedInk">
@@ -330,6 +331,7 @@ export function ConfirmReceiptDialog({
   busy,
   onConfirm,
   onCancel,
+  reason,
 }: {
   readonly title: string;
   readonly description: string;
@@ -337,12 +339,30 @@ export function ConfirmReceiptDialog({
   readonly busy: boolean;
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
+  /** Ask why (e.g. a void): the confirm button waits until a reason is typed. */
+  readonly reason?: { readonly value: string; readonly onChange: (value: string) => void; readonly placeholder?: string };
 }) {
+  const needsReason = reason !== undefined && reason.value.trim().length < 3;
   return (
     <Dialog open onOpenChange={(open) => !open && onCancel()}>
       <DialogContent className="max-w-md bg-surface" role="alertdialog">
         <DialogTitle className="text-base font-semibold text-ink">{title}</DialogTitle>
         <DialogDescription className="text-sm text-inkBody">{description}</DialogDescription>
+        {reason && (
+          <div>
+            <label htmlFor="confirm-reason" className="block text-xs font-semibold text-ink">
+              Reason (kept with the record)
+            </label>
+            <textarea
+              id="confirm-reason"
+              rows={2}
+              value={reason.value}
+              onChange={(e) => reason.onChange(e.target.value)}
+              placeholder={reason.placeholder ?? "e.g. Charged in error: the customer paid on time"}
+              className="mt-1.5 w-full rounded-xl border border-borderInteractive bg-surface p-3 text-sm text-ink"
+            />
+          </div>
+        )}
         <div className="mt-2 flex flex-wrap justify-end gap-2">
           <button
             type="button"
@@ -354,7 +374,8 @@ export function ConfirmReceiptDialog({
           <button
             type="button"
             onClick={onConfirm}
-            disabled={busy}
+            disabled={busy || needsReason}
+            title={needsReason ? "Type the reason first" : undefined}
             className="inline-flex min-h-[44px] items-center rounded-full border border-destructive/30 bg-destructiveSoft px-4 text-sm font-semibold text-destructiveSoftInk disabled:opacity-50"
           >
             {confirmLabel}

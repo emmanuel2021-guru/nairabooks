@@ -146,7 +146,7 @@ describe("new quote / sales order", () => {
     fireEvent.change(screen.getByLabelText("Quote Valid Until"), { target: { value: addDays(today(), -1) } });
     save();
     expect((await screen.findByRole("alert")).textContent).toMatch(/can't be before the quote date/);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect((fetchMock.mock.calls as unknown as [string, RequestInit?][]).filter(([, init]) => init?.method === "POST")).toHaveLength(0);
   });
 });
 
@@ -191,7 +191,7 @@ describe("convert a quote to an invoice", () => {
     expect(screen.getByText("Subtotal:").parentElement!.textContent).toMatch(/₦10,000\.00/);
 
     fireEvent.click(screen.getByRole("button", { name: /Post Sales Invoice/i }));
-    await screen.findByText(/Created .* for Quote Test Hotel/i);
+    await screen.findByText(/Posted .* for Quote Test Hotel/i);
     const closed = findTransactionById("tx-quote-1")!;
     expect(closed.status).toBe("Posted");
     expect(closed.details?.convertedToInvoice).toMatch(/^INV-/);

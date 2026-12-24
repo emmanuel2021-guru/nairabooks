@@ -41,6 +41,8 @@ export interface ChartOfAccount {
   readonly isActive: boolean;
   /** Set from Admin's posting policy: subledger control account, no manual journal lines. */
   readonly controlOnly?: boolean;
+  /** Admin allows journals on this receivables, payables or stock account. */
+  readonly journalsAllowed?: boolean;
 }
 
 export interface FiscalPeriod {

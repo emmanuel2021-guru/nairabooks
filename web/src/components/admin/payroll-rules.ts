@@ -227,6 +227,33 @@ export function payslipRuleDetails(records: readonly AdminRecord[]): Record<stri
   return out;
 }
 
+const PAYSLIP_RULE_KEYS = [
+  "pensionEmployerPct",
+  "pensionEmployeePct",
+  "nhfEmployeePct",
+  "nsitfEmployerPct",
+  "pensionExpenseAccount",
+  "pensionPayableAccount",
+  "nhfPayableAccount",
+  "nsitfExpenseAccount",
+  "nsitfPayableAccount",
+  "payePayableAccount",
+];
+
+/** Pay still being filled in follows today's Payroll Defaults: these replace the ones it started with. */
+export function withPayslipRules(
+  details: Readonly<Record<string, string>>,
+  rules: Readonly<Record<string, string>>,
+): Record<string, string> {
+  const next: Record<string, string> = { ...details };
+  for (const k of PAYSLIP_RULE_KEYS) {
+    const v = rules[k];
+    if (v === undefined) delete next[k];
+    else next[k] = v;
+  }
+  return next;
+}
+
 /**
  * A payroll rule's list text follows its details: body, rates and deadline. Rules saved before the
  * form derived them (or with no details at all) are read through this, so the list never shows

@@ -5,12 +5,15 @@ import {
   memberControls,
   recordAuditTrailForMutation,
 } from "@/lib/auth-bff";
-import { cashMovement, type PostingTransactionInput } from "@/lib/posting-rules";
+import { payslipPaidTwice } from "@/lib/payroll-batch-bff";
+import type { TransactionRecord } from "@/components/transactions/transactions-data";
+import { cashMovement, isPostingTransaction, type PostingTransactionInput } from "@/lib/posting-rules";
 import {
   fetchJournalVouchers,
   postStandardTransactionViaBff,
   removeStandardTransactionViaBff,
 } from "@/lib/bff-client";
+import { journalLimitProblem } from "@/lib/journal-bff";
 import { withPersistence } from "@/lib/persistence";
 
 export const dynamic = "force-dynamic";
@@ -55,6 +58,34 @@ function approvalLimitError(rawBody: string, workspaceId: string, userId: string
   };
 }
 
+/** A journal that takes money out of the bank counts toward the member's approval limit too. */
+async function journalLimitError(rawBody: string, workspaceId: string, userId: string) {
+  let tx: TransactionRecord | null = null;
+  try {
+    tx = JSON.parse(rawBody) as TransactionRecord | null;
+  } catch {
+    return null; // the posting itself reports malformed JSON
+  }
+  const typeId = tx?.typeId ?? (tx as { transactionType?: string } | null)?.transactionType;
+  if (!tx || typeof tx !== "object" || typeId !== "general-journal" || !Array.isArray(tx.lineItems)) return null;
+  if (!isPostingTransaction({ ...tx, typeId })) return null;
+  const message = await journalLimitProblem(workspaceId, userId, tx.lineItems);
+  return message ? { __typename: "AuthorizationError", code: "APPROVAL_LIMIT_EXCEEDED", message } : null;
+}
+
+/** Nobody is paid twice for a month, even when two people post payslips at once. */
+function paidTwiceError(rawBody: string, workspaceId: string) {
+  let tx: TransactionRecord | null = null;
+  try {
+    tx = JSON.parse(rawBody) as TransactionRecord | null;
+  } catch {
+    return null; // the posting itself reports malformed JSON
+  }
+  if (!tx || typeof tx !== "object" || tx.typeId !== "payroll-entry" || typeof tx.counterparty !== "string") return null;
+  const message = payslipPaidTwice(workspaceId, tx);
+  return message ? { __typename: "ValidationError", code: "ALREADY_PAID", message, field: "counterparty" } : null;
+}
+
 async function handlePOST(request: NextRequest): Promise<NextResponse> {
   const auth = await authorizeApiRequest(request, "LEDGER_POST");
   if (!auth.ok) {
@@ -63,6 +94,10 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
   const rawBody = await request.text();
   const overLimit = approvalLimitError(rawBody, auth.ctx.workspaceId, auth.ctx.userId);
   if (overLimit) return NextResponse.json(overLimit, { status: 403 });
+  const journalOverLimit = await journalLimitError(rawBody, auth.ctx.workspaceId, auth.ctx.userId);
+  if (journalOverLimit) return NextResponse.json(journalOverLimit, { status: 403 });
+  const paidTwice = paidTwiceError(rawBody, auth.ctx.workspaceId);
+  if (paidTwice) return NextResponse.json(paidTwice, { status: 409 });
   const rawToken = extractSessionToken(request) ?? undefined;
   const result = await postStandardTransactionViaBff(
     rawBody,
@@ -84,6 +119,22 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
         reference: result.body.reference,
         counterparty: result.body.counterparty,
         totalDebitNgn: result.body.totalDebitNgn,
+      },
+    });
+  }
+  // A void (a record saved as Voided, or a cheque voided from Void Checks) reverses a voucher.
+  if (result.status === 200 && "reversedVoucherId" in result.body && result.body.reversedVoucherId) {
+    recordAuditTrailForMutation({
+      workspaceId: auth.ctx.workspaceId,
+      actorUserId: auth.ctx.userId,
+      actorRole: auth.ctx.role,
+      action: "REVERSE_TRANSACTION",
+      entityType: "TransactionRecord",
+      entityId: result.body.reversedVoucherId,
+      payload: {
+        reference: result.body.reference,
+        reason: result.body.reason,
+        ...(result.body.reversalVoucherNumber ? { reversalVoucherNumber: result.body.reversalVoucherNumber } : {}),
       },
     });
   }

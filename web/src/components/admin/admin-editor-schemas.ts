@@ -580,10 +580,11 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         options: [
           "Postable Individual Account",
           "Subledger Control Only (AR / AP / Stock)",
+          "Allow Journals (even if AR / AP / Stock)",
         ],
         defaultValue: "Postable Individual Account",
         helperText:
-          "Control-only accounts are kept off General Journal lines: they move only through invoices, bills, payments and stock documents.",
+          "Customer receivables, supplier payables and stock accounts are always kept off General Journals, so they agree with your invoices, bills and stock. Pick Allow Journals only for a correction your accountant has asked for.",
       },
     ],
   },
@@ -1042,6 +1043,14 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         helperText: "What an hour of this person's time is billed at when their tickets go on a time & expense invoice.",
       },
       {
+        key: "costRate",
+        label: "Cost per Hour (₦)",
+        tab: "general",
+        type: "number",
+        helperText:
+          "What an hour of this person's time costs the business. Used to show labour in job profit. Blank: monthly basic + housing + transport ÷ 173 hours.",
+      },
+      {
         key: "email",
         label: "Work E-mail",
         tab: "general",
@@ -1088,6 +1097,14 @@ export const MODULE_EDITOR_BLUEPRINTS: Record<RecordModuleId, ModuleEditorBluepr
         placeholder: "e.g. 50000",
         helperText: "Not pensionable: counts toward gross pay only.",
         includeInSimple: true,
+      },
+      {
+        key: "annualRent",
+        label: "Rent They Pay (₦ / year)",
+        tab: "statutory",
+        type: "text",
+        placeholder: "e.g. 1200000",
+        helperText: "For PAYE rent relief: 20% of it, up to ₦500,000, isn't taxed. Keep their proof of rent.",
       },
       {
         key: "lirsTaxState",

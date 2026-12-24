@@ -12,6 +12,7 @@
 import type { OpenDocument } from "@/components/reports/ledger-report-rows";
 import type { TransactionLineItem, TransactionRecord } from "@/components/transactions/transactions-data";
 import { isPostingTransaction, type PostingChartAccount } from "@/lib/posting-rules";
+import { documentActions } from "@/components/transactions/invoice-rules";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const EPSILON = 0.004;
@@ -63,6 +64,8 @@ export interface DepositAccountOption {
   readonly name: string;
   readonly kind: DepositKind;
   readonly label: string;
+  /** Not in the chart yet: the ledger adds the account the first time money is posted to it. */
+  readonly virtual?: boolean;
 }
 
 const NOT_MONEY = /receivable|wht|withholding|tax|inventor|stock|prepa|domiciliary|usd|foreign|accumulated|equipment|vehicle|machinery|furniture|software|licen|land|building|loan/i;
@@ -111,7 +114,9 @@ export function suggestDepositAccount(
   const kind = methodKind(method);
   const now = options.find((o) => o.code === current);
   if (now && now.kind === kind) return now.code;
-  return (options.find((o) => o.kind === kind) ?? options.find((o) => o.kind === "bank") ?? options[0])?.code;
+  // An account the chart doesn't have yet is only ever picked by hand.
+  const real = options.filter((o) => !o.virtual);
+  return (real.find((o) => o.kind === kind) ?? real.find((o) => o.kind === "bank") ?? real[0])?.code;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -445,16 +450,9 @@ export interface ReceiptActions {
  * Posted: Save changes or Void (kept, with a reversing entry). Voided: nothing more.
  */
 export function receiptActions(mode: "create" | "edit", status: string): ReceiptActions {
-  if (mode === "create") {
-    return { canSaveDraft: true, canPost: true, canSaveChanges: false, canVoid: false, canRemove: false };
-  }
-  if (status === "Draft") {
-    return { canSaveDraft: true, canPost: true, canSaveChanges: false, canVoid: false, canRemove: true };
-  }
-  if (status === "Voided") {
-    return { canSaveDraft: false, canPost: false, canSaveChanges: false, canVoid: false, canRemove: false };
-  }
-  return { canSaveDraft: false, canPost: false, canSaveChanges: true, canVoid: true, canRemove: false };
+  // The same buttons as any Save draft / Post / Void document (invoice-rules.ts).
+  const { locked: _locked, ...actions } = documentActions(mode, status);
+  return actions;
 }
 
 // ---------------------------------------------------------------------------------------

@@ -46,6 +46,7 @@ import {
   recordPaymentHref,
 } from "@/components/transactions/plain-language";
 import { outstandingByDocument } from "@/components/reports/ledger-report-rows";
+import { requisitionStage, stageLabel } from "@/components/transactions/requisition-rules";
 
 /** "edit" is kept so old `?choice=edit` links still land on the list. */
 export type TransactionsWorkspaceView = "create" | "list" | "edit";
@@ -840,7 +841,9 @@ export function TransactionsHubWorkspace({
 
                             <div className="flex items-center gap-3 pl-[3.25rem] xl:contents">
                               <span className="mr-auto xl:mr-0">
-                                <Badge variant={getStatusBadgeVariant(tx.status)}>{tx.status}</Badge>
+                                <Badge variant={getStatusBadgeVariant(tx.status)}>
+                                  {tx.typeId === "select-for-purchase-orders" ? stageLabel(requisitionStage(tx)) : tx.status}
+                                </Badge>
                               </span>
 
                               <div className="text-right">
@@ -874,7 +877,7 @@ export function TransactionsHubWorkspace({
                                   open={openMenuId === tx.id}
                                   onOpenChange={(open) => setOpenMenuId(open ? tx.id : null)}
                                 >
-                                  {tx.status !== "Voided" && (
+                                  {tx.status !== "Voided" && tx.typeId !== "select-for-purchase-orders" && (
                                     <button
                                       type="button"
                                       role="menuitem"

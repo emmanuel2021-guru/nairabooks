@@ -142,7 +142,8 @@ import {
   validatePayrollRule,
 } from "@/components/admin/payroll-rules";
 import { flushRecordPushes } from "@/components/records/records-sync";
-import { loadTransactions } from "@/components/transactions/transactions-store";
+import { TRANSACTIONS_STORE_EVENT, findTransactionById, loadTransactions } from "@/components/transactions/transactions-store";
+import { recurringFromJournal } from "@/components/transactions/journal-rules";
 import { isTransactionForParty } from "@/components/transactions/party-links";
 import {
   groupCodeRange,
@@ -541,6 +542,30 @@ function AdminRecordEditorForm({
       }
     }
   }, [moduleId, mode, recordId]);
+
+  // "Make it recurring" on a journal (?fromJournal=<id>): its lines, ready for a frequency and a
+  // first run date. Saved journals arrive from the server shortly after a fresh page load.
+  const [fromJournal, setFromJournal] = useState<string | null>(null);
+  useEffect(() => {
+    if (mode !== "create" || moduleId !== "memorized") return;
+    const id = new URLSearchParams(window.location.search).get("fromJournal");
+    if (!id) return;
+    const apply = (): boolean => {
+      const journal = findTransactionById(id);
+      if (!journal || journal.typeId !== "general-journal") return false;
+      const start = recurringFromJournal(journal);
+      setForm((p) => ({ ...p, name: start.name, details: { ...p.details, ...start.details } }));
+      setFromJournal(journal.reference);
+      setEdited(true);
+      return true;
+    };
+    if (apply()) return;
+    const retry = () => {
+      if (apply()) window.removeEventListener(TRANSACTIONS_STORE_EVENT, retry);
+    };
+    window.addEventListener(TRANSACTIONS_STORE_EVENT, retry);
+    return () => window.removeEventListener(TRANSACTIONS_STORE_EVENT, retry);
+  }, [mode, moduleId]);
 
   const groupAccounts = useMemo(
     () =>
@@ -1572,6 +1597,12 @@ function AdminRecordEditorForm({
                 ))}
               </ul>
             </div>
+          )}
+
+          {fromJournal && mode === "create" && (
+            <p role="note" data-testid="from-journal-note" className="rounded-2xl border border-borderSubtle bg-surfaceAlt px-4 py-3 text-sm text-ink">
+              Filled in from journal {fromJournal}. Pick how often it repeats and the first date, then save.
+            </p>
           )}
 
           {/* Live Confirmation Toast */}

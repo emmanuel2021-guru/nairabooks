@@ -138,3 +138,14 @@ describe("Making records inactive", () => {
     expect(deactivationBlocker(petty, [petty], noLedger)).toBeNull();
   });
 });
+
+describe("Default Information: late-payment charges", () => {
+  it("checks the finance-charge policy with the other defaults, and saves it with them", () => {
+    const e = validateCompanySection("defaults", base({ lateFeeRatePct: "15", lateFeeGraceDays: "-1" }));
+    expect(e.lateFeeRatePct).toMatch(/0 to 10%/);
+    expect(e.lateFeeGraceDays).toMatch(/whole days/);
+    expect(validateCompanySection("defaults", base({ lateFeeRatePct: "2.5", lateFeeGraceDays: "14" }))).toEqual({});
+    const saved = normalizeCompanySection("defaults", base({ lateFeeRatePct: " 3 ", lateFeeBasis: "Flat fee per invoice", lateFeeFlatNgn: "5000" }));
+    expect(saved).toMatchObject({ lateFeeRatePct: "3", lateFeeBasis: "Flat fee per invoice", lateFeeFlatNgn: "5000" });
+  });
+});

@@ -56,3 +56,8 @@ export function useWorkspaceMode(): WorkspaceModeContextValue {
   }
   return ctx;
 }
+
+/** The app's Simple / Pro mode, or null outside the provider (tests, standalone pages). */
+export function useOptionalWorkspaceMode(): WorkspaceMode | null {
+  return useContext(WorkspaceModeContext)?.mode ?? null;
+}

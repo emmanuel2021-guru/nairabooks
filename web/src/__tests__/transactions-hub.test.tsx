@@ -12,10 +12,16 @@ import { WorkspaceModeProvider } from "@/state/workspace-mode";
 beforeEach(() => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () =>
-      new Response(JSON.stringify({ ok: true, posted: true, voucherId: "v-1", voucherNumber: "JV-2026-0001" }), {
-        status: 201,
-      }),
+    vi.fn(async (url: RequestInfo | URL) =>
+      // Supplier payments ask for approval first (the signed-in member has no limit here).
+      String(url).includes("/api/payments/approve")
+        ? new Response(
+            JSON.stringify({ approvedBy: "Test Owner", approvedById: "u-1", approvedAt: "2026-12-22T09:00:00.000Z", selfApproved: true }),
+            { status: 200 },
+          )
+        : new Response(JSON.stringify({ ok: true, posted: true, voucherId: "v-1", voucherNumber: "JV-2026-0001" }), {
+            status: 201,
+          }),
     ),
   );
 });
@@ -139,7 +145,7 @@ describe("Transactions Hub & Dedicated Create/Edit Pages (Phase 5 Enterprise)", 
       target: { value: "Abuja Civic Catering" },
     });
     fireEvent.click(screen.getByRole("button", { name: /Post Sales Invoice/i }));
-    expect(await screen.findByText(/Created .* for Abuja Civic Catering/i)).toBeTruthy();
+    expect(await screen.findByText(/Posted .* for Abuja Civic Catering/i)).toBeTruthy();
 
     const createAxe = await axe.run(container);
     expect(createAxe.violations).toHaveLength(0);
@@ -173,7 +179,7 @@ describe("Transactions Hub & Dedicated Create/Edit Pages (Phase 5 Enterprise)", 
     expect(editAxe.violations).toHaveLength(0);
     editRender.unmount();
 
-    // 3. Specialized layouts spot-check (Payroll Slip, General Journal, Inventory Adjustment)
+    // 3. Specialized layouts spot-check (Payslip, General Journal, Inventory Adjustment)
     const payrollRender = render(
       <TransactionRecordEditorWorkspace
         mode="edit"
@@ -181,8 +187,8 @@ describe("Transactions Hub & Dedicated Create/Edit Pages (Phase 5 Enterprise)", 
         recordId="tx-payslip-104"
       />,
     );
-    expect(screen.getByText(/Employee PenCom \(8%\)/i)).toBeTruthy();
-    expect(screen.getByText(/Net Take-Home/i)).toBeTruthy();
+    expect(screen.getByText(/^Pension \(8%\)$/i)).toBeTruthy();
+    expect(screen.getByText("Leaves the bank")).toBeTruthy();
     payrollRender.unmount();
 
     const journalRender = render(
@@ -192,7 +198,7 @@ describe("Transactions Hub & Dedicated Create/Edit Pages (Phase 5 Enterprise)", 
         recordId="tx-jv-081"
       />,
     );
-    expect(screen.getByText(/Balanced \(₦312,500\.00\)/i)).toBeTruthy();
+    expect(screen.getByTestId("journal-totals").textContent).toMatch(/Total debit₦312,500\.00Total credit₦312,500\.00/);
     journalRender.unmount();
 
     const adjRender = render(
@@ -245,7 +251,7 @@ describe("Transactions Hub & Dedicated Create/Edit Pages (Phase 5 Enterprise)", 
     });
 
     fireEvent.click(screen.getByRole("button", { name: /^Post Receipt$/i }));
-    expect(await screen.findByText(/Created .* for Lekki Walk-In Buyer/i)).toBeTruthy();
+    expect(await screen.findByText(/Posted .* for Lekki Walk-In Buyer/i)).toBeTruthy();
 
     const rcptAxe = await axe.run(rcpt.container);
     expect(rcptAxe.violations).toHaveLength(0);
@@ -255,29 +261,34 @@ describe("Transactions Hub & Dedicated Create/Edit Pages (Phase 5 Enterprise)", 
     const pay = render(
       <TransactionRecordEditorWorkspace mode="create" typeId="payments" />,
     );
-    expect(screen.getByText(/Direct Items Paid \(No Bill \/ Invoice Needed\)/i)).toBeTruthy();
+    // Supplier payments start empty, bills first; an item row is added only when needed.
+    expect(screen.getByText(/Bills Being Paid/i)).toBeTruthy();
+    expect(screen.queryByLabelText("Item Bought 1 Description")).toBeNull();
+    // No VAT switch until there is an item (a bill already carried its own VAT).
+    expect(screen.queryByRole("switch", { name: /Apply 7\.5% Nigeria VAT/i })).toBeNull();
 
-    fireEvent.change(screen.getByLabelText(/Vendor Paid/i), {
+    fireEvent.change(screen.getByLabelText(/^Supplier/i), {
       target: { value: "Yaba Logistics Riders" },
     });
-    fireEvent.change(screen.getByLabelText("Manual Item 1 Description"), {
+    fireEvent.click(screen.getByRole("button", { name: /Add an item bought \(no bill\)/i }));
+    fireEvent.change(screen.getByLabelText("Item Bought 1 Description"), {
       target: { value: "Same-day dispatch run (x3)" },
     });
-    fireEvent.change(screen.getByLabelText("Manual Item 1 Quantity"), {
+    fireEvent.change(screen.getByLabelText("Item Bought 1 Quantity"), {
       target: { value: "3" },
     });
-    fireEvent.change(screen.getByLabelText("Manual Item 1 Unit Price (NGN)"), {
+    fireEvent.change(screen.getByLabelText("Item Bought 1 Unit Price (NGN)"), {
       target: { value: "5000" },
     });
 
     // Turning on 7.5% VAT ticks the lines already entered (each can still be unticked).
     fireEvent.click(screen.getByRole("switch", { name: /Apply 7\.5% Nigeria VAT/i }));
-    expect((screen.getByLabelText("Manual Item 1 Apply 7.5% VAT") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("Item Bought 1 Apply 7.5% VAT") as HTMLInputElement).checked).toBe(true);
     // 15,000 + 7.5% (1,125) = ₦16,125.00
-    expect(screen.getByText(/₦16,125\.00/i)).toBeTruthy();
+    expect(screen.getAllByText(/₦16,125\.00/i).length).toBeGreaterThanOrEqual(1);
 
-    fireEvent.click(screen.getByRole("button", { name: /Post Vendor Payment/i }));
-    expect(await screen.findByText(/Created .* for Yaba Logistics Riders/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Post Payment$/i }));
+    expect(await screen.findByText(/Posted .* for Yaba Logistics Riders/i)).toBeTruthy();
 
     const payAxe = await axe.run(pay.container);
     expect(payAxe.violations).toHaveLength(0);

@@ -4,10 +4,12 @@
  * - aging, registers, stock and payroll come from the posted Transactions Hub records,
  *   using the same rules the ledger posts with (`@/lib/posting-rules`).
  */
+import { staffPayLines } from "@/lib/payroll-batch-posting";
 import type { AccountCategory, FrcnFinancialStatementPackage } from "@/types/ledger";
 import type { AdminRecord } from "@/components/admin/admin-maintain-data";
 import type { TransactionRecord } from "@/components/transactions/transactions-data";
 import { loadAdminRecords } from "@/components/admin/admin-store";
+import { raisesSupplierPayable } from "@/lib/goods-receipt-posting";
 import { loadTransactions } from "@/components/transactions/transactions-store";
 import {
   buildPostingPlan,
@@ -20,6 +22,7 @@ import {
   isTrackedStockItem,
   parseAccountCode,
   settledDocumentsAmount,
+  documentCreditSettlement,
   stockItemUnitCost,
   toAmount,
   type PostingTransactionInput,
@@ -261,6 +264,9 @@ interface JournalEntry {
   readonly memo: string;
   readonly debit: number;
   readonly credit: number;
+  /** A journal line tagged to a job (and phase). */
+  readonly jobId?: string;
+  readonly jobPhaseId?: string;
 }
 
 export interface AccountMonthActivity {
@@ -318,6 +324,7 @@ function entriesForTransaction(tx: PostingTransactionInput & { voucherNumber?: s
       memo: l.description || tx.memo || "",
       debit: l.debitNgn ?? 0,
       credit: l.creditNgn ?? 0,
+      ...(l.jobId ? { jobId: l.jobId, jobPhaseId: l.jobPhaseId ?? "" } : {}),
     }));
   }
   const plan = buildPostingPlan(tx, { chart: ctx.chart, stockItems: ctx.stockItems, history: ctx.history });
@@ -336,6 +343,24 @@ function entriesForTransaction(tx: PostingTransactionInput & { voucherNumber?: s
 }
 
 /**
+ * What a record leaves in the books. A cheque voided from Void Checks on a later day than it was
+ * written stays in the books on its own date and comes back out on the void date (the server
+ * reverses its voucher then), so both entries are kept; any other voided record left none.
+ */
+function ledgerEntriesFor(tx: TransactionRecord, ctx: PostingContext): JournalEntry[] | null {
+  if (isPostingTransaction(tx)) return entriesForTransaction(tx, ctx);
+  const voidedOn = tx.details?.voidedOn ?? "";
+  if (tx.status !== "Voided" || !tx.details?.voidedByTxId || !(voidedOn > tx.date)) return null;
+  const written = entriesForTransaction({ ...tx, status: "Posted" }, ctx);
+  if (!written) return null;
+  const voidRef = tx.details.voidedByRef || tx.reference;
+  return [
+    ...written,
+    ...written.map((e) => ({ ...e, id: `${e.id}-void`, voucherRef: voidRef, postDate: voidedOn, memo: `Void: ${e.memo}`, debit: e.credit, credit: e.debit })),
+  ];
+}
+
+/**
  * Before the ledger package has loaded (offline / first paint), show the entries this
  * browser's posted records produce, using the same posting rules as the ledger.
  */
@@ -343,8 +368,8 @@ function journalFromLocalRecords(): { entries: JournalEntry[]; vouchers: number 
   const ctx = postingContext();
   const entries: JournalEntry[] = [];
   let vouchers = 0;
-  for (const tx of postedTransactions()) {
-    const txEntries = entriesForTransaction(tx, ctx);
+  for (const tx of loadTransactions()) {
+    const txEntries = ledgerEntriesFor(tx, ctx);
     if (!txEntries) continue;
     vouchers += 1;
     entries.push(...txEntries);
@@ -360,13 +385,16 @@ export interface LedgerMovement {
   readonly date: string;
   readonly debit: number;
   readonly credit: number;
+  /** The line's own job (journals), when it has one. */
+  readonly jobId?: string;
+  readonly jobPhaseId?: string;
 }
 
 function toMovements(txId: string, entries: readonly JournalEntry[]): LedgerMovement[] {
   const out: LedgerMovement[] = [];
   for (const e of entries) {
     const code = parseAccountCode(e.account);
-    if (code) out.push({ txId, code, date: e.postDate, debit: e.debit, credit: e.credit });
+    if (code) out.push({ txId, code, date: e.postDate, debit: e.debit, credit: e.credit, ...(e.jobId ? { jobId: e.jobId, jobPhaseId: e.jobPhaseId ?? "" } : {}) });
   }
   return out;
 }
@@ -375,9 +403,9 @@ function toMovements(txId: string, entries: readonly JournalEntry[]): LedgerMove
 export function postedLedgerMovements(excludeTxId?: string): LedgerMovement[] {
   const ctx = postingContext();
   const out: LedgerMovement[] = [];
-  for (const tx of postedTransactions()) {
+  for (const tx of loadTransactions()) {
     if (tx.id === excludeTxId) continue;
-    const entries = entriesForTransaction(tx, ctx);
+    const entries = ledgerEntriesFor(tx, ctx);
     if (entries) out.push(...toMovements(tx.id, entries));
   }
   return out;
@@ -415,7 +443,7 @@ export function generalJournalRows(pkg?: FrcnFinancialStatementPackage, opts?: O
     const totDebit = entries.reduce((s, e) => s + e.debit, 0);
     const totCredit = entries.reduce((s, e) => s + e.credit, 0);
     return {
-      rows: entries.map(({ id, ...values }) => ({ id, values })),
+      rows: entries.map(({ id, jobId: _job, jobPhaseId: _phase, ...values }) => ({ id, values })),
       summaryKpis: [
         { label: "Total Journal Activity", value: naira(totDebit) },
         { label: "Equilibrium", value: Math.abs(totDebit - totCredit) < 0.01 ? "Balanced 100%" : "Out of balance" },
@@ -506,14 +534,27 @@ function buildPartyLedgers(
   const sorted = [...txs].sort((a, b) => a.date.localeCompare(b.date));
   for (const tx of sorted) {
     const party = tx.counterparty.trim();
-    if (increases.has(tx.typeId)) {
+    // A goods receipt adds to what is owed only when it is the bill (goods-receipt-posting.ts).
+    if (increases.has(tx.typeId) && raisesSupplierPayable(tx)) {
       const amount = round2(tx.amountNgn - (tx.whtAmountNgn || 0));
       ledgerFor(party).items.push({ tx, amount, outstanding: amount });
     } else if (decreases.has(tx.typeId)) {
       // Receipts / payments: only the part that settles invoices or bills. Direct items
       // on them are cash sales / purchases and never were owed.
-      const isSettlement = tx.typeId === "receive-money" || tx.typeId === "payments";
+      // Payment runs settle the bills their lines name (any supplier's); lines of older runs
+      // without a bill stay on the run's own name, as before.
+      const isSettlement = tx.typeId === "receive-money" || tx.typeId === "payments" || tx.typeId === "select-for-payment";
       let settled = isSettlement ? settledDocumentsAmount(tx) : tx.amountNgn;
+      const credit = documentCreditSettlement(tx);
+      if (credit) {
+        // A credit applied to an invoice or bill settles that document first; a refund settles
+        // nothing, and a refund of customer credit takes it back off their account.
+        settled = credit.amount;
+        if (credit.documentId && credit.amount > 0) {
+          directed.set(credit.documentId, round2((directed.get(credit.documentId) ?? 0) + credit.amount));
+          settled = 0;
+        }
+      }
       if (isSettlement) {
         for (const line of tx.lineItems) {
           if (!line.linkedTxId || line.entryKind === "manual-item" || line.selected === false) continue;
@@ -522,7 +563,8 @@ function buildPartyLedgers(
           settled = round2(settled - amt);
         }
       }
-      ledgerFor(party).unapplied += settled;
+      // A run whose lines all name their bill leaves nothing on the run's own name.
+      if (tx.typeId !== "select-for-payment" || settled !== 0) ledgerFor(party).unapplied += settled;
     }
   }
   for (const l of byParty.values()) {
@@ -558,6 +600,37 @@ export function outstandingByDocument(txs: readonly TransactionRecord[]): Map<st
   ] as const) {
     for (const l of buildPartyLedgers(up, down, posted).values()) {
       for (const item of l.items) out.set(item.tx.id, item.outstanding);
+    }
+  }
+  return out;
+}
+
+/** An unpaid supplier bill of any supplier, for a payment run (payment-run-rules.ts RunBill). */
+export interface OpenPayable extends OpenDocument {
+  readonly supplier: string;
+}
+
+/**
+ * Every supplier's unpaid bills (and goods received on account), with what is still owed.
+ * `excludeTxId` leaves out the payment run being edited, so its own lines don't hide them.
+ */
+export function openPayablesAllSuppliers(excludeTxId?: string): OpenPayable[] {
+  const txs = postedTransactions().filter((t) => t.id !== excludeTxId);
+  const out: OpenPayable[] = [];
+  for (const l of buildPartyLedgers(AP_UP, AP_DOWN, txs).values()) {
+    for (const item of l.items) {
+      if (item.outstanding <= 0) continue;
+      out.push({
+        supplier: l.party,
+        txId: item.tx.id,
+        reference: item.tx.reference,
+        date: item.tx.date,
+        dueDate: item.tx.dueDate || item.tx.date,
+        totalNgn: item.amount,
+        outstandingNgn: item.outstanding,
+        vatNgn: item.tx.vatAmountNgn || 0,
+        whtNgn: item.tx.whtAmountNgn || 0,
+      });
     }
   }
   return out;
@@ -862,7 +935,10 @@ export function payrollRegisterRows(_pkg?: FrcnFinancialStatementPackage, opts?:
   const employees = loadAdminRecords().filter((r) => r.module === "employees");
   const slips = postedTransactions().filter((t) => t.typeId === "payroll-entry");
 
-  const employeeFor = (counterparty: string) => {
+  // By staff record, so two people with one name (or someone renamed) stay apart; older payslips by name.
+  const employeeFor = ({ counterparty, counterpartyId }: { readonly counterparty: string; readonly counterpartyId?: string }) => {
+    const byId = counterpartyId ? employees.find((e) => e.id === counterpartyId) : undefined;
+    if (byId) return byId;
     const name = counterparty.split("—")[0]!.trim().toLowerCase();
     return employees.find((e) => e.name.trim().toLowerCase() === name);
   };
@@ -874,7 +950,7 @@ export function payrollRegisterRows(_pkg?: FrcnFinancialStatementPackage, opts?:
     byPerson.set(e.id, { label: e.name, staffId: e.code, state: e.details?.lirsTaxState || e.details?.stateOfResidence || "LIRS (Lagos State)", t: blank() });
   }
   for (const tx of slips) {
-    const emp = employeeFor(tx.counterparty);
+    const emp = employeeFor(tx);
     const key = emp?.id ?? `party:${tx.counterparty}`;
     if (!byPerson.has(key)) byPerson.set(key, { label: tx.counterparty, staffId: "—", state: "—", t: blank() });
     const p = byPerson.get(key)!;
@@ -885,6 +961,23 @@ export function payrollRegisterRows(_pkg?: FrcnFinancialStatementPackage, opts?:
     p.t.net += slip.netPay;
     p.t.erPension += slip.employerPension;
     p.t.slips += 1;
+  }
+
+  // Staff paid in batches: one line of the batch is one payslip.
+  for (const tx of postedTransactions()) {
+    if (tx.typeId !== "select-for-payroll") continue;
+    for (const { pay, description } of staffPayLines(tx.lineItems)) {
+      if (!byPerson.has(pay.employeeId)) {
+        byPerson.set(pay.employeeId, { label: description, staffId: pay.staffCode, state: pay.taxState || "—", t: blank() });
+      }
+      const p = byPerson.get(pay.employeeId)!;
+      p.t.gross += pay.gross;
+      p.t.empPension += pay.employeePension;
+      p.t.paye += pay.paye;
+      p.t.net += pay.net;
+      p.t.erPension += pay.employerPension;
+      p.t.slips += 1;
+    }
   }
 
   const matchesState = (state: string) =>

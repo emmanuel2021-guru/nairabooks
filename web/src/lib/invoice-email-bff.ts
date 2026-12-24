@@ -6,9 +6,24 @@ import { recordAuditTrailForMutation, type AuthorizedActorContext } from "@/lib/
 import { getCompanyProfile } from "@/lib/company-profile";
 import { isEmailDeliveryAvailable, sendEmail, simpleEmailHtml } from "@/lib/email";
 import { readDocument, writeDocument } from "@/lib/persistence";
-import { computeRecordTotals, isPostingTransaction, type PostingTransactionInput } from "@/lib/posting-rules";
+import {
+  computeRecordTotals,
+  creditMemoKind,
+  isPostingTransaction,
+  type PostingTransactionInput,
+} from "@/lib/posting-rules";
 
-const INVOICE_TYPES = new Set(["sales-invoicing", "invoice-time-expenses", "finance-charge"]);
+const INVOICE_TYPES = new Set(["sales-invoicing", "invoice-time-expenses", "finance-charge", "credit-memos"]);
+
+/** What a credit note tells the customer about how the credit was given. */
+function creditNoteOutcome(doc: StoredInvoice, total: number, invoiceRef: string | undefined): string {
+  const kind = creditMemoKind(doc.paymentMethod);
+  if (kind === "refund") return `We have refunded ${naira(total)} to you.`;
+  if (kind === "refund-credit") return `We have refunded ${naira(total)} of the credit on your account.`;
+  return invoiceRef
+    ? `${naira(total)} has been taken off invoice ${invoiceRef}.`
+    : `${naira(total)} has been taken off what you owe us.`;
+}
 
 interface StoredInvoice extends PostingTransactionInput {
   readonly id: string;
@@ -97,6 +112,8 @@ export async function emailInvoiceViaBff(
   const toPay = totals.grandTotal - totals.whtAmount;
   const company = getCompanyProfile(ctx.workspaceId);
   const ref = invoice.reference;
+  // A finance charge is a late-payment charge, not a sale: it says so in the email.
+  const docName = invoice.typeId === "finance-charge" ? "Late-payment charge" : "Invoice";
   const lineTexts = (invoice.lineItems ?? [])
     .filter((l) => l.selected !== false && Number(l.quantity ?? 1) * Number(l.unitPriceNgn ?? 0) > 0)
     .map((l) => {
@@ -108,9 +125,43 @@ export async function emailInvoiceViaBff(
   const howToPay = bank.accountNumber
     ? `Please pay into ${bank.bankName} account ${bank.accountNumber} (${bank.accountName}), quoting ${ref}.`
     : `Please quote ${ref} with your payment.`;
+  if (invoice.typeId === "credit-memos") {
+    // A credit note: what was credited and how (taken off their account or refunded), no "how to pay".
+    const creditedRef = (Array.isArray(raw) ? (raw as StoredInvoice[]) : []).find(
+      (t) => t && t.id === invoice.details?.originalInvoiceId,
+    )?.reference;
+    const creditParagraphs = [
+      `Dear ${customer?.name ?? invoice.counterparty},`,
+      `Please find credit note ${ref} from ${company.legalName}, dated ${formatDate(invoice.date)}${creditedRef ? `, for invoice ${creditedRef}` : ""}.`,
+      ...lineTexts,
+      `Subtotal ${naira(totals.subtotal)}${totals.vatAmount > 0 ? ` · VAT 7.5% ${naira(totals.vatAmount)}` : ""} · Total credited ${naira(totals.grandTotal)}.`,
+      invoice.details?.returnReason ? `Reason: ${invoice.details.returnReason}.` : "",
+      creditNoteOutcome(invoice, totals.grandTotal, creditedRef),
+      company.replyToEmail ? "If you have any questions, reply to this email." : "",
+      "Thank you,",
+      company.senderName,
+    ].filter(Boolean);
+    const sentNote = await sendEmail({
+      to,
+      subject: `Credit note ${ref} from ${company.legalName}: ${naira(totals.grandTotal)} credited`,
+      text: creditParagraphs.join("\n\n"),
+      html: simpleEmailHtml({
+        heading: `Credit note ${ref}`,
+        paragraphs: creditParagraphs,
+        footer: [company.legalName, company.address, company.tinNumber ? `TIN ${company.tinNumber}` : ""]
+          .filter(Boolean)
+          .join(" · "),
+      }),
+      fromName: company.senderName,
+      ...(company.replyToEmail ? { replyTo: company.replyToEmail } : {}),
+    });
+    if (!sentNote.ok) return fail(502, "EMAIL_FAILED", `The credit note could not be emailed: ${sentNote.error}`);
+    return logSent(ctx, invoice, ref, to, totals.grandTotal, now, "CREDIT_NOTE_EMAILED");
+  }
+
   const paragraphs = [
     `Dear ${customer?.name ?? invoice.counterparty},`,
-    `Please find invoice ${ref} from ${company.legalName}, dated ${formatDate(invoice.date)}${invoice.dueDate ? ` and due on ${formatDate(invoice.dueDate)}` : ""}.`,
+    `Please find ${docName.toLowerCase()} ${ref} from ${company.legalName}, dated ${formatDate(invoice.date)}${invoice.dueDate ? ` and due on ${formatDate(invoice.dueDate)}` : ""}.`,
     ...lineTexts,
     `Subtotal ${naira(totals.subtotal)}${totals.vatAmount > 0 ? ` · VAT 7.5% ${naira(totals.vatAmount)}` : ""} · Total ${naira(totals.grandTotal)}.`,
     totals.whtAmount > 0
@@ -124,10 +175,10 @@ export async function emailInvoiceViaBff(
 
   const sent = await sendEmail({
     to,
-    subject: `Invoice ${ref} from ${company.legalName}: ${naira(toPay)} due${invoice.dueDate ? ` ${formatDate(invoice.dueDate)}` : ""}`,
+    subject: `${docName} ${ref} from ${company.legalName}: ${naira(toPay)} due${invoice.dueDate ? ` ${formatDate(invoice.dueDate)}` : ""}`,
     text: paragraphs.join("\n\n"),
     html: simpleEmailHtml({
-      heading: `Invoice ${ref}`,
+      heading: `${docName} ${ref}`,
       paragraphs,
       footer: [company.legalName, company.address, company.tinNumber ? `TIN ${company.tinNumber}` : ""]
         .filter(Boolean)
@@ -137,7 +188,19 @@ export async function emailInvoiceViaBff(
     ...(company.replyToEmail ? { replyTo: company.replyToEmail } : {}),
   });
   if (!sent.ok) return fail(502, "EMAIL_FAILED", `The invoice could not be emailed: ${sent.error}`);
+  return logSent(ctx, invoice, ref, to, toPay, now, "INVOICE_EMAILED");
+}
 
+/** Note when the document was emailed, and record it in the audit trail. */
+function logSent(
+  ctx: AuthorizedActorContext,
+  invoice: StoredInvoice,
+  ref: string,
+  to: string,
+  amountNgn: number,
+  now: Date,
+  action: "INVOICE_EMAILED" | "CREDIT_NOTE_EMAILED",
+): InvoiceEmailResult {
   const sentAt = now.toISOString();
   const log = { ...(readDocument<Record<string, string>>(emailLogKey(ctx.workspaceId)) ?? {}), [invoice.id]: sentAt };
   writeDocument(emailLogKey(ctx.workspaceId), log);
@@ -145,10 +208,10 @@ export async function emailInvoiceViaBff(
     workspaceId: ctx.workspaceId,
     actorUserId: ctx.userId,
     actorRole: ctx.role,
-    action: "INVOICE_EMAILED",
+    action,
     entityType: "Transaction",
     entityId: invoice.id,
-    payload: { invoiceRef: ref, sentTo: to, amountNgn: toPay },
+    payload: { invoiceRef: ref, sentTo: to, amountNgn },
   });
   return { status: 200, body: { invoiceRef: ref, sentTo: to, sentAt } };
 }

@@ -1,13 +1,17 @@
 import type { TransactionStatus, TransactionTypeId } from "@/components/transactions/transactions-data";
+import { CREDIT_MEMO_METHOD_LABELS, SUPPLIER_CREDIT_METHOD_LABELS } from "@/lib/posting-rules";
+import { TICKET_PAYMENT_METHODS } from "@/lib/staff-ticket-posting";
+import { REQUISITION_STATUS_OPTIONS } from "@/components/transactions/requisition-rules";
+import { PO_PAYMENT_TERMS, PO_STATUS_OPTIONS } from "@/components/transactions/purchase-order-rules";
 
 export type EditorLayoutKind =
   | "line-items"
   | "settlement"
-  | "journal-grid"
-  | "payroll-slip"
   | "inventory-bom"
   | "reconcile-clear"
-  | "workflow-note";
+  | "workflow-note"
+  | "deposit-slip"
+  | "requisition";
 
 export interface TransactionExtraField {
   readonly key: string;
@@ -82,6 +86,18 @@ export interface TransactionEditorBlueprint {
   readonly partyBalanceSummary?: boolean;
   /** Save draft / Post / Void buttons in place of the status picker; Void keeps the record. */
   readonly draftPostVoidButtons?: boolean;
+  /** The document's name on the Void button and its confirmation (default "Receipt"). */
+  readonly documentNoun?: string;
+  /**
+   * A posted document is read only: to change it, void it (its entry is reversed) and post a
+   * corrected copy. Needs `draftPostVoidButtons`.
+   */
+  readonly lockWhenPosted?: boolean;
+  /**
+   * Invoices can repeat monthly or quarterly (a "repeatEvery" field), and a saved invoice can be
+   * copied to a new one, dated on, with the work period moved on (invoice-rules.ts).
+   */
+  readonly repeatingInvoices?: boolean;
   /** Email the saved document to the customer, or send it on WhatsApp. */
   readonly receiptSharing?: boolean;
   /** No due date (a receipt is paid on the day). */
@@ -98,6 +114,199 @@ export interface TransactionEditorBlueprint {
    * column beside the form. On for every editor; set false to keep the older stacked layout.
    */
   readonly documentLayout?: boolean;
+  /**
+   * Late-payment charges: pick the customer's overdue invoices and work the charge out from the
+   * company's late-fee policy (finance-charge-rules.ts), with the customer's overdue position.
+   */
+  readonly overdueInvoiceCharges?: boolean;
+  /** Lines never carry stock items (no stock search on the description). */
+  readonly noStockLines?: boolean;
+  /** Placeholder for a line's description. */
+  readonly linePlaceholder?: string;
+  /** What a line must describe, in "Line 2 needs a description of …" (default "what is being sold"). */
+  readonly lineDescriptionPrompt?: string;
+  /** Voiding asks why, and the reason is kept on the record (details.voidReason). */
+  readonly voidNeedsReason?: boolean;
+  /**
+   * The due date follows a "paymentTerms" field (and the customer's own terms when picked), as on
+   * a sales invoice, without the rest of the invoice's customer defaults.
+   */
+  readonly dueDateFromTerms?: boolean;
+  /** The Job / Project picker shows in Full mode only. */
+  readonly jobPickerFullOnly?: boolean;
+  /** Offer the document's usual line account first even before it exists in the chart. */
+  readonly offerUsualLineAccount?: boolean;
+  /**
+   * Credit notes: pick the invoice being credited (its lines fill in at the price charged, and
+   * the credit is applied to that invoice), choose how the credit is given (taken off what they
+   * owe, refunded now, or a refund of credit they have), and see their balance before and after
+   * (credit-memo-rules.ts). Replaces the payment-method picker.
+   */
+  readonly creditNotePanel?: boolean;
+  /**
+   * Supplier credits: pick the bill being credited (its lines fill in at the price billed, the
+   * credit is applied to that bill and gives back the WHT it held back), choose whether it comes
+   * off what you owe or was refunded into a bank account, see what you owe before and after, and
+   * refuse sending back more stock than is on hand (supplier-credit-rules.ts).
+   */
+  readonly supplierCreditPanel?: boolean;
+  /** Picking a stock item keeps the line on the document's account (e.g. Sales Returns). */
+  readonly stockLinesKeepDocumentAccount?: boolean;
+  /** No quick-pick name buttons under the party box (the list already has everyone). */
+  readonly hideCounterpartyChips?: boolean;
+  /** Heading of the accounting preview (default "Automatic Double-Entry Impact Preview"). */
+  readonly journalPreviewTitle?: string;
+  /**
+   * Purchase requests (useRequisitionEditor.ts): lines are item, quantity, unit cost and supplier;
+   * the batch is sent for approval, approved, then turned into draft purchase orders (one per
+   * supplier) or cancelled. No status picker: buttons move it on.
+   */
+  readonly requisitionWorkflow?: boolean;
+  /** The counterparty box is a plain name (no Admin customer / supplier list or chips). */
+  readonly freeTextCounterparty?: boolean;
+  /** Label for the due / target date (default "Due / Target Date"). */
+  readonly dueDateLabel?: string;
+  /**
+   * Bank deposits: the counterparty is the bank account the money went into, picked from the
+   * chart (with how it was banked beside it), and the lines are receipts waiting to be banked or
+   * items added by hand, with charges and a cash count (deposit-rules.ts).
+   */
+  readonly depositSlip?: boolean;
+  /** No Simple / Full switch on the page: it follows the app's Simple / Pro mode at the top. */
+  readonly followWorkspaceMode?: boolean;
+  /** Labels for the Full mode tabs (default "Details & Lines", "Tax & Accounting", "Settlement & Notes"). */
+  readonly fullTabLabels?: { readonly details?: string; readonly accounting?: string; readonly settlement?: string };
+  /** Label for the notes box (default "Audit Memo & Customer/Vendor Notes"). */
+  readonly memoLabel?: string;
+  /** What the Void confirmation says happens (default: the receipt wording). */
+  readonly voidDescription?: string;
+  /**
+   * Purchase orders (usePurchaseOrderEditor.ts): Draft → Issue (within the member's approval
+   * limit, else waiting for approval) → received / closed / cancelled; the expected delivery date,
+   * the supplier's terms, a received-so-far table, copy, receive goods, record the bill and send.
+   * No status picker and no accounting tab (nothing posts).
+   */
+  readonly purchaseOrderWorkflow?: boolean;
+  /** Line accounts offer stock, other assets bought and expenses only (purchase-order-rules.ts). */
+  readonly purchaseLineAccounts?: boolean;
+  /** Line accounts offer expense accounts only (staff expense claims). */
+  readonly expenseLineAccounts?: boolean;
+  /**
+   * Staff time / expense tickets (useStaffTicketEditor.ts, staff-ticket-rules.ts): hours on their
+   * own, who paid (staff, company card, petty cash) and the account it left, the customer to
+   * bill, submit for approval / approve, every save problem at once, billed-on and paid-back
+   * notes, a void check, and paying the staff member back.
+   */
+  readonly staffTicket?: boolean;
+  /** The totals box shows one Total row unless VAT is added (no Subtotal repeating it). */
+  readonly singleTotalWithoutVat?: boolean;
+  /** No total in the page header (the totals box already shows it). */
+  readonly hideHeaderTotal?: boolean;
+  /** VAT is ticked per line only (no page-wide VAT switch). */
+  readonly perLineVatOnly?: boolean;  /** A new document opened with ?fromPo=<order id> is filled in from that purchase order (useOrderPrefill.ts). */
+  readonly prefillFromPurchaseOrder?: boolean;
+  /** Labels on the page's Simple / Full switch (default "Simple Creation" / "Full Creation"). */
+  readonly modeLabels?: { readonly simple: string; readonly full: string };
+  /**
+   * Goods receipts (useGoodsReceiptEditor.ts): pick a purchase order, choose how it is settled
+   * (bill later, invoice with the goods, paid now from a bank), landed costs, what is owed beside
+   * the totals, every save problem at once, a void check, and delivery-note attachments.
+   */
+  readonly goodsReceipt?: boolean;
+  /** A picked supplier's payment terms, WHT rate and TIN fill in (without a bill's expense account). */
+  readonly vendorTermsDefaults?: boolean;
+  /** Bills: pick the supplier's goods receipts waiting for their bill and copy their lines in. */
+  readonly billFromReceipts?: boolean;
+  /** Void is refused while a payment or supplier credit still settles the document (bill-rules.ts). */
+  readonly voidBlockedByPayments?: boolean;
+  /** A new document opens as saved after posting (to attach files, pay it or void it there). */
+  readonly openSavedAfterCreate?: boolean;
+  /** A posted document with something still owed links to a new supplier payment for it. */
+  readonly payNowLink?: boolean;
+  /** Photos or PDFs kept with the saved document (the attachments API). */
+  readonly documentAttachments?: {
+    readonly title: string;
+    readonly chooseLabel: string;
+    readonly saveFirstNote: string;
+  };
+  /** The quick-pick name buttons show only until a name is picked. */
+  readonly chipsUntilPicked?: boolean;
+  /** What is already owed to the picked supplier, and how much of it is overdue (bill-rules.ts). */
+  readonly supplierPositionCard?: boolean;
+  /** WHT is deducted at double the rate when the supplier has no TIN (wht-rules.ts). */
+  readonly whtDoubleWithoutTin?: boolean;
+  /** Each line can carry its own WHT rate in Full mode (else the document's rate). */
+  readonly lineWhtRates?: boolean;
+  /** A line under the totals with what is paid to the party once WHT is held back. */
+  readonly netPayableLabel?: string;
+  /** The note under the Job / Project picker (default: revenue and costs). */
+  readonly jobPickerNote?: string;
+  /** Example in the void reason box (default: a customer charge in error). */
+  readonly voidReasonPlaceholder?: string;
+  /**
+   * Supplier payment runs (usePaymentRunEditor.ts): every supplier's unpaid bills to pick from,
+   * the bank paid from, WHT per bill, supplier bank details and the bank upload file, and
+   * draft → approval → scheduled → paid buttons in place of the status picker. One page in
+   * both modes (no Simple / Full switch or tabs), no due date.
+   */
+  readonly paymentRun?: boolean;
+  /**
+   * Supplier payments (useSupplierPaymentEditor.ts): the bank or cash account it was paid from
+   * (from the chart), bank charges, bills first, advances and using them, overpayment fixes, the
+   * supplier's balance before and after, duplicate warnings, the WHT schedule and certificate,
+   * the remittance advice, and approval above the preparer's limit.
+   */
+  readonly supplierPayment?: boolean;
+  /**
+   * Cheques and direct payouts (useCheckEditor.ts): how it was paid and the bank or cash account
+   * it left from (from the chart), the cheque leaf number on that bank (next one suggested, the
+   * same one twice refused), a transfer reference, bank charges, the book balance after it, and
+   * a note when the payee has unpaid bills. Rules: check-rules.ts.
+   */
+  readonly checkPayment?: boolean;
+  /** Each line's account picker shows in Simple mode too (else Full mode only). */
+  readonly simpleLineAccounts?: boolean;
+  /** Heading of the line account column (default "GL Account"). */
+  readonly lineAccountLabel?: string;
+  /** Whether a new line starts with VAT ticked (default: the document's VAT setting). */
+  readonly newLineVat?: boolean;
+  /**
+   * Account register entries (useBankRegisterEditor.ts): the bank or cash account picked from the
+   * chart in the party slot; money in, money out or a transfer between the company's accounts;
+   * lines with one amount each on accounts that suit the direction (never a control or money
+   * account); bank charges with the ₦50 transfer levy; the balance before and after; and a
+   * cleared tick on posted entries. Its own line table and totals. Rules: bank-register-rules.ts.
+   */
+  readonly bankRegister?: boolean;
+  /**
+   * Void Checks (useChequeVoidEditor.ts): pick an uncleared cheque already in NairaBooks (stale
+   * ones first), the void date and reason; posting reverses the cheque's own entry on the void
+   * date and marks the cheque Voided, then offers a replacement and the void voucher. One page
+   * in both modes, the payee from the cheque. Rules: cheque-void-rules.ts.
+   */
+  readonly chequeVoid?: boolean;
+  /**
+   * Payroll batches (usePayrollBatchEditor.ts): the month and pay type, the bank paid from, staff
+   * ticked from Admin with their tax, pension and net pay worked out, one-off changes, approval by
+   * someone else, the bank file and what is owed afterwards. One page in both modes. Rules:
+   * payroll-batch-rules.ts.
+   */
+  readonly payrollBatch?: boolean;
+  /**
+   * Single payslips (usePayslipEditor.ts): the picked employee's pay loads and PAYE is worked out,
+   * with one-off extras and deductions, the account paid from, approval by someone else, what is
+   * owed afterwards and emailing it. One page in both modes. Rules: payslip-rules.ts.
+   */
+  readonly payslipFromStaff?: boolean;
+  /**
+   * General Journal: debit and credit lines on one page, with templates, pasted lines, an
+   * automatic reversal, a job per line and approval. Rules: journal-rules.ts.
+   */
+  readonly journalEntry?: boolean;
+  /** The page heading, in place of "New <document>" / "Edit <document>". */
+  readonly pageTitle?: string;
+  /** A new cheque opened with ?reissueOf=<voided cheque id> is filled in from it (Write Checks). */
+  readonly reissueFromVoid?: boolean;
 }
 
 /**
@@ -141,13 +350,6 @@ const BANK_CHIPS = [
   "GTBank Operations (•••• 9012)",
   "Access Bank Naira (•••• 3314)",
   "Victoria Island Petty Cash Drawer",
-] as const;
-
-const STAFF_CHIPS = [
-  "Amina Mohammed — Senior Accountant",
-  "Chidi Okafor — Field Engineer",
-  "Tunde Bakare — Operations Lead",
-  "Ngozi Adeyemi — Retail Store Manager",
 ] as const;
 
 const SALES_ACCOUNTS = [
@@ -197,6 +399,9 @@ const PAYMENT_IN_METHODS = [
   "Cash / Till",
   "Cleared Cheque",
 ] as const;
+
+/** How a supplier payment run leaves the bank. */
+const PAYMENT_RUN_METHODS = ["Bank bulk upload", "NIP Bank Transfer", "Company Cheque"] as const;
 
 const PAYMENT_OUT_METHODS = [
   "NIP Bank Transfer",
@@ -304,13 +509,20 @@ export const TRANSACTION_EDITOR_BLUEPRINTS: Record<
     singlePageFull: true,
     hidePaymentMethod: true,
     invoiceActions: true,
+    // Save draft / Post / Void in place of the status picker; posted invoices are locked.
+    draftPostVoidButtons: true,
+    documentNoun: "Invoice",
+    lockWhenPosted: true,
+    repeatingInvoices: true,
     extraFields: [
       { key: "paymentTerms", label: "Payment Terms", type: "select", options: ["Due on Receipt (COD)", "Net 7 Days", "Net 14 Days", "Net 15 Days", "Net 30 Days", "Net 60 Days", "Advance Retainer"], defaultValue: "Net 30 Days", includeInSimple: true, tab: "details" },
       // The work period billed: also narrows the billable tickets offered to these dates.
       { key: "periodFrom", label: "Work Period From", type: "date", includeInSimple: true, tab: "details" },
       { key: "periodTo", label: "Work Period To", type: "date", includeInSimple: true, tab: "details" },
-      // The job itself is picked in "Job / Project" above; this is the customer's own reference.
-      { key: "projectJobCode", label: "Customer PO / Project Ref", type: "text", placeholder: "e.g. LPO-9914", tab: "settlement" },
+      // The job itself is picked in "Job / Project" above; this is the customer's own reference,
+      // printed on the invoice, so it sits with the other header details.
+      { key: "projectJobCode", label: "Customer PO / Project Ref", type: "text", placeholder: "e.g. LPO-9914", tab: "details" },
+      { key: "repeatEvery", label: "Repeat This Invoice", type: "select", options: ["Doesn't repeat", "Monthly", "Quarterly"], defaultValue: "Doesn't repeat", tab: "details" },
     ],
   },
   "receive-money": {
@@ -352,48 +564,84 @@ export const TRANSACTION_EDITOR_BLUEPRINTS: Record<
   "finance-charge": {
     typeId: "finance-charge",
     editorLayout: "line-items",
-    counterpartyLabel: "Customer Charged",
+    counterpartyLabel: "Customer",
     counterpartyPlaceholder: "e.g. Apapa Haulage & Ports Co.",
     counterpartySuggestions: CUSTOMER_CHIPS,
     referenceLabel: "Charge Ref #",
     defaultAccountOptions: ["4090 Finance Income", ...SALES_ACCOUNTS],
     defaultDebitAccount: "1200 Trade Receivables",
     defaultCreditAccount: "4090 Finance Income",
-    defaultPaymentMethod: "Overdue Balance Assessment (2.5%)",
-    paymentMethods: ["Overdue Balance Assessment (2.5%)", "Custom Flat Late Fee"],
+    // "How the charge is worked out" (finance-charge-rules.ts); older records saved
+    // "Overdue Balance Assessment (2.5%)" / "Custom Flat Late Fee" and read as these.
+    defaultPaymentMethod: "Percent of the overdue balance",
+    paymentMethods: ["Percent of the overdue balance", "Flat fee per invoice"],
+    paymentMethodLabel: "How the charge is worked out",
+    // Late fees are outside VAT here (compensation, not a supply); WHT, if any, is taken when paid.
     supportsVat: false,
     defaultVatEnabled: false,
     supportsWht: false,
     defaultWhtRatePct: 0,
     simpleIntro: "Add an agreed late-payment charge to an overdue customer balance.",
-    fullIntro: "Finance Charge assessment posting overdue interest to 1200 AR and 4090 Finance Income.",
-    primaryActionLabel: "Assess Finance Charge",
+    fullIntro: "Late-payment charge on overdue invoices: the customer owes it (receivables) and it is finance income.",
+    primaryActionLabel: "Post Finance Charge",
+    statusOptions: INVOICE_STATUS_OPTIONS,
+    requireCounterpartyAndLines: true,
+    requireRegisteredCounterparty: true,
+    // The basis, rate and fee are set in the overdue-invoices panel, not a separate picker.
+    hidePaymentMethod: true,
+    invoiceActions: true,
+    draftPostVoidButtons: true,
+    documentNoun: "Finance Charge",
+    lockWhenPosted: true,
+    voidNeedsReason: true,
+    incomeOnlyLineAccounts: true,
+    offerUsualLineAccount: true,
+    overdueInvoiceCharges: true,
+    noStockLines: true,
+    linePlaceholder: "e.g. Late-payment charge on INV-2026-104",
+    lineDescriptionPrompt: "what is being charged",
+    dueDateFromTerms: true,
+    jobPickerFullOnly: true,
     extraFields: [
-      { key: "overdueDays", label: "Days Overdue", type: "number", defaultValue: "30", includeInSimple: true, tab: "details" },
-      { key: "interestRate", label: "Monthly Rate (%)", type: "text", defaultValue: "2.5%", tab: "accounting" },
+      { key: "paymentTerms", label: "Payment Terms", type: "select", options: ["Due on Receipt (COD)", "Net 7 Days", "Net 14 Days", "Net 15 Days", "Net 30 Days", "Net 60 Days"], defaultValue: "Due on Receipt (COD)", includeInSimple: true, tab: "details" },
     ],
   },
   "select-for-deposit": {
     typeId: "select-for-deposit",
-    editorLayout: "settlement",
-    counterpartyLabel: "Destination Bank Account",
-    counterpartyPlaceholder: "e.g. Zenith Bank Current (•••• 4821)",
-    counterpartySuggestions: BANK_CHIPS,
+    editorLayout: "deposit-slip",
+    counterpartyLabel: "Bank Account It Went Into",
+    counterpartyPlaceholder: "Pick the bank account",
+    counterpartySuggestions: [],
     referenceLabel: "Deposit Slip #",
     defaultAccountOptions: BANK_AND_CLEARING_ACCOUNTS,
-    defaultDebitAccount: "1010 Zenith Bank Current (NGN)",
-    defaultCreditAccount: "1040 Undeposited Funds",
-    defaultPaymentMethod: "Batch Deposit Slip",
-    paymentMethods: ["Batch Deposit Slip", "POS Terminal Settlement", "Cash Vault Drop"],
+    defaultDebitAccount: "1110 Operating Bank Accounts (NGN)",
+    defaultCreditAccount: "1108 Undeposited Funds",
+    defaultPaymentMethod: "Cash and cheques over the counter",
+    paymentMethods: ["Cash and cheques over the counter", "POS / Paystack settlement", "Cash vault drop", "Bank teller collection"],
     supportsVat: false,
     defaultVatEnabled: false,
     supportsWht: false,
     defaultWhtRatePct: 0,
-    simpleIntro: "Tick POS batches and cash receipts to sweep them into your bank account.",
-    fullIntro: "Select for Deposit worksheet sweeping 1040 Undeposited Funds into your chosen bank GL.",
-    primaryActionLabel: "Post Bank Deposit",
+    simpleIntro: "Bank the cash, cheques and POS takings you have already recorded.",
+    fullIntro: "Moves receipts waiting in the till, Undeposited Funds or POS clearing into your bank account.",
+    primaryActionLabel: "Post Deposit",
+    dateLabel: "Date Banked",
+    paymentMethodLabel: "How It Was Banked",
+    hideDueDate: true,
+    hidePaymentMethod: true,
+    depositSlip: true,
+    followWorkspaceMode: true,
+    // Save draft / Post / Void in place of the status picker; posted deposits are locked.
+    draftPostVoidButtons: true,
+    documentNoun: "Deposit",
+    lockWhenPosted: true,
+    voidNeedsReason: true,
+    voidDescription:
+      "The deposit stays in the list marked Voided and a reversing entry takes it out of the bank account. The receipts on it are waiting to be banked again. This can't be undone.",
+    fullTabLabels: { details: "Deposit Slip", accounting: "Accounting Entry", settlement: "Notes" },
+    memoLabel: "Notes",
     extraFields: [
-      { key: "tellerNumber", label: "Bank Teller / Settlement ID", type: "text", placeholder: "e.g. ZNB-DEP-8821", includeInSimple: true, tab: "settlement" },
+      { key: "tellerNumber", label: "Bank Teller / Settlement ID", type: "text", placeholder: "e.g. ZNB-DEP-8821", includeInSimple: true, tab: "details" },
     ],
   },
   "credit-memos": {
@@ -401,49 +649,87 @@ export const TRANSACTION_EDITOR_BLUEPRINTS: Record<
     editorLayout: "line-items",
     counterpartyLabel: "Customer",
     counterpartyPlaceholder: "e.g. Eko Atlantic Suites Ltd",
-    counterpartySuggestions: CUSTOMER_CHIPS,
-    referenceLabel: "Credit Memo #",
-    defaultAccountOptions: ["4015 Sales Returns", ...SALES_ACCOUNTS],
-    defaultDebitAccount: "4015 Sales Returns",
-    defaultCreditAccount: "1200 Trade Receivables",
-    defaultPaymentMethod: "AR Credit Adjustment",
-    paymentMethods: ["AR Credit Adjustment", "Cash / Transfer Refund"],
+    counterpartySuggestions: [],
+    referenceLabel: "Credit Note #",
+    // The usual account is Sales Returns (posting-rules role "salesReturns", created on first use).
+    defaultAccountOptions: ["4050 Sales Returns & Allowances"],
+    defaultDebitAccount: "4050 Sales Returns & Allowances",
+    defaultCreditAccount: "1210 Trade Accounts Receivable",
+    // How the credit is given (posting-rules.ts creditMemoKind). Older records saved
+    // "AR Credit Adjustment" / "Cash / Transfer Refund" and read as "Take it off what they owe".
+    defaultPaymentMethod: CREDIT_MEMO_METHOD_LABELS.reduce,
+    paymentMethods: [
+      CREDIT_MEMO_METHOD_LABELS.reduce,
+      CREDIT_MEMO_METHOD_LABELS.refund,
+      CREDIT_MEMO_METHOD_LABELS["refund-credit"],
+    ],
+    paymentMethodLabel: "How the credit is given",
     supportsVat: true,
     defaultVatEnabled: true,
     supportsWht: false,
     defaultWhtRatePct: 0,
-    simpleIntro: "Issue a clean credit note for returned goods or invoice corrections.",
-    fullIntro: "Customer Credit Memo reversing 4015 Sales Returns & 7.5% Output VAT on returned items.",
-    primaryActionLabel: "Post Credit Memo",
+    simpleIntro: "Give a customer credit for returned goods, an overcharge or a cancelled service.",
+    fullIntro: "Reverses the sale and its 7.5% VAT. The credit comes off what the customer owes, or is refunded from your bank.",
+    primaryActionLabel: "Post Credit Note",
+    statusOptions: [
+      { value: "Posted", label: "Posted — credit given" },
+      { value: "Draft", label: "Draft — not posted yet" },
+      { value: "Voided", label: "Voided — cancelled, not posted" },
+    ],
+    requireCounterpartyAndLines: true,
+    requireRegisteredCounterparty: true,
+    lineDescriptionPrompt: "what is being credited",
+    linePlaceholder: "e.g. 2 cartons returned damaged",
+    hideDueDate: true,
+    hidePaymentMethod: true,
+    invoiceActions: true,
+    draftPostVoidButtons: true,
+    documentNoun: "Credit Note",
+    lockWhenPosted: true,
+    voidNeedsReason: true,
+    incomeOnlyLineAccounts: true,
+    offerUsualLineAccount: true,
+    creditNotePanel: true,
+    stockLinesKeepDocumentAccount: true,
+    hideCounterpartyChips: true,
+    journalPreviewTitle: "What this posts",
     extraFields: [
-      { key: "originalInvoice", label: "Applies to Invoice #", type: "text", placeholder: "e.g. INV-2026-104", includeInSimple: true, tab: "details" },
-      { key: "returnReason", label: "Return / Credit Reason", type: "text", placeholder: "e.g. Damaged cartons returned", tab: "accounting" },
+      { key: "returnReason", label: "Reason for the credit", type: "text", placeholder: "e.g. Damaged cartons returned", includeInSimple: true, tab: "details" },
     ],
   },
 
   // 2. Money Out
   "select-for-purchase-orders": {
     typeId: "select-for-purchase-orders",
-    editorLayout: "settlement",
-    counterpartyLabel: "Warehouse / Requisition Batch",
-    counterpartyPlaceholder: "e.g. Lagos Main Warehouse Reorder Batch",
-    counterpartySuggestions: ["Lagos Main Warehouse Reorder Batch", "Victoria Island Store Replenishment", ...VENDOR_CHIPS.slice(0, 2)],
-    referenceLabel: "Requisition #",
+    editorLayout: "requisition",
+    requisitionWorkflow: true,
+    freeTextCounterparty: true,
+    counterpartyLabel: "Batch name",
+    counterpartyPlaceholder: "e.g. December restock, Ikeja",
+    counterpartySuggestions: [],
+    referenceLabel: "Request number",
+    dateLabel: "Request date",
+    dueDateLabel: "Needed by",
+    memoLabel: "Notes",
     defaultAccountOptions: EXPENSE_AND_INVENTORY_ACCOUNTS,
     defaultDebitAccount: "Non-Posting Requisition Batch",
     defaultCreditAccount: "Converted to Purchase Orders",
-    defaultPaymentMethod: "Auto-Replenishment Queue",
-    paymentMethods: ["Auto-Replenishment Queue", "Manual Reorder Approval"],
+    defaultPaymentMethod: "Purchase request",
+    paymentMethods: ["Purchase request"],
+    hidePaymentMethod: true,
+    statusOptions: REQUISITION_STATUS_OPTIONS,
+    defaultStatus: "Pending",
+    requireCounterpartyAndLines: true,
+    singlePageFull: true,
     supportsVat: false,
     defaultVatEnabled: false,
     supportsWht: false,
     defaultWhtRatePct: 0,
-    simpleIntro: "Pick low-stock SKUs below safety levels and generate supplier purchase orders.",
-    fullIntro: "Replenishment selector building approved POs by preferred Nigerian supplier.",
-    primaryActionLabel: "Generate PO Batch",
-    extraFields: [
-      { key: "warehouse", label: "Target Warehouse", type: "select", options: ["Ikeja Main Warehouse", "Lekki Depot", "Abuja Hub"], defaultValue: "Ikeja Main Warehouse", includeInSimple: true, tab: "details" },
-    ],
+    simpleIntro: "List the stock to buy, get it approved, then turn it into purchase orders, one per supplier.",
+    fullIntro: "List the stock to buy, get it approved, then turn it into purchase orders, one per supplier.",
+    primaryActionLabel: "Send for approval",
+    noStockLines: true,
+    extraFields: [],
   },
   "purchase-orders": {
     typeId: "purchase-orders",
@@ -453,162 +739,388 @@ export const TRANSACTION_EDITOR_BLUEPRINTS: Record<
     counterpartySuggestions: VENDOR_CHIPS,
     referenceLabel: "PO Number",
     defaultAccountOptions: EXPENSE_AND_INVENTORY_ACCOUNTS,
-    defaultDebitAccount: "Non-Posting Purchase Commitment",
-    defaultCreditAccount: "Converts to GRN / Vendor Bill",
-    defaultPaymentMethod: "Supplier Credit 14 Days",
-    paymentMethods: ["Supplier Credit 14 Days", "Advance Deposit 50%", "Pay on Delivery"],
+    // Nothing posts: no accounts are named on the saved order (usePurchaseOrderEditor.ts).
+    defaultDebitAccount: "",
+    defaultCreditAccount: "",
+    // The payment terms field is saved as the payment method too (older orders keep theirs).
+    defaultPaymentMethod: "Net 14 Days",
+    paymentMethods: [],
     supportsVat: true,
     defaultVatEnabled: true,
     supportsWht: false,
     defaultWhtRatePct: 0,
-    simpleIntro: "Create an official Purchase Order for your supplier with expected arrival date.",
-    fullIntro: "Full Purchase Order with warehouse ship-to address, supplier terms, and line pricing.",
-    primaryActionLabel: "Issue Purchase Order",
+    simpleIntro: "Order goods from a supplier: what you want, where to deliver it and by when.",
+    fullIntro: "Order goods from a supplier: what you want, where to deliver it and by when.",
+    primaryActionLabel: "Issue purchase order",
+    dateLabel: "Order date",
+    dueDateLabel: "Expected delivery",
+    memoLabel: "Notes to supplier",
+    defaultStatus: "Draft",
+    statusOptions: PO_STATUS_OPTIONS,
+    requireCounterpartyAndLines: true,
+    requireRegisteredCounterparty: true,
+    lineDescriptionPrompt: "what is being ordered",
+    hidePaymentMethod: true,
+    hideCounterpartyChips: true,
+    singlePageFull: true,
+    purchaseOrderWorkflow: true,
+    quietReferenceHint: true,
+    purchaseLineAccounts: true,
+    hideHeaderTotal: true,
+    perLineVatOnly: true,
     extraFields: [
-      { key: "shipToWarehouse", label: "Ship To Location", type: "text", defaultValue: "Ikeja Main Warehouse, Lagos", includeInSimple: true, tab: "details" },
-      { key: "shipVia", label: "Transport / Dispatch", type: "text", placeholder: "e.g. Supplier Flatbed Truck", tab: "settlement" },
+      { key: "shipToWarehouse", label: "Deliver to", type: "text", placeholder: "Your address or warehouse", includeInSimple: true, tab: "details" },
+      { key: "paymentTerms", label: "Payment terms", type: "select", options: [...PO_PAYMENT_TERMS], defaultValue: "Net 14 Days", includeInSimple: true, tab: "details" },
+      { key: "shipVia", label: "Transport", type: "text", placeholder: "e.g. Supplier's truck", includeInSimple: true, tab: "details" },
     ],
   },
   "purchases-receive-inventory": {
     typeId: "purchases-receive-inventory",
     editorLayout: "line-items",
-    counterpartyLabel: "Vendor / Supplier",
+    counterpartyLabel: "Supplier",
     counterpartyPlaceholder: "e.g. Oando Lubricants & Diesel Ltd",
     counterpartySuggestions: VENDOR_CHIPS,
-    referenceLabel: "GRN / Purchase #",
+    referenceLabel: "Receipt number",
+    dateLabel: "Date received",
     defaultAccountOptions: EXPENSE_AND_INVENTORY_ACCOUNTS,
     defaultDebitAccount: "1300 Inventory Asset",
-    defaultCreditAccount: "2010 Trade Payables",
-    defaultPaymentMethod: "Goods Received + Vendor Bill",
-    paymentMethods: ["Goods Received + Vendor Bill", "Paid on Delivery (Bank)", "PO Conversion"],
+    defaultCreditAccount: "2125 Goods Received Not Invoiced",
+    // How it is settled is chosen in the goods receipt panel (goods-receipt-rules.ts); the
+    // choice's label is saved as the payment method for lists and printing.
+    defaultPaymentMethod: "Supplier will send a bill later",
+    paymentMethods: ["Supplier will send a bill later", "Supplier's invoice came with the goods", "Paid now from a bank account"],
+    hidePaymentMethod: true,
     supportsVat: true,
     defaultVatEnabled: true,
     supportsWht: true,
-    defaultWhtRatePct: 2,
-    simpleIntro: "Record delivered stock or vendor purchases and update inventory value cleanly.",
-    fullIntro: "Purchases / Receive Inventory matching waybill quantities with Input VAT & 2% WHT.",
+    defaultWhtRatePct: 0,
+    simpleIntro: "Record goods a supplier delivered. Stock goes up as soon as you post.",
+    fullIntro: "Record goods a supplier delivered, against a purchase order if there is one, with any freight, clearing or duty.",
     primaryActionLabel: "Post Goods Receipt",
+    requireCounterpartyAndLines: true,
+    requireRegisteredCounterparty: true,
+    lineDescriptionPrompt: "the goods received",
+    // Save draft / Post / Void in place of the status picker; a posted receipt is locked.
+    draftPostVoidButtons: true,
+    documentNoun: "Goods Receipt",
+    lockWhenPosted: true,
+    voidNeedsReason: true,
+    voidDescription:
+      "Its entry is reversed and the stock comes back off the shelf. It stays in the list marked Voided, so the number isn't reused.",
+    liveStockPicker: true,
+    purchaseLineAccounts: true,
+    prefillFromPurchaseOrder: true,
+    dueDateFromTerms: true,
+    jobPickerFullOnly: true,
+    memoLabel: "Notes",
+    journalPreviewTitle: "What this posts to your books",
+    fullTabLabels: { details: "Goods", accounting: "Tax & accounts", settlement: "Delivery & notes" },
+    modeLabels: { simple: "Simple", full: "Full" },
+    goodsReceipt: true,
+    vendorTermsDefaults: true,
     extraFields: [
-      { key: "linkedPoNumber", label: "Linked PO #", type: "text", placeholder: "e.g. PO-2026-044", includeInSimple: true, tab: "details" },
-      { key: "waybillRef", label: "Waybill / Delivery Note #", type: "text", placeholder: "e.g. WB-7710", tab: "settlement" },
+      { key: "vendorInvoiceNo", label: "Supplier invoice number", type: "text", placeholder: "e.g. INV-8821 (if it came with the goods)", includeInSimple: true, tab: "details" },
+      { key: "paymentTerms", label: "Supplier payment terms", type: "select", options: ["Due on Receipt (COD)", "Net 7 Days", "Net 14 Days", "Net 15 Days", "Net 30 Days", "Net 60 Days"], defaultValue: "Net 30 Days", tab: "details" },
+      { key: "waybillRef", label: "Waybill / delivery note number", type: "text", placeholder: "e.g. WB-7710", includeInSimple: true, tab: "settlement" },
+      { key: "receivingLocation", label: "Received at", type: "text", placeholder: "e.g. Ikeja Main Warehouse", tab: "settlement" },
     ],
   },
   bills: {
     typeId: "bills",
     editorLayout: "line-items",
-    counterpartyLabel: "Vendor / Supplier",
+    counterpartyLabel: "Supplier",
     counterpartyPlaceholder: "e.g. MainOne Fiber & Cloud Services",
     counterpartySuggestions: VENDOR_CHIPS,
-    referenceLabel: "Bill Reference #",
+    referenceLabel: "Bill number",
+    dateLabel: "Bill date",
     defaultAccountOptions: EXPENSE_AND_INVENTORY_ACCOUNTS,
     defaultDebitAccount: "6145 Software & Fiber / Expense",
     defaultCreditAccount: "2010 Trade Payables",
     defaultPaymentMethod: "NIP Transfer on Due Date",
     paymentMethods: PAYMENT_OUT_METHODS,
+    // A bill isn't a payment: how it is paid is chosen on the supplier payment.
+    hidePaymentMethod: true,
     supportsVat: true,
     defaultVatEnabled: true,
     supportsWht: true,
     defaultWhtRatePct: 5,
-    simpleIntro: "Enter an unpaid supplier bill so you never miss a due date or WHT deduction.",
-    fullIntro: "Full Vendor Bill with expense GL split, 7.5% Input VAT, and 2%/5%/10% Nigeria WHT.",
-    primaryActionLabel: "Post Vendor Bill",
+    simpleIntro: "Enter a supplier's bill so you know what you owe and when it is due.",
+    fullIntro: "Split the bill across accounts, set VAT and WHT per line, and attach the supplier's invoice.",
+    primaryActionLabel: "Post Bill",
+    // A bill needs a supplier from Admin and lines that say what was bought.
+    requireCounterpartyAndLines: true,
+    requireRegisteredCounterparty: true,
+    lineDescriptionPrompt: "what was bought",
+    // Lines go to stock, equipment or expenses only (never bank, receivables, tax or income).
+    purchaseLineAccounts: true,
+    // Save draft / Post / Void in place of the status picker; a posted bill is locked.
+    draftPostVoidButtons: true,
+    documentNoun: "Bill",
+    lockWhenPosted: true,
+    voidNeedsReason: true,
+    voidBlockedByPayments: true,
+    voidReasonPlaceholder: "e.g. Entered twice, or the supplier cancelled their invoice",
+    voidDescription:
+      "Its entry is reversed, so you no longer owe it. It stays in the list marked Voided, so the number isn't reused. This can't be undone.",
+    // After posting, the bill opens as saved: attach the supplier's invoice or pay it from there.
+    openSavedAfterCreate: true,
+    payNowLink: true,
+    documentAttachments: {
+      title: "Supplier's invoice",
+      chooseLabel: "Choose a photo or PDF of the supplier's invoice",
+      saveFirstNote: "Save or post the bill first, then attach a photo or PDF of the supplier's invoice.",
+    },
+    perLineVatOnly: true,
+    hideHeaderTotal: true,
+    chipsUntilPicked: true,
+    supplierPositionCard: true,
+    whtDoubleWithoutTin: true,
+    lineWhtRates: true,
+    netPayableLabel: "You pay the supplier (after WHT):",
+    repeatingInvoices: true,
+    jobPickerNote: "Its cost counts toward this job's profit.",
+    memoLabel: "Notes",
+    journalPreviewTitle: "What this posts to your books",
+    fullTabLabels: { details: "Bill", accounting: "Tax & accounts", settlement: "Attachments & notes" },
+    modeLabels: { simple: "Simple", full: "Full" },
+    prefillFromPurchaseOrder: true,
+    billFromReceipts: true,
     extraFields: [
-      { key: "vendorInvoiceNo", label: "Supplier Invoice #", type: "text", placeholder: "e.g. MO-INV-8821", includeInSimple: true, tab: "details" },
-      { key: "vendorTin", label: "Supplier TIN (2x WHT Guard)", type: "text", placeholder: "e.g. 10482910-0001", tab: "accounting" },
+      { key: "paymentTerms", label: "Payment terms", type: "select", options: PO_PAYMENT_TERMS, defaultValue: "Net 30 Days", includeInSimple: true, tab: "details" },
+      { key: "vendorInvoiceNo", label: "Supplier's invoice number", type: "text", placeholder: "e.g. MO-INV-8821", includeInSimple: true, tab: "details" },
+      { key: "repeatEvery", label: "Repeat this bill", type: "select", options: ["Doesn't repeat", "Monthly", "Quarterly"], defaultValue: "Doesn't repeat", tab: "details" },
+      { key: "vendorTin", label: "Supplier TIN", type: "text", placeholder: "e.g. 10482910-0001", tab: "accounting" },
     ],
   },
   "select-for-payment": {
     typeId: "select-for-payment",
     editorLayout: "settlement",
-    counterpartyLabel: "Payment Run Name",
-    counterpartyPlaceholder: "e.g. Weekly Supplier NIP Settlement Run",
-    counterpartySuggestions: ["Weekly Supplier NIP Settlement Run", "Month-End Utility & Rent Payout", ...VENDOR_CHIPS.slice(0, 2)],
-    referenceLabel: "Payment Run #",
-    defaultAccountOptions: BANK_AND_CLEARING_ACCOUNTS,
-    defaultDebitAccount: "2010 Trade Payables",
-    defaultCreditAccount: "1020 GTBank Operations (NGN)",
-    defaultPaymentMethod: "Batch NIP Payout",
-    paymentMethods: PAYMENT_OUT_METHODS,
+    // The run's own label; the suppliers are on its lines.
+    counterpartyLabel: "Run name (optional)",
+    counterpartyPlaceholder: "e.g. Friday supplier payments",
+    counterpartySuggestions: [],
+    referenceLabel: "Run number",
+    defaultAccountOptions: [],
+    defaultDebitAccount: "2110 Trade Accounts Payable",
+    defaultCreditAccount: "1110 Operating Bank Accounts (NGN)",
+    defaultPaymentMethod: "Bank bulk upload",
+    paymentMethods: PAYMENT_RUN_METHODS,
     supportsVat: false,
     defaultVatEnabled: false,
-    supportsWht: false,
+    // WHT is held back per bill on the run's lines (payment-run-rules.ts), not page-wide.
+    supportsWht: true,
     defaultWhtRatePct: 0,
-    simpleIntro: "Select due vendor bills and schedule a single clean bank transfer batch.",
-    fullIntro: "Batch AP payment selector verifying bank balance coverage and WHT holdbacks.",
-    primaryActionLabel: "Schedule Payment Run",
-    extraFields: [
-      { key: "payingBank", label: "Pay From Bank Account", type: "select", options: BANK_CHIPS, defaultValue: BANK_CHIPS[1], includeInSimple: true, tab: "settlement" },
-    ],
+    simpleIntro: "Pick unpaid supplier bills and pay them in one go.",
+    fullIntro: "Pick unpaid supplier bills and pay them in one go.",
+    primaryActionLabel: "Pay now",
+    dateLabel: "Payment date",
+    memoLabel: "Notes",
+    journalPreviewTitle: "The journal entry",
+    hideDueDate: true,
+    hidePaymentMethod: true,
+    freeTextCounterparty: true,
+    hideCounterpartyChips: true,
+    quietReferenceHint: true,
+    paymentRun: true,
+    documentNoun: "Payment Run",
+    voidNeedsReason: true,
+    voidReasonPlaceholder: "e.g. paid the wrong bill",
+    voidDescription:
+      "The run stays in the list marked Voided and a reversing entry puts the money back in the bank account. The bills it paid are owed again. This can't be undone.",
+    extraFields: [],
   },
   payments: {
     typeId: "payments",
     editorLayout: "settlement",
-    counterpartyLabel: "Vendor Paid",
+    counterpartyLabel: "Supplier",
     counterpartyPlaceholder: "e.g. Eko Electricity Distribution (EKEDC)",
     counterpartySuggestions: VENDOR_CHIPS,
-    referenceLabel: "Payment Voucher #",
+    referenceLabel: "Payment number",
+    dateLabel: "Payment date",
     defaultAccountOptions: [...EXPENSE_AND_INVENTORY_ACCOUNTS, ...BANK_AND_CLEARING_ACCOUNTS],
     defaultDebitAccount: "2010 Trade Payables",
     defaultCreditAccount: "1020 GTBank Operations (NGN)",
-    defaultPaymentMethod: "GTBank Instant NIP",
-    paymentMethods: PAYMENT_OUT_METHODS,
+    defaultPaymentMethod: "Bank transfer (NIP)",
+    paymentMethods: ["Bank transfer (NIP)", "Cheque", "Debit card / POS", "Cash"],
     supportsVat: true,
     defaultVatEnabled: false,
     supportsWht: true,
     defaultWhtRatePct: 0,
-    simpleIntro: "Enter items you are paying for directly (no bill/invoice needed) or settle open supplier bills.",
-    fullIntro: "Vendor Payment supporting direct non-invoiced expense/stock lines (with optional 7.5% VAT) and clearing AP bills via NIP.",
-    primaryActionLabel: "Post Vendor Payment",
+    simpleIntro: "Pay a supplier's bills, pay for something bought without a bill, or pay an advance.",
+    fullIntro: "Pay bills, items bought for cash (with 7.5% VAT) and advances, and see exactly what it posts.",
+    primaryActionLabel: "Post Payment",
+    // How it was paid and the account it left from are picked together (useSupplierPaymentEditor.ts).
+    supplierPayment: true,
+    hidePaymentMethod: true,
+    // Save draft / Post / Void in place of the status picker; a posted payment is locked.
+    draftPostVoidButtons: true,
+    documentNoun: "Payment",
+    lockWhenPosted: true,
+    voidNeedsReason: true,
+    voidReasonPlaceholder: "e.g. Paid the wrong bill, or the transfer failed",
+    voidDescription:
+      "Its entry is reversed, so the money is back in the account and the bills it paid are owed again. It stays in the list marked Voided, so the number isn't reused. This can't be undone.",
+    // A payment is made on the day: no due date.
+    hideDueDate: true,
+    // Items bought go to stock, equipment or expenses only (never bank, receivables, tax or income).
+    purchaseLineAccounts: true,
+    liveStockPicker: true,
+    // After posting, the payment opens as saved: print the voucher or send the remittance advice.
+    openSavedAfterCreate: true,
+    documentAttachments: {
+      title: "Receipt or proof of payment",
+      chooseLabel: "Choose a photo or PDF of the supplier's receipt or the transfer confirmation",
+      saveFirstNote: "Save or post the payment first, then attach the supplier's receipt or the transfer confirmation.",
+    },
+    // No bill-only "what you owe" card: the payment panel shows the whole balance, older amounts included.
+    chipsUntilPicked: true,
+    quietReferenceHint: true,
+    memoLabel: "Note",
+    journalPreviewTitle: "What this posts to your books",
+    fullTabLabels: { details: "Payment", accounting: "Tax & accounts", settlement: "Attachments & notes" },
+    modeLabels: { simple: "Simple", full: "Full" },
     extraFields: [
-      { key: "payingBank", label: "Paid From Bank Account", type: "select", options: BANK_CHIPS, defaultValue: BANK_CHIPS[1], includeInSimple: true, tab: "details" },
-      { key: "nipSessionId", label: "NIP / Bank Session ID", type: "text", placeholder: "e.g. 000013261018...", tab: "settlement" },
+      { key: "bankReference", label: "Bank transfer reference", type: "text", placeholder: "e.g. NIP session ID or cheque number", includeInSimple: true, tab: "details" },
     ],
   },
   "write-checks": {
     typeId: "write-checks",
     editorLayout: "line-items",
-    counterpartyLabel: "Pay to the Order of",
+    counterpartyLabel: "Payee",
     counterpartyPlaceholder: "e.g. Lagos State Signage & Advertisement Agency",
     counterpartySuggestions: VENDOR_CHIPS,
-    referenceLabel: "Cheque / Transfer #",
+    referenceLabel: "Payment number",
+    dateLabel: "Payment date",
     defaultAccountOptions: EXPENSE_AND_INVENTORY_ACCOUNTS,
     defaultDebitAccount: "6220 Licenses & Permits / Expense",
     defaultCreditAccount: "1010 Zenith Bank Current (NGN)",
-    defaultPaymentMethod: "Zenith Cheque #004108",
-    paymentMethods: ["Zenith Cheque", "GTBank Cheque", "Instant Direct Transfer"],
+    defaultPaymentMethod: "Cheque",
+    paymentMethods: ["Cheque", "Bank transfer (NIP)", "Debit card / POS", "Cash"],
+    // How it was paid and the account it left from are picked together (useCheckEditor.ts).
+    checkPayment: true,
+    // "Write a replacement" on a cheque void opens a new cheque copied from the voided one.
+    reissueFromVoid: true,
+    hidePaymentMethod: true,
     supportsVat: true,
-    defaultVatEnabled: false,
+    defaultVatEnabled: true,
+    // VAT is ticked on each line it applies to (no page-wide switch that ticks nothing). Lines
+    // start unticked: much paid directly (permits, rent, fuel, small buys) carries no VAT to claim.
+    perLineVatOnly: true,
+    newLineVat: false,
     supportsWht: true,
     defaultWhtRatePct: 0,
-    simpleIntro: "Record an instant cheque or direct bank payout straight to an expense or asset.",
-    fullIntro: "Direct Cheque / Payout sheet debiting chosen expense GLs and crediting bank directly.",
-    primaryActionLabel: "Issue Check / Payout",
+    simpleIntro: "Pay for something straight away by cheque, transfer, card or cash, without a bill first.",
+    fullIntro: "Split the payment across accounts, set VAT and WHT per line, and see exactly what it posts.",
+    primaryActionLabel: "Post Payment",
+    // A payment needs a payee and lines that say what was paid for.
+    requireCounterpartyAndLines: true,
+    lineDescriptionPrompt: "what was paid for",
+    // Lines go to stock, equipment or expenses only (never bank, receivables, tax or income).
+    purchaseLineAccounts: true,
+    // Each line says where the money went, in Simple mode too.
+    simpleLineAccounts: true,
+    lineAccountLabel: "Account",
+    // Save draft / Post / Void in place of the status picker; a posted cheque is locked.
+    draftPostVoidButtons: true,
+    documentNoun: "Payment",
+    lockWhenPosted: true,
+    voidNeedsReason: true,
+    voidReasonPlaceholder: "e.g. Cheque spoiled, or paid the wrong supplier",
+    voidDescription:
+      "Its entry is reversed, so the money is back in the account. It stays in the list marked Voided, so neither the payment number nor the cheque leaf is used again. This can't be undone.",
+    // A payment is made on the day: no due date.
+    hideDueDate: true,
+    hideHeaderTotal: true,
+    liveStockPicker: true,
+    // After posting, the payment opens as saved: attach the receipt, print the voucher or void it.
+    openSavedAfterCreate: true,
+    documentAttachments: {
+      title: "Receipt or proof of payment",
+      chooseLabel: "Choose a photo or PDF of the receipt, invoice or transfer confirmation",
+      saveFirstNote: "Save or post the payment first, then attach the receipt or the transfer confirmation.",
+    },
+    chipsUntilPicked: true,
+    quietReferenceHint: true,
+    // A picked supplier's WHT rate and TIN fill in; WHT doubles without a TIN; rates per line.
+    vendorTermsDefaults: true,
+    whtDoubleWithoutTin: true,
+    lineWhtRates: true,
+    netPayableLabel: "Payee receives (after WHT):",
+    repeatingInvoices: true,
+    jobPickerNote: "Its cost counts toward this job's profit.",
+    memoLabel: "Note",
+    journalPreviewTitle: "What this posts to your books",
+    fullTabLabels: { details: "Payment", accounting: "Tax & accounts", settlement: "Attachments & notes" },
+    modeLabels: { simple: "Simple", full: "Full" },
     extraFields: [
-      { key: "chequeNumber", label: "Cheque Leaf Number", type: "text", placeholder: "e.g. 004109", includeInSimple: true, tab: "details" },
-      { key: "bankAccount", label: "Bank Account", type: "select", options: BANK_CHIPS, defaultValue: BANK_CHIPS[0], tab: "settlement" },
+      { key: "repeatEvery", label: "Repeat this payment", type: "select", options: ["Doesn't repeat", "Monthly", "Quarterly"], defaultValue: "Doesn't repeat", tab: "details" },
+      { key: "vendorTin", label: "Payee TIN", type: "text", placeholder: "e.g. 10482910-0001", tab: "accounting" },
     ],
   },
   "vendor-credit-memos": {
     typeId: "vendor-credit-memos",
     editorLayout: "line-items",
-    counterpartyLabel: "Vendor / Supplier",
+    counterpartyLabel: "Supplier",
     counterpartyPlaceholder: "e.g. Oando Lubricants & Diesel Ltd",
     counterpartySuggestions: VENDOR_CHIPS,
-    referenceLabel: "Vendor Credit #",
+    referenceLabel: "Credit number",
+    dateLabel: "Credit date",
     defaultAccountOptions: EXPENSE_AND_INVENTORY_ACCOUNTS,
     defaultDebitAccount: "2010 Trade Payables",
     defaultCreditAccount: "1300 Inventory Asset",
-    defaultPaymentMethod: "Supplier Debit Note",
-    paymentMethods: ["Supplier Debit Note", "Apply to Open Bill", "Cash Refund"],
+    // How the credit is settled (posting-rules.ts supplierCreditKind). Older records saved
+    // "Supplier Debit Note", "Apply to Open Bill" or "Cash Refund" and read as taken off what you owe.
+    defaultPaymentMethod: SUPPLIER_CREDIT_METHOD_LABELS.reduce,
+    paymentMethods: [SUPPLIER_CREDIT_METHOD_LABELS.reduce, SUPPLIER_CREDIT_METHOD_LABELS.refund],
+    paymentMethodLabel: "How the credit is settled",
     supportsVat: true,
     defaultVatEnabled: true,
     supportsWht: false,
     defaultWhtRatePct: 0,
-    simpleIntro: "Log a credit note or return allowance received back from a supplier.",
-    fullIntro: "Vendor Credit Memo reducing 2010 Trade Payables and crediting Inventory/Expense.",
-    primaryActionLabel: "Post Vendor Credit",
+    simpleIntro: "Record goods sent back to a supplier, an overcharge or a rebate they gave you.",
+    fullIntro: "Reverses the purchase and its 7.5% VAT (and any WHT its bill held back). It comes off what you owe, or the supplier refunds you.",
+    primaryActionLabel: "Post Supplier Credit",
+    statusOptions: [
+      { value: "Posted", label: "Posted — credit recorded" },
+      { value: "Draft", label: "Draft — not posted yet" },
+      { value: "Voided", label: "Voided — cancelled, not posted" },
+    ],
+    // A credit is owed by a supplier account, with lines that say what is credited.
+    requireCounterpartyAndLines: true,
+    requireRegisteredCounterparty: true,
+    lineDescriptionPrompt: "what is being credited",
+    linePlaceholder: "e.g. 2 cartons returned damaged",
+    // Lines go back to stock, equipment or expenses only (never bank, receivables, tax or income).
+    purchaseLineAccounts: true,
+    hidePaymentMethod: true,
+    hideDueDate: true,
+    hideCounterpartyChips: true,
+    draftPostVoidButtons: true,
+    documentNoun: "Supplier Credit",
+    lockWhenPosted: true,
+    voidNeedsReason: true,
+    voidReasonPlaceholder: "e.g. Entered twice, or the supplier withdrew the credit",
+    voidDescription:
+      "Its entry is reversed, so the credit no longer comes off what you owe. It stays in the list marked Voided, so the number isn't reused. This can't be undone.",
+    openSavedAfterCreate: true,
+    supplierCreditPanel: true,
+    // Live quantities in the stock search, and a warning before sending back more than is on hand.
+    liveStockPicker: true,
+    jobPickerNote: "It lowers this job's costs.",
+    memoLabel: "Notes",
+    journalPreviewTitle: "What this posts to your books",
+    fullTabLabels: { details: "Credit", accounting: "Tax & accounts", settlement: "Notes" },
+    modeLabels: { simple: "Simple", full: "Full" },
     extraFields: [
-      { key: "originalBill", label: "Applies to Bill / GRN #", type: "text", placeholder: "e.g. GRN-2026-032", includeInSimple: true, tab: "details" },
+      {
+        key: "creditReason",
+        label: "Reason for the credit",
+        type: "select",
+        options: ["Goods returned", "Damaged or faulty goods", "Overcharged on the bill", "Rebate or discount", "Other"],
+        defaultValue: "Goods returned",
+        includeInSimple: true,
+        tab: "details",
+      },
     ],
   },
 
@@ -616,25 +1128,51 @@ export const TRANSACTION_EDITOR_BLUEPRINTS: Record<
   "account-register": {
     typeId: "account-register",
     editorLayout: "line-items",
-    counterpartyLabel: "Bank / Cash Account",
-    counterpartyPlaceholder: "e.g. Victoria Island Petty Cash Imprest",
-    counterpartySuggestions: BANK_CHIPS,
-    referenceLabel: "Register Entry #",
-    defaultAccountOptions: BANK_AND_CLEARING_ACCOUNTS,
-    defaultDebitAccount: "1030 Petty Cash Drawer (NGN)",
-    defaultCreditAccount: "1010 Zenith Bank Current (NGN)",
-    defaultPaymentMethod: "Petty Cash Float Top-Up",
-    paymentMethods: ["Cash Withdrawal / Top-Up", "Bank Charge", "Direct Deposit", "Transfer Between Accounts"],
+    counterpartyLabel: "Bank or cash account",
+    counterpartyPlaceholder: "Pick the account",
+    counterpartySuggestions: [],
+    referenceLabel: "Entry number",
+    dateLabel: "Date",
+    // Only a fallback before the chart loads: lines start on the direction's account
+    // (bank-register-rules.ts) and the bank is picked from the chart.
+    defaultAccountOptions: [],
+    defaultDebitAccount: "1110 Operating Bank Accounts (NGN)",
+    defaultCreditAccount: "6900 General Operating Expenses",
+    defaultPaymentMethod: "",
+    paymentMethods: [],
+    hidePaymentMethod: true,
     supportsVat: false,
     defaultVatEnabled: false,
     supportsWht: false,
     defaultWhtRatePct: 0,
-    simpleIntro: "Record a quick deposit, withdrawal, or petty cash entry directly in an account register.",
-    fullIntro: "Direct Account Register line updating running cash/bank balance with offset GL.",
-    primaryActionLabel: "Post Register Entry",
-    extraFields: [
-      { key: "entryDirection", label: "Movement Type", type: "select", options: ["Deposit / Increase (+)", "Withdrawal / Decrease (-)"], defaultValue: "Deposit / Increase (+)", includeInSimple: true, tab: "details" },
-    ],
+    simpleIntro: "Record money that went in or out of a bank or cash account, or moved between them.",
+    fullIntro: "Money in, money out or a transfer, with bank charges and exactly what it posts.",
+    primaryActionLabel: "Post Entry",
+    bankRegister: true,
+    noStockLines: true,
+    lineDescriptionPrompt: "what the money was for",
+    // Save draft / Post / Void in place of the status picker; a posted entry is locked.
+    draftPostVoidButtons: true,
+    documentNoun: "Entry",
+    lockWhenPosted: true,
+    voidNeedsReason: true,
+    voidReasonPlaceholder: "e.g. Entered twice, or the bank reversed it",
+    voidDescription:
+      "Its entry is reversed, so the account is back where it was. It stays in the list marked Voided, so the number isn't used again. This can't be undone.",
+    hideDueDate: true,
+    hideHeaderTotal: true,
+    singlePageFull: true,
+    memoLabel: "Note",
+    journalPreviewTitle: "What this posts",
+    modeLabels: { simple: "Simple", full: "Full" },
+    // After posting, the entry opens as saved: attach the slip, mark it cleared or void it there.
+    openSavedAfterCreate: true,
+    documentAttachments: {
+      title: "Bank slip or receipt",
+      chooseLabel: "Choose a photo or PDF of the deposit slip, receipt or transfer confirmation",
+      saveFirstNote: "Save or post the entry first, then attach the slip or confirmation.",
+    },
+    extraFields: [],
   },
   "account-reconciliation": {
     typeId: "account-reconciliation",
@@ -663,26 +1201,35 @@ export const TRANSACTION_EDITOR_BLUEPRINTS: Record<
   "void-checks": {
     typeId: "void-checks",
     editorLayout: "reconcile-clear",
-    counterpartyLabel: "Payee on Voided Cheque",
-    counterpartyPlaceholder: "e.g. Alpha Courier Services",
-    counterpartySuggestions: VENDOR_CHIPS,
-    referenceLabel: "Void Reference #",
+    counterpartyLabel: "Payee",
+    counterpartyPlaceholder: "From the cheque",
+    counterpartySuggestions: [],
+    hideCounterpartyChips: true,
+    referenceLabel: "Void number",
+    dateLabel: "Void date",
     defaultAccountOptions: BANK_AND_CLEARING_ACCOUNTS,
-    defaultDebitAccount: "1010 Zenith Bank Current (NGN)",
-    defaultCreditAccount: "2010 Trade Payables / Reversed Expense",
-    defaultPaymentMethod: "Cheque Reversal",
-    paymentMethods: ["Cheque Reversal", "Stopped Bank Draft"],
+    defaultDebitAccount: "Bank account the cheque was drawn on",
+    defaultCreditAccount: "The cheque's own accounts (reversed)",
+    defaultPaymentMethod: "Cheque",
+    paymentMethods: ["Cheque"],
     supportsVat: false,
     defaultVatEnabled: false,
     supportsWht: false,
     defaultWhtRatePct: 0,
-    simpleIntro: "Safely void a spoiled or cancelled cheque while preserving its audit trail.",
-    fullIntro: "Audit-safe Void Check reversal creating an opposite entry without deleting history.",
-    primaryActionLabel: "Void Check Safely",
-    extraFields: [
-      { key: "originalCheckNo", label: "Original Cheque #", type: "text", placeholder: "e.g. 004099", includeInSimple: true, tab: "details" },
-      { key: "voidReason", label: "Audit Void Reason", type: "text", placeholder: "e.g. Spoiled leaf / wrong payee name", includeInSimple: true, tab: "accounting" },
-    ],
+    simpleIntro: "Void a cheque that won't be cashed: its entry comes back out of the books and it stays on record.",
+    fullIntro: "Void a cheque that won't be cashed: its entry comes back out of the books and it stays on record.",
+    primaryActionLabel: "Void cheque",
+    chequeVoid: true,
+    hideDueDate: true,
+    draftPostVoidButtons: true,
+    lockWhenPosted: true,
+    voidNeedsReason: true,
+    openSavedAfterCreate: true,
+    documentNoun: "Entry",
+    voidDescription:
+      "This older void put the money back in the bank against Trade Payables. Voiding it takes that entry back out; the void stays in the list marked Voided. This can't be undone.",
+    voidReasonPlaceholder: "e.g. Posted to the wrong account",
+    extraFields: [],
   },
 
   // 4. Time & Payroll
@@ -690,106 +1237,171 @@ export const TRANSACTION_EDITOR_BLUEPRINTS: Record<
     typeId: "time-expense",
     editorLayout: "line-items",
     counterpartyLabel: "Employee / Contractor",
-    counterpartyPlaceholder: "e.g. Chidi Okafor (Field Engineer)",
-    counterpartySuggestions: STAFF_CHIPS,
-    referenceLabel: "Ticket #",
-    defaultAccountOptions: ["6180 Travel & Field Expenses", ...EXPENSE_AND_INVENTORY_ACCOUNTS],
+    counterpartyPlaceholder: "Type or pick a staff member",
+    counterpartySuggestions: [],
+    referenceLabel: "Ticket number",
+    defaultAccountOptions: ["6180 Travel & Field Expenses"],
     defaultDebitAccount: "6180 Travel & Field Expenses",
-    defaultCreditAccount: "2020 Staff Expense Payable",
-    defaultPaymentMethod: "Staff Reimbursement Claim",
-    paymentMethods: ["Staff Reimbursement Claim", "Billable to Client Job", "Corporate Card Receipt"],
-    supportsVat: false,
+    defaultCreditAccount: "2230 Staff Expense Claims Payable",
+    defaultPaymentMethod: TICKET_PAYMENT_METHODS[0]!,
+    paymentMethods: TICKET_PAYMENT_METHODS,
+    paymentMethodLabel: "How was it paid?",
+    // Input VAT only from a VAT invoice in the company's name: off unless switched on.
+    supportsVat: true,
     defaultVatEnabled: false,
     supportsWht: false,
     defaultWhtRatePct: 0,
     simpleIntro: "Record staff hours, site transport, or out-of-pocket expenses for reimbursement or billing.",
-    fullIntro: "Time & Expense ticket linked to employee, client job code, and GL cost allocation.",
-    primaryActionLabel: "Submit Time / Expense",
+    fullIntro: "Hours and expenses for a staff member, the job or customer they are billed to, and the expense accounts they post to.",
+    primaryActionLabel: "Post Ticket",
+    staffTicket: true,
+    chipsUntilPicked: true,
+    expenseLineAccounts: true,
+    noStockLines: true,
+    linePlaceholder: "What was it for? e.g. Taxi to Ikoyi site",
+    lineDescriptionPrompt: "what the money was spent on",
+    singleTotalWithoutVat: true,
+    draftPostVoidButtons: true,
+    lockWhenPosted: true,
+    voidNeedsReason: true,
+    openSavedAfterCreate: true,
+    hideDueDate: true,
+    memoLabel: "Notes",
+    documentNoun: "Ticket",
+    voidDescription:
+      "Voiding takes this ticket's entry back out of the books; the ticket stays in the list marked Voided. This can't be undone.",
+    voidReasonPlaceholder: "e.g. Claimed twice",
+    documentAttachments: {
+      title: "Receipts",
+      chooseLabel: "Choose a photo or PDF of the receipt",
+      saveFirstNote: "Save the ticket first (as a draft or posted), then attach photos or PDFs of the receipts.",
+    },
     extraFields: [
       { key: "billableToClient", label: "Billable to Customer?", type: "select", options: ["Yes — Billable to Client", "No — Internal Overhead"], defaultValue: "Yes — Billable to Client", includeInSimple: true, tab: "details" },
       // Time logged on the ticket. A time & expense invoice bills these hours at the ticket's
       // rate, else the staff member's bill rate, else the job's or customer's rate.
       { key: "hours", label: "Billable Hours", type: "number", placeholder: "e.g. 6.5", includeInSimple: true, tab: "details" },
       { key: "rate", label: "Bill Rate (₦/hr, optional)", type: "text", placeholder: "Blank = staff / job / customer rate", tab: "details" },
-      { key: "jobRef", label: "Project / Job Name", type: "text", placeholder: "e.g. Abuja Site Commissioning", tab: "settlement" },
+      // The job is picked from Admin → Jobs above; older tickets' typed job names are still
+      // matched when billing (time-billing.ts) and shown on the ticket.
     ],
   },
   "select-for-payroll": {
     typeId: "select-for-payroll",
     editorLayout: "settlement",
-    counterpartyLabel: "Payroll Batch Name",
-    counterpartyPlaceholder: "e.g. October 2026 Full-Time Staff",
-    counterpartySuggestions: ["October 2026 Full-Time Staff", "Lagos Retail Branch Shift Staff", "Contract & Field Staff"],
-    referenceLabel: "Payroll Batch #",
+    pageTitle: "Pay staff in a batch",
+    counterpartyLabel: "Batch name",
+    counterpartyPlaceholder: "e.g. December 2026 salaries",
+    counterpartySuggestions: [],
+    freeTextCounterparty: true,
+    hideCounterpartyChips: true,
+    referenceLabel: "Batch no.",
+    quietReferenceHint: true,
+    dateLabel: "Payment date",
+    hideDueDate: true,
     defaultAccountOptions: ["6110 Staff Salaries", ...ALL_GL_ACCOUNTS.slice(0, 4)],
     defaultDebitAccount: "6110 Staff Salaries",
-    defaultCreditAccount: "2240 PAYE & PenCom Payable",
-    defaultPaymentMethod: "Monthly Salary Prep",
-    paymentMethods: ["Monthly Salary Prep", "Mid-Month Bonus Run"],
+    defaultCreditAccount: "Bank · PAYE, pension and NHF owed",
+    defaultPaymentMethod: "Salary",
+    paymentMethods: ["Salary", "Bonus"],
     supportsVat: false,
     defaultVatEnabled: false,
     supportsWht: false,
     defaultWhtRatePct: 0,
-    simpleIntro: "Select active employees to include in this pay run before generating payslips.",
-    fullIntro: "Payroll Run Selector verifying active staff rosters, PAYE, and PenCom schedules.",
-    primaryActionLabel: "Confirm Payroll Selection",
-    extraFields: [
-      { key: "payPeriod", label: "Pay Period", type: "text", defaultValue: "October 2026", includeInSimple: true, tab: "details" },
-    ],
+    simpleIntro: "Tick the staff to pay. Tax, pension and net pay are worked out from their records in Admin.",
+    fullIntro: "Tick the staff to pay. Tax, pension and net pay are worked out from their records in Admin.",
+    primaryActionLabel: "Post payroll",
+    payrollBatch: true,
+    draftPostVoidButtons: true,
+    lockWhenPosted: true,
+    voidNeedsReason: true,
+    openSavedAfterCreate: true,
+    hideHeaderTotal: true,
+    documentNoun: "Batch",
+    voidDescription:
+      "The batch stays in the list marked Voided, and a reversing entry takes the pay, tax and pension out of the books. Money already sent from the bank isn't called back. This can't be undone.",
+    voidReasonPlaceholder: "e.g. Wrong month, paid the wrong staff",
+    extraFields: [],
   },
   "payroll-entry": {
     typeId: "payroll-entry",
-    editorLayout: "payroll-slip",
+    editorLayout: "settlement",
     counterpartyLabel: "Employee",
-    counterpartyPlaceholder: "e.g. Amina Mohammed — Senior Accountant",
-    counterpartySuggestions: STAFF_CHIPS,
-    referenceLabel: "Payslip #",
-    defaultAccountOptions: ["6110 Staff Salaries", "2240 PAYE & PenCom Payable"],
-    defaultDebitAccount: "6110 Staff Salaries + 10% Employer PenCom",
-    defaultCreditAccount: "1010 Bank (Net) + 2240 PAYE/PenCom",
-    defaultPaymentMethod: "Zenith Payroll Direct Credit",
-    paymentMethods: ["Zenith Payroll Direct Credit", "GTBank Salary Schedule", "Cheque"],
+    counterpartyPlaceholder: "Type or pick a staff member",
+    counterpartySuggestions: [],
+    hideCounterpartyChips: true,
+    referenceLabel: "Payslip no.",
+    quietReferenceHint: true,
+    dateLabel: "Payment date",
+    hideDueDate: true,
+    defaultAccountOptions: ["6110 Staff Salaries"],
+    defaultDebitAccount: "6110 Staff Salaries",
+    defaultCreditAccount: "Bank · PAYE, pension and NHF owed",
+    defaultPaymentMethod: "Bank transfer",
+    paymentMethods: ["Bank transfer", "Cheque", "Cash"],
     supportsVat: false,
     defaultVatEnabled: false,
     supportsWht: false,
     defaultWhtRatePct: 0,
-    simpleIntro: "Calculate staff salary, PenCom pension, NHF and PAYE tax at the rates in your Payroll Defaults.",
-    fullIntro: "Nigerian payroll entry: basic, housing and transport, with PenCom (employee + employer), NHF and NSITF at the rates in your Payroll Defaults, and PAYE.",
-    primaryActionLabel: "Post Payroll Slip",
-    extraFields: [
-      { key: "payFrequency", label: "Pay Cycle", type: "select", options: ["Monthly", "Bi-Weekly", "Bonus / 13th Month"], defaultValue: "Monthly", includeInSimple: true, tab: "details" },
-      { key: "pfaName", label: "Employee PFA (PenCom)", type: "text", placeholder: "e.g. Stanbic IBTC Pension", tab: "accounting" },
-    ],
+    simpleIntro: "Pick a staff member: their pay loads from Admin, and PAYE, pension and NHF are worked out.",
+    fullIntro: "Pick a staff member: their pay loads from Admin, and PAYE, pension and NHF are worked out.",
+    primaryActionLabel: "Post payslip",
+    payslipFromStaff: true,
+    journalPreviewTitle: "The entry this makes",
+    draftPostVoidButtons: true,
+    lockWhenPosted: true,
+    voidNeedsReason: true,
+    openSavedAfterCreate: true,
+    hideHeaderTotal: true,
+    documentNoun: "Payslip",
+    voidDescription:
+      "The payslip stays in the list marked Voided, and a reversing entry takes the pay, tax and pension out of the books. Money already sent from the bank isn't called back. This can't be undone.",
+    voidReasonPlaceholder: "e.g. Wrong month, wrong amount",
+    extraFields: [],
   },
 
   // 5. Ledger & Stock
   "general-journal": {
     typeId: "general-journal",
-    editorLayout: "journal-grid",
-    counterpartyLabel: "Journal Title / Narrative",
-    counterpartyPlaceholder: "e.g. Monthly IAS 16 Motor Vehicle Depreciation",
-    counterpartySuggestions: [
-      "Monthly IAS 16 Motor Vehicle Depreciation",
-      "Month-End Rent Prepayment Amortization",
-      "Owner Capital Injection",
-      "Accrued Audit Fees",
-    ],
-    referenceLabel: "Journal Voucher #",
-    defaultAccountOptions: ALL_GL_ACCOUNTS,
-    defaultDebitAccount: "Total Debits (₦)",
-    defaultCreditAccount: "Total Credits (₦)",
+    editorLayout: "settlement",
+    counterpartyLabel: "What is this for?",
+    counterpartyPlaceholder: "e.g. Van depreciation, December 2026",
+    counterpartySuggestions: [],
+    freeTextCounterparty: true,
+    hideCounterpartyChips: true,
+    referenceLabel: "Journal no.",
+    quietReferenceHint: true,
+    dateLabel: "Date",
+    hideDueDate: true,
+    defaultAccountOptions: [],
+    defaultDebitAccount: "Debits",
+    defaultCreditAccount: "Credits",
     defaultPaymentMethod: "Double-Entry Journal",
-    paymentMethods: ["Double-Entry Journal", "Accrual / Prepayment", "Reversing Entry"],
+    paymentMethods: [],
+    hidePaymentMethod: true,
     supportsVat: false,
     defaultVatEnabled: false,
     supportsWht: false,
     defaultWhtRatePct: 0,
-    simpleIntro: "Post a balanced Debit = Credit entry for depreciation, accruals, or owner funds.",
-    fullIntro: "Strict General Journal grid enforcing Total Debits == Total Credits before posting.",
-    primaryActionLabel: "Post Balanced Journal",
-    extraFields: [
-      { key: "ifrsBasis", label: "IFRS Standard / Basis", type: "select", options: ["IAS 1 General Adjustment", "IAS 16 Depreciation", "IAS 21 FX Revaluation", "Accrual / Prepayment"], defaultValue: "IAS 1 General Adjustment", tab: "accounting" },
-    ],
+    simpleIntro: "Move amounts between accounts: depreciation, accruals, owner's money and corrections.",
+    fullIntro: "Move amounts between accounts: depreciation, accruals, owner's money and corrections.",
+    primaryActionLabel: "Post journal",
+    journalEntry: true,
+    draftPostVoidButtons: true,
+    lockWhenPosted: true,
+    voidNeedsReason: true,
+    openSavedAfterCreate: true,
+    hideHeaderTotal: true,
+    documentNoun: "Journal",
+    voidDescription:
+      "The journal stays in the list marked Voided, and a reversing entry takes it out of the books. If it was set to reverse on a later date, that reversal is voided too. This can't be undone.",
+    voidReasonPlaceholder: "e.g. Wrong account, entered twice",
+    documentAttachments: {
+      title: "Supporting documents",
+      chooseLabel: "Choose a photo or PDF that supports this journal",
+      saveFirstNote: "Save the journal first (as a draft or posted), then attach the working or document behind it.",
+    },
+    extraFields: [],
   },
   "inventory-adjustments": {
     typeId: "inventory-adjustments",

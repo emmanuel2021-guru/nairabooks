@@ -16,7 +16,9 @@ import {
   Plus,
   Printer,
   ReceiptText,
+  Repeat,
   Save,
+  Wallet,
   Sparkles,
   Trash2,
 } from "lucide-react";
@@ -68,8 +70,66 @@ import {
   linesBelowMarginFloor,
   type CustomerPricing,
 } from "@/components/admin/price-rules";
-import { NON_POSTING_TYPES, computeStockOnHand, isTrackedStockItem, stockItemUnitPrice } from "@/lib/posting-rules";
+import {
+  NON_POSTING_TYPES,
+  computeStockOnHand,
+  isLegacyDeposit,
+  isTrackedStockItem,
+  roundNaira,
+  stockItemUnitPrice,
+} from "@/lib/posting-rules";
+import { OverdueInvoicesPanel } from "@/components/transactions/OverdueInvoicesPanel";
+import { CreditNotePanel } from "@/components/transactions/CreditNotePanel";
+import { SupplierCreditPanel } from "@/components/transactions/SupplierCreditPanel";
+import {
+  creditedBillQuantities,
+  stockReturnIssue,
+  supplierCreditSaveIssue,
+  supplierCreditsOnOpenBills,
+  unusedSupplierCredit,
+} from "@/components/transactions/supplier-credit-rules";
+import {
+  creditMemoKind,
+  creditMemoSaveIssue,
+  creditOnAccount,
+  creditedQuantities,
+  creditNoteShareText,
+  creditNotesOnOpenInvoices,
+  refundOfCreditLine,
+} from "@/components/transactions/credit-memo-rules";
+import {
+  CHARGE_BASIS_LABELS,
+  chargeBasisOf,
+  chargeRateOf,
+  chargeSettingsIssue,
+  isBlankLine,
+  lateFeePolicy,
+} from "@/components/transactions/finance-charge-rules";
 import { livePartyBalance } from "@/components/admin/party-balances";
+import { useOptionalWorkspaceMode } from "@/state/workspace-mode";
+import {
+  AwaitingDepositList,
+  CashCountPanel,
+  DepositBankFields,
+  DepositChargesPanel,
+  DepositItemsTable,
+  optionAccountLabel,
+} from "@/components/transactions/DepositPanels";
+import {
+  cashExpected,
+  depositBankOptions,
+  depositLineFromReceipt,
+  depositMoney,
+  depositSaveIssue,
+  depositSourceOptions,
+  manualDepositLine,
+  moneyAwaitingDeposit,
+  parseCashCount,
+  serializeCashCount,
+  withUndepositedFunds,
+  withoutBlankDepositLines,
+  type AwaitingDepositItem,
+} from "@/components/transactions/deposit-rules";
 
 /** Sales documents that take the customer's payment terms, VAT rule and income account. */
 const CUSTOMER_DEFAULT_TYPES = new Set(["sales-invoicing", "invoice-time-expenses", "quotes-sales-orders"]);
@@ -89,7 +149,7 @@ import { fiscalStartIndex } from "@/components/admin/budget-rules";
 import { peekCompanyFiscalStartMonth } from "@/components/admin/admin-store";
 import { PLAIN_TYPE_NAMES } from "@/components/transactions/plain-language";
 import type { AdminRecord } from "@/components/admin/admin-maintain-data";
-import { CONTROL_ONLY_POLICY } from "@/components/admin/account-rules";
+import { ALLOW_JOURNALS_POLICY, CONTROL_ONLY_POLICY } from "@/components/admin/account-rules";
 import {
   categoryFromIfrsElement,
   computeRecordTotals,
@@ -106,7 +166,14 @@ function chartFromAdminRecords(records: readonly AdminRecord[]): PostingChartAcc
     const category = categoryFromIfrsElement(r.ifrsElement ?? r.category);
     if (category && /^\d{3,6}$/.test(r.code)) {
       const controlOnly = r.details?.allowDirectPosting === CONTROL_ONLY_POLICY;
-      chart.push({ code: r.code, name: r.name, category, ...(controlOnly ? { controlOnly } : {}) });
+      const journalsAllowed = r.details?.allowDirectPosting === ALLOW_JOURNALS_POLICY;
+      chart.push({
+        code: r.code,
+        name: r.name,
+        category,
+        ...(controlOnly ? { controlOnly } : {}),
+        ...(journalsAllowed ? { journalsAllowed } : {}),
+      });
     }
   }
   return chart.sort((a, b) => a.code.localeCompare(b.code));
@@ -115,11 +182,6 @@ function chartFromAdminRecords(records: readonly AdminRecord[]): PostingChartAcc
 function toAmountSafe(value: unknown): number {
   const n = typeof value === "number" ? value : Number.parseFloat(String(value ?? "").replace(/[^0-9.-]/g, ""));
   return Number.isFinite(n) ? Math.abs(n) : 0;
-}
-
-function journalControlMessage(lines: readonly { readonly line: number; readonly account: string }[]): string {
-  const list = lines.map((l) => `line ${l.line} (${l.account})`).join(", ");
-  return `This journal posts to a control account: ${list}. Control accounts only move through invoices, bills, payments and stock documents. Move ${lines.length === 1 ? "that line" : "those lines"} to another account to save.`;
 }
 
 /** Point a line at a real account in this company's chart ("" = choose automatically). */
@@ -143,9 +205,22 @@ function isoDate(offsetDays = 0): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 import type { RecordModuleId } from "@/components/admin/admin-maintain-data";
+import { PayrollBatchFiles, PayrollBatchPanel, PayrollBatchTotals } from "@/components/transactions/PayrollBatchPanel";
+import {
+  usePayrollBatchEditor,
+  type PayrollSaveAction,
+  type PreparedPayrollSave,
+} from "@/components/transactions/usePayrollBatchEditor";
+import { usePayslipEditor } from "@/components/transactions/usePayslipEditor";
+import { PayslipPanel, PayslipTotals } from "@/components/transactions/PayslipPanel";
+import { JournalPanel } from "@/components/transactions/JournalPanel";
+import { UNTITLED_JOURNAL, newJournalLines, savedJournalLines } from "@/components/transactions/journal-rules";
+import { useJournalEditor } from "@/components/transactions/useJournalEditor";
+import { newPayslipDetails } from "@/components/transactions/payslip-rules";
 import {
   counterpartyModuleFor,
   findCounterpartyRecord,
+  partyPickerNote,
 } from "@/components/transactions/party-links";
 import { getNextTransactionReference } from "@/lib/numbering-service";
 import {
@@ -167,7 +242,6 @@ import {
   moveOverpaymentToCredit,
   onAccountLine,
   overpaidInvoices,
-  receiptActions,
   receiptMoney,
   receiptSaveIssue,
   receiptShareText,
@@ -178,6 +252,32 @@ import {
 } from "@/components/transactions/receipt-rules";
 import { handleEnterKey } from "@/components/transactions/enter-navigation";
 import { DateField } from "@/components/transactions/DateField";
+import { RequisitionPanel } from "@/components/transactions/RequisitionPanel";
+import { useRequisitionEditor } from "@/components/transactions/useRequisitionEditor";
+import { usePurchaseOrderEditor } from "@/components/transactions/usePurchaseOrderEditor";
+import { useOrderPrefill } from "@/components/transactions/useOrderPrefill";
+import { PurchaseOrderPanel } from "@/components/transactions/PurchaseOrderPanel";
+import { GoodsReceiptPanel } from "@/components/transactions/GoodsReceiptPanel";
+import { useGoodsReceiptEditor } from "@/components/transactions/useGoodsReceiptEditor";
+import { PaymentRunPanel } from "@/components/transactions/PaymentRunPanel";
+import { usePaymentRunEditor } from "@/components/transactions/usePaymentRunEditor";
+import { useSupplierPaymentEditor } from "@/components/transactions/useSupplierPaymentEditor";
+import { useStaffTicketEditor, type TicketSaveAction } from "@/components/transactions/useStaffTicketEditor";
+import { ReimbursePanel, StaffTicketPanel } from "@/components/transactions/StaffTicketPanel";
+import { useCheckEditor } from "@/components/transactions/useCheckEditor";
+import { CheckPaymentPanel } from "@/components/transactions/CheckPaymentPanel";
+import { useChequeVoidEditor } from "@/components/transactions/useChequeVoidEditor";
+import { ChequeVoidPanel, ChequeVoidPayee } from "@/components/transactions/ChequeVoidPanel";
+import { reissueCopy } from "@/components/transactions/cheque-void-rules";
+import { useBankRegisterEditor } from "@/components/transactions/useBankRegisterEditor";
+import { BankRegisterAccountField, BankRegisterClearedCard, BankRegisterPanel } from "@/components/transactions/BankRegisterPanel";
+import { withClearedOn } from "@/components/transactions/bank-register-rules";
+import { SupplierPaymentPanel, WhtSchedulePanel } from "@/components/transactions/SupplierPaymentPanel";
+import { withoutBlankPaymentLines } from "@/components/transactions/supplier-payment-rules";
+import { emailPayslipToEmployee, emailRemittanceToSupplier } from "@/components/transactions/invoice-email-client";
+import { runSaveTarget, type RunAction } from "@/components/transactions/payment-run-rules";
+import { useReceiptBilling } from "@/components/transactions/useReceiptBilling";
+import { isPurchaseLineAccount } from "@/components/transactions/purchase-order-rules";
 import {
   AmountReceivedPanel,
   ConfirmReceiptDialog,
@@ -186,6 +286,32 @@ import {
   WhtCertificatePanel,
 } from "@/components/transactions/ReceiptPanels";
 import { useCompanyProfile } from "@/state/company-profile";
+import {
+  amountPayableToSupplier,
+  billVoidBlocker,
+  payBillHref,
+  shouldDoubleWht,
+  staleVendorAccount,
+  supplierPosition,
+  whtTotalsLabel,
+  type StaleVendorAccount,
+} from "@/components/transactions/bill-rules";
+import { DocumentAttachments, SupplierPositionCard } from "@/components/transactions/BillPanels";
+import { useRecordAttachments } from "@/components/transactions/useRecordAttachments";
+import { WHT_DOUBLED_KEY, commonWhtRate, isWhtDoubled } from "@/lib/wht-rules";
+import {
+  WHT_RATE_OPTIONS,
+  displayDate,
+  documentActions,
+  invoiceCopy,
+  invoiceVoidBlocker,
+  lineKindAccounts,
+  lineKindChange,
+  nextRepeatDate,
+  repeatedInvoiceOf,
+  saveOutcomeMessage,
+  type WhtRate,
+} from "@/components/transactions/invoice-rules";
 
 export type TxCreationDetailMode = "simple" | "full";
 
@@ -210,34 +336,15 @@ function buildDefaultLines(typeId: TransactionTypeId): TransactionLineItem[] {
   const blueprint = TRANSACTION_EDITOR_BLUEPRINTS[typeId];
   const defaultAccount = blueprint.defaultAccountOptions[0] ?? "4010 Sales Revenue";
 
-  if (blueprint.editorLayout === "journal-grid") {
-    return [
-      {
-        id: "line-1",
-        description: "Debit ledger entry",
-        accountCode: blueprint.defaultAccountOptions[0] ?? "6510 Depreciation Expense",
-        quantity: 1,
-        unitPriceNgn: 0,
-        vatApplicable: false,
-        debitNgn: 50000,
-        creditNgn: 0,
-      },
-      {
-        id: "line-2",
-        description: "Credit ledger entry",
-        accountCode: blueprint.defaultAccountOptions[1] ?? "1010 Zenith Bank Current (NGN)",
-        quantity: 1,
-        unitPriceNgn: 0,
-        vatApplicable: false,
-        debitNgn: 0,
-        creditNgn: 50000,
-      },
-    ];
-  }
+  // A journal starts empty: no accounts and no amounts.
+  if (blueprint.journalEntry) return newJournalLines();
 
   const supportsDirectManual = typeId === "receive-money" || typeId === "payments";
   // A receipt starts empty: an invoice payment needs no item line (one is added for a cash sale).
-  if (blueprint.paymentAllocation) return [];
+  // So does a bank deposit: its lines are the receipts and items picked for it.
+  // A supplier payment starts empty too: bills are ticked, and an item row is added only when needed.
+  // A payroll batch's lines are the staff ticked on it.
+  if (blueprint.paymentAllocation || blueprint.depositSlip || blueprint.supplierPayment || blueprint.payrollBatch || blueprint.payslipFromStaff) return [];
 
   return [
     {
@@ -246,7 +353,7 @@ function buildDefaultLines(typeId: TransactionTypeId): TransactionLineItem[] {
       accountCode: defaultAccount,
       quantity: 1,
       unitPriceNgn: 0,
-      vatApplicable: blueprint.defaultVatEnabled,
+      vatApplicable: blueprint.newLineVat ?? blueprint.defaultVatEnabled,
       selected: true,
       ...(supportsDirectManual ? { entryKind: "manual-item" as const } : {}),
       ...(blueprint.lineKinds ? { lineKind: "time" as const } : {}),
@@ -268,7 +375,7 @@ function buildInitialDetails(
   // A new payslip records the rates and accounts of the active Payroll Defaults, so a later rule
   // change never restates it. Payslips saved before this keep the statutory rates they posted with.
   if (typeId === "payroll-entry" && !existing) {
-    Object.assign(seeded, payslipRuleDetails(loadAdminRecords()));
+    Object.assign(seeded, payslipRuleDetails(loadAdminRecords()), newPayslipDetails(isoDate()));
   }
   return { ...seeded, ...(existing?.details ?? {}) };
 }
@@ -306,11 +413,43 @@ function createInitialFormState(
     const vat = vatAppliesTo(company?.defaultVatRule);
     if (vat !== null && blueprint.supportsVat) vatEnabled = vat;
   }
+  // Documents whose due date follows their own payment terms (a finance charge starts "Due on
+  // Receipt"): the due date is the document date plus the terms' days.
+  if (!existing && blueprint.dueDateFromTerms) {
+    const days = paymentTermsDays(details.paymentTerms);
+    if (days !== null) dueDate = addDays(startDate, days);
+  }
+  // Finance charges start on the company's late-fee policy (Admin → Default Information).
+  let paymentMethod = existing?.paymentMethod ?? blueprint.defaultPaymentMethod;
+  if (blueprint.overdueInvoiceCharges) {
+    const policy = lateFeePolicy(peekCompanySettings());
+    if (!existing) {
+      paymentMethod = CHARGE_BASIS_LABELS[policy.basis];
+      details.chargeRatePct = String(policy.ratePct);
+      if (policy.flatFeeNgn > 0) details.flatFeeNgn = String(policy.flatFeeNgn);
+    } else {
+      // Older charges saved "Overdue Balance Assessment (2.5%)" and a "2.5%" rate text.
+      paymentMethod = CHARGE_BASIS_LABELS[chargeBasisOf(existing.paymentMethod)];
+      if (!details.chargeRatePct) details.chargeRatePct = String(chargeRateOf(details, policy));
+    }
+  }
   // A quote's "due date" is its expiry: it starts 30 days out and follows the expiry field.
   const expiryKey = blueprint.dueDateFromField;
   if (expiryKey) {
     if (!details[expiryKey]) details[expiryKey] = existing?.dueDate ?? addDays(startDate, DEFAULT_QUOTE_VALIDITY_DAYS);
     dueDate = details[expiryKey];
+  }
+
+  // Journals tag each line to a job: an older one tagged as a whole shows its job on every line.
+  let lineItems =
+    existing && (existing.lineItems.length > 0 || blueprint.paymentAllocation || blueprint.depositSlip)
+      ? [...existing.lineItems]
+      : buildDefaultLines(typeId);
+  if (blueprint.journalEntry && details.jobId) {
+    const { jobId, jobPhaseId } = details;
+    lineItems = lineItems.map((l) => (l.jobId ? l : { ...l, jobId, ...(jobPhaseId ? { jobPhaseId } : {}) }));
+    delete details.jobId;
+    delete details.jobPhaseId;
   }
 
   return {
@@ -320,18 +459,15 @@ function createInitialFormState(
         : `tx-${typeId}-${Date.now()}`,
     reference: nextReference,
     autoReference: !(mode === "edit" && existing),
-    counterparty: existing?.counterparty ?? "",
+    counterparty: blueprint.journalEntry && existing?.counterparty === UNTITLED_JOURNAL ? "" : (existing?.counterparty ?? ""),
     date: startDate,
     dueDate,
     status: existing?.status ?? blueprint.defaultStatus ?? "Posted",
-    paymentMethod: existing?.paymentMethod ?? blueprint.defaultPaymentMethod,
+    paymentMethod,
     vatEnabled,
     whtRatePct: existing?.whtRatePct ?? blueprint.defaultWhtRatePct,
     memo: existing?.memo ?? "",
-    lineItems:
-      existing && (existing.lineItems.length > 0 || blueprint.paymentAllocation)
-        ? [...existing.lineItems]
-        : buildDefaultLines(typeId),
+    lineItems,
     details,
   };
 }
@@ -378,12 +514,17 @@ function TransactionRecordEditorForm({
 
   // Simple vs Full toggle applies strictly to creation; Edit mode is ALWAYS locked to Full Mode.
   const [creationMode, setCreationMode] = useState<TxCreationDetailMode>("simple");
-  const isFullMode = mode === "edit" || creationMode === "full";
+  // Some documents follow the app's Simple / Pro switch instead of a switch of their own.
+  const appMode = useOptionalWorkspaceMode();
+  const followsAppMode = blueprint.followWorkspaceMode === true && appMode !== null;
+  // Payment runs, cheque voids, payroll batches, payslips and journals have one layout in both modes: no tabs, no switch.
+  const onePage =
+    blueprint.paymentRun === true || blueprint.chequeVoid === true || blueprint.payrollBatch === true || blueprint.payslipFromStaff === true || blueprint.journalEntry === true;
+  const isFullMode = !onePage && (mode === "edit" || (followsAppMode ? appMode === "pro" : creationMode === "full"));
   const [activeFullTab, setActiveFullTab] = useState<"details" | "accounting" | "settlement">(
     "details",
   );
-  // One-page Full mode: whether the folded accounting preview is open.
-  const [accountingOpen, setAccountingOpen] = useState(false);
+  // Invoices: the "what the customer will receive" preview.
   const [previewOpen, setPreviewOpen] = useState(false);
 
   const initialRecord = useMemo(
@@ -406,24 +547,39 @@ function TransactionRecordEditorForm({
   }, []);
 
   const liveCounterparties = useMemo(() => {
+    // A plain name (a purchase request batch) is not picked from Admin.
+    if (blueprint.freeTextCounterparty) return [];
     return liveAdminRecords.filter((r) => r.module === targetCounterpartyModule);
-  }, [liveAdminRecords, targetCounterpartyModule]);
+  }, [liveAdminRecords, targetCounterpartyModule, blueprint.freeTextCounterparty]);
 
   const liveChart = useMemo(() => chartFromAdminRecords(liveAdminRecords), [liveAdminRecords]);
-  // Control accounts (receivables, payables, stock) move only through their own documents:
-  // they are not offered on manual journal lines. Sales document lines carry income only, so
+  // Journals offer their own accounts (useJournalEditor.ts). Sales document lines carry income only, so
   // they offer revenue accounts (the receivable and Output VAT sides are posted automatically).
   const accountOptions = useMemo(
     () =>
       liveChart.length > 0
         ? liveChart
-            .filter((a) => typeId !== "general-journal" || !a.controlOnly)
             .filter(
               (a) => (!CUSTOMER_DEFAULT_TYPES.has(typeId) && !blueprint.incomeOnlyLineAccounts) || a.category === "REVENUE",
             )
+            // Purchase orders buy stock, other assets or expenses: never bank, receivables, tax or income.
+            .filter((a) => !blueprint.purchaseLineAccounts || isPurchaseLineAccount(a))
+            // Staff expense claims post to expense accounts only.
+            .filter((a) => !blueprint.expenseLineAccounts || a.category === "EXPENSE")
             .map((a) => `${a.code} ${a.name}`)
+            .reduce<string[]>((list, option, _i, all) => {
+              // The document's usual account (e.g. 4090 Finance Income) is offered first, even
+              // before the first posting creates it in the chart.
+              if (list.length === 0 && blueprint.offerUsualLineAccount) {
+                const usual = blueprint.defaultAccountOptions[0];
+                const code = usual?.split(" ")[0];
+                if (usual && !all.some((o) => o.split(" ")[0] === code)) list.push(usual);
+              }
+              list.push(option);
+              return list;
+            }, [])
         : blueprint.defaultAccountOptions,
-    [liveChart, blueprint.defaultAccountOptions, blueprint.incomeOnlyLineAccounts, typeId],
+    [liveChart, blueprint.defaultAccountOptions, blueprint.incomeOnlyLineAccounts, blueprint.offerUsualLineAccount, typeId],
   );
 
   const [form, setForm] = useState<EditorFormState>(() =>
@@ -431,28 +587,48 @@ function TransactionRecordEditorForm({
   );
 
   // Transactions arrive from the server shortly after a fresh page load: until then the store is
-  // empty and the suggested number would read ...-001. Re-suggest it while it is still automatic.
+  // empty and the suggested number would read ...-001. Re-suggest it while it is still automatic,
+  // and when the date moves to another year. The server also knows the numbers of documents that
+  // were removed since: they aren't used again.
+  const numberYear = /^20\d\d-/.test(form.date) ? Number(form.date.slice(0, 4)) : null;
   useEffect(() => {
-    if (mode !== "create") return;
+    if (mode !== "create" || numberYear === null) return;
+    let lastIssued = 0;
+    let cancelled = false;
     const refresh = () =>
       setForm((p) => {
         if (!p.autoReference) return p;
-        const next = getNextTransactionReference(typeId, undefined, Number(p.date.slice(0, 4)));
+        const next = getNextTransactionReference(typeId, undefined, numberYear, lastIssued);
         return next === p.reference ? p : { ...p, reference: next };
       });
     refresh();
     window.addEventListener(TRANSACTIONS_STORE_EVENT, refresh);
-    return () => window.removeEventListener(TRANSACTIONS_STORE_EVENT, refresh);
-  }, [mode, typeId]);
+    void (async () => {
+      try {
+        const res = await fetch(`/api/transactions/next-number?typeId=${encodeURIComponent(typeId)}&year=${numberYear}`);
+        const body = res.ok ? ((await res.json()) as { lastIssued?: unknown } | null) : null;
+        if (cancelled || typeof body?.lastIssued !== "number") return;
+        lastIssued = body.lastIssued;
+        refresh();
+      } catch {
+        // Offline: the suggestion from this device's list stands; the server confirms it on posting.
+      }
+    })();
+    return () => {
+      cancelled = true;
+      window.removeEventListener(TRANSACTIONS_STORE_EVENT, refresh);
+    };
+  }, [mode, typeId, numberYear, form.id]);
 
   // New records start on accounts that exist in this company's chart.
   useEffect(() => {
-    if (mode !== "create" || liveChart.length === 0) return;
+    // A journal has no usual account to start on, and may use accounts only the ledger has.
+    if (mode !== "create" || liveChart.length === 0 || blueprint.journalEntry) return;
     setForm((prev) => ({
       ...prev,
       lineItems: prev.lineItems.map((l) => normalizeLineAccount(l, typeId, liveChart)),
     }));
-  }, [mode, typeId, liveChart]);
+  }, [mode, typeId, liveChart, blueprint.journalEntry]);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [errorBanner, setErrorBannerState] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -470,6 +646,14 @@ function TransactionRecordEditorForm({
       setErrorBannerState(null);
     }
   }, [form]);
+  // A new error is brought into view and focused: the buttons are often far below the message.
+  const errorRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = errorRef.current;
+    if (!errorBanner || !el) return;
+    if (typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.focus({ preventScroll: true });
+  }, [errorBanner]);
 
   const [counterpartySearchOpen, setCounterpartySearchOpen] = useState(false);
 
@@ -493,27 +677,39 @@ function TransactionRecordEditorForm({
   }, [selectableCounterparties, form.counterparty]);
 
   const displayChips = useMemo(() => {
+    if (blueprint.hideCounterpartyChips) return [];
+    // Once a name from the list is in the box, the quick picks have done their job.
+    if (blueprint.chipsUntilPicked && liveCounterparties.some((c) => c.name.trim().toLowerCase() === form.counterparty.trim().toLowerCase())) {
+      return [];
+    }
     if (liveCounterparties.length > 0) {
       return selectableCounterparties.slice(0, 5).map((c) => c.name);
     }
     return blueprint.counterpartySuggestions;
-  }, [liveCounterparties.length, selectableCounterparties, blueprint.counterpartySuggestions]);
+  }, [liveCounterparties, selectableCounterparties, blueprint.counterpartySuggestions, blueprint.hideCounterpartyChips, blueprint.chipsUntilPicked, form.counterparty]);
 
   const pickedParty = useMemo(
-    () => findCounterpartyRecord(liveAdminRecords, targetCounterpartyModule, form.counterparty.trim()),
-    [liveAdminRecords, targetCounterpartyModule, form.counterparty],
+    // A journal's title is what it is for, never a supplier.
+    () => (blueprint.journalEntry ? undefined : findCounterpartyRecord(liveAdminRecords, targetCounterpartyModule, form.counterparty.trim())),
+    [liveAdminRecords, targetCounterpartyModule, form.counterparty, blueprint.journalEntry],
   );
 
   // A new sales document takes the customer's settings when the customer is picked: due date
   // from their payment terms, VAT on/off from their VAT rule, and their income account on the
   // lines still on the default account. Changing the date later moves the due date with it.
   const appliedPartyId = useRef<string | undefined>(undefined);
+  // An invoice copied from a saved one keeps that invoice's settings for the same customer.
+  const keepSourceSettingsFor = useRef<string | null>(null);
   useEffect(() => {
     if (mode !== "create" || !CUSTOMER_DEFAULT_TYPES.has(typeId) || pickedParty?.module !== "customers") {
       appliedPartyId.current = undefined;
       return;
     }
     if (appliedPartyId.current === pickedParty.id) return;
+    if (keepSourceSettingsFor.current && keepSourceSettingsFor.current === pickedParty.name) {
+      appliedPartyId.current = pickedParty.id;
+      return;
+    }
     appliedPartyId.current = pickedParty.id;
     const defaults = customerInvoiceDefaults(pickedParty, form.date);
     const customerWht = customerWhtRatePct(pickedParty);
@@ -550,14 +746,35 @@ function TransactionRecordEditorForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pickedParty?.id, mode, typeId]);
 
+  // Documents with their own payment terms (dueDateFromTerms): a picked customer's own terms
+  // replace the document's starting terms, when the terms list offers them.
+  const appliedTermsPartyId = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (mode !== "create" || !blueprint.dueDateFromTerms || pickedParty?.module !== "customers") return;
+    if (appliedTermsPartyId.current === pickedParty.id) return;
+    appliedTermsPartyId.current = pickedParty.id;
+    const terms = pickedParty.details?.paymentTerms;
+    const options = blueprint.extraFields.find((f) => f.key === "paymentTerms")?.options;
+    if (!terms || (options && !options.includes(terms))) return;
+    setForm((p) => ({ ...p, details: { ...p.details, paymentTerms: terms } }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickedParty?.id, mode]);
+
+  const [staleSupplierAccount, setStaleSupplierAccount] = useState<StaleVendorAccount | null>(null);
+
   // A new bill takes the vendor's settings when the vendor is picked: due date from their
   // purchase terms, their WHT rate, their TIN, and their expense account on lines still on the
   // automatic account (or on the previous vendor's account). Lines picked by hand stay.
   const appliedVendorId = useRef<string | undefined>(undefined);
   const appliedVendorAccount = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (mode !== "create" || !VENDOR_DEFAULT_TYPES.has(typeId) || pickedParty?.module !== "vendors") {
+    if (
+      mode !== "create" ||
+      (!VENDOR_DEFAULT_TYPES.has(typeId) && !blueprint.vendorTermsDefaults) ||
+      pickedParty?.module !== "vendors"
+    ) {
       appliedVendorId.current = undefined;
+      setStaleSupplierAccount(null);
       return;
     }
     if (appliedVendorId.current === pickedParty.id) return;
@@ -565,7 +782,11 @@ function TransactionRecordEditorForm({
     const defaults = vendorBillDefaults(pickedParty, form.date);
     const terms = pickedParty.details?.paymentTerms;
     const expenseCode = parseAccountCode(defaults.expenseAccount ?? "");
-    const expense = expenseCode ? liveChart.find((a) => a.code === expenseCode) : undefined;
+    // A saved account whose code now names another account (the chart was renumbered) isn't
+    // used: the bill would post to the wrong account. The page says so instead.
+    const stale = staleVendorAccount(defaults.expenseAccount, liveChart);
+    setStaleSupplierAccount(VENDOR_DEFAULT_TYPES.has(typeId) ? stale : null);
+    const expense = expenseCode && !stale ? liveChart.find((a) => a.code === expenseCode) : undefined;
     const automatic = suggestLineAccountCode(typeId, liveChart);
     const previous = appliedVendorAccount.current;
     appliedVendorAccount.current = expense?.code;
@@ -576,9 +797,15 @@ function TransactionRecordEditorForm({
       details: {
         ...p.details,
         ...(terms ? { paymentTerms: terms } : {}),
-        ...(defaults.tin ? { vendorTin: defaults.tin } : {}),
+        // A bill takes this supplier's TIN, or none: never the previous supplier's.
+        ...(defaults.tin
+          ? { vendorTin: defaults.tin }
+          : VENDOR_DEFAULT_TYPES.has(typeId) || blueprint.whtDoubleWithoutTin
+            ? { vendorTin: "" }
+            : {}),
       },
-      ...(expense
+      // Only a bill takes the vendor's expense account (a goods receipt's lines are stock).
+      ...(expense && VENDOR_DEFAULT_TYPES.has(typeId)
         ? {
             lineItems: p.lineItems.map((l) => {
               const code = parseAccountCode(l.accountCode);
@@ -590,6 +817,24 @@ function TransactionRecordEditorForm({
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pickedParty?.id, mode, typeId]);
+
+  // Bills: WHT is deducted at double the rate when the supplier has no TIN (wht-rules.ts). It is
+  // worked out again when the supplier, the TIN or the rate changes; the tick can still be changed
+  // by hand afterwards. A posted bill keeps what it was posted with.
+  const doubleWhtKey = blueprint.whtDoubleWithoutTin
+    ? `${pickedParty?.id ?? ""}|${(form.details.vendorTin ?? "").trim()}|${form.whtRatePct}`
+    : "";
+  const lastDoubleWhtKey = useRef(doubleWhtKey);
+  useEffect(() => {
+    if (!blueprint.whtDoubleWithoutTin || lastDoubleWhtKey.current === doubleWhtKey) return;
+    lastDoubleWhtKey.current = doubleWhtKey;
+    if (form.status !== "Draft" && mode === "edit") return;
+    const doubled = Boolean(pickedParty) && shouldDoubleWht(form.details.vendorTin, form.whtRatePct);
+    setForm((p) =>
+      isWhtDoubled(p.details) === doubled ? p : { ...p, details: { ...p.details, [WHT_DOUBLED_KEY]: doubled ? "true" : "" } },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doubleWhtKey]);
 
   // Pricing level: stock items on a new sales document are priced at the customer's price tier
   // (list price adjusted by the tier's %, rounded, within its effective dates; see price-rules.ts).
@@ -660,12 +905,23 @@ function TransactionRecordEditorForm({
         : null,
     [blueprint.lineKinds, pickedParty, selectedJob],
   );
-  const timeAccount = customerIncomeAccount ?? accountOptions[0] ?? blueprint.defaultAccountOptions[0] ?? "";
-  const expenseAccount = useMemo(() => {
-    const reimbursed = liveChart.find((a) => a.category === "REVENUE" && /reimburs|recharg|re-?bill/i.test(a.name));
-    if (reimbursed) return `${reimbursed.code} ${reimbursed.name}`;
-    return liveChart.length > 0 ? timeAccount : "4025 Reimbursed Expenses";
-  }, [liveChart, timeAccount]);
+  // The account new lines of this document start on (e.g. 4020 Consulting Revenue), in this
+  // company's chart: time lines go back to it, not to whichever income account is listed first.
+  const usualLineAccount = useMemo(() => {
+    const first = blueprint.defaultAccountOptions[0] ?? "";
+    if (liveChart.length === 0) return first;
+    return normalizeLineAccount({ accountCode: first } as TransactionLineItem, typeId, liveChart).accountCode || first;
+  }, [blueprint.defaultAccountOptions, liveChart, typeId]);
+  const { time: timeAccount, expense: expenseAccount } = useMemo(
+    () =>
+      lineKindAccounts({
+        chart: liveChart,
+        customerIncomeAccount,
+        usualAccount: usualLineAccount,
+        fallbackExpenseAccount: blueprint.defaultAccountOptions.find((a) => /reimburs/i.test(a)),
+      }),
+    [liveChart, customerIncomeAccount, usualLineAccount, blueprint.defaultAccountOptions],
+  );
 
   // A new rate (customer or job picked) goes onto time lines that have no price yet.
   useEffect(() => {
@@ -682,17 +938,15 @@ function TransactionRecordEditorForm({
   function setLineKind(index: number, kind: LineKind) {
     setForm((prev) => ({
       ...prev,
-      lineItems: prev.lineItems.map((l, i) => {
-        if (i !== index) return l;
-        const { itemId: _itemId, ...rest } = l;
-        if (kind === "item") return { ...l, lineKind: kind };
-        return {
-          ...rest,
-          lineKind: kind,
-          accountCode: kind === "expense" ? expenseAccount : timeAccount,
-          unitPriceNgn: kind === "time" && l.unitPriceNgn === 0 && hourlyRate !== null ? hourlyRate : l.unitPriceNgn,
-        };
-      }),
+      lineItems: prev.lineItems.map((l, i) =>
+        i === index
+          ? lineKindChange(l, kind, {
+              accounts: { time: timeAccount, expense: expenseAccount },
+              hourlyRate,
+              vatEnabled: prev.vatEnabled,
+            })
+          : l,
+      ),
     }));
   }
 
@@ -736,7 +990,7 @@ function TransactionRecordEditorForm({
   useEffect(() => {
     if (lastTermsKey.current === termsKey) return;
     lastTermsKey.current = termsKey;
-    if (!CUSTOMER_DEFAULT_TYPES.has(typeId) && !VENDOR_DEFAULT_TYPES.has(typeId)) return;
+    if (!CUSTOMER_DEFAULT_TYPES.has(typeId) && !VENDOR_DEFAULT_TYPES.has(typeId) && !blueprint.dueDateFromTerms) return;
     if (blueprint.dueDateFromField) return;
     const days = paymentTermsDays(form.details.paymentTerms);
     if (days === null || !form.date) return;
@@ -829,6 +1083,75 @@ function TransactionRecordEditorForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, typeId]);
 
+  // Invoices: "Create next invoice" (?repeatFrom=<id>, dated a month or quarter on) and "Copy to
+  // a new invoice" (?copyFrom=<id>, dated today) open a new invoice filled in from a saved one.
+  const [copiedFrom, setCopiedFrom] = useState<{ readonly reference: string; readonly repeat: boolean } | null>(null);
+  useEffect(() => {
+    if (mode !== "create" || !blueprint.repeatingInvoices) return;
+    const params = new URLSearchParams(window.location.search);
+    const repeatId = params.get("repeatFrom");
+    const sourceId = repeatId ?? params.get("copyFrom");
+    if (!sourceId) return;
+    // Saved invoices arrive from the server shortly after a fresh page load: wait for them.
+    const apply = (): boolean => {
+      const source = findTransactionById(sourceId);
+      if (!source || source.typeId !== typeId) return false;
+      const repeat = Boolean(repeatId);
+      const copy = invoiceCopy(source, {
+        repeat,
+        today: isoDate(),
+        newLineId: (i) => `line-${i + 1}-${Date.now().toString(36)}`,
+      });
+      keepSourceSettingsFor.current = source.counterparty;
+      setCopiedFrom({ reference: source.reference, repeat });
+      setForm((p) => ({
+        ...p,
+        ...copy,
+        whtRatePct: copy.whtRatePct as WhtRate,
+        lineItems: copy.lineItems.map((l) => (liveChart.length > 0 ? normalizeLineAccount(l, typeId, liveChart) : l)),
+        details: { ...p.details, ...copy.details },
+      }));
+      return true;
+    };
+    if (apply()) return;
+    const retry = () => {
+      if (apply()) window.removeEventListener(TRANSACTIONS_STORE_EVENT, retry);
+    };
+    window.addEventListener(TRANSACTIONS_STORE_EVENT, retry);
+    return () => window.removeEventListener(TRANSACTIONS_STORE_EVENT, retry);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, typeId, blueprint.repeatingInvoices]);
+
+  // Write Checks: "Write a replacement" on a cheque void (?reissueOf=<voided cheque id>) opens a
+  // new cheque copied from the voided one, dated today with no leaf number (cheque-void-rules.ts).
+  useEffect(() => {
+    if (mode !== "create" || !blueprint.reissueFromVoid) return;
+    const sourceId = new URLSearchParams(window.location.search).get("reissueOf");
+    if (!sourceId) return;
+    const apply = (): boolean => {
+      const source = findTransactionById(sourceId);
+      if (!source || source.typeId !== typeId) return false;
+      const copy = reissueCopy(source, isoDate(), (i) => `line-${i + 1}-${Date.now().toString(36)}`);
+      keepSourceSettingsFor.current = source.counterparty;
+      setCopiedFrom({ reference: source.reference, repeat: false });
+      setForm((p) => ({
+        ...p,
+        ...copy,
+        whtRatePct: copy.whtRatePct as WhtRate,
+        lineItems: copy.lineItems.map((l) => (liveChart.length > 0 ? normalizeLineAccount(l, typeId, liveChart) : l)),
+        details: { ...p.details, ...copy.details },
+      }));
+      return true;
+    };
+    if (apply()) return;
+    const retry = () => {
+      if (apply()) window.removeEventListener(TRANSACTIONS_STORE_EVENT, retry);
+    };
+    window.addEventListener(TRANSACTIONS_STORE_EVENT, retry);
+    return () => window.removeEventListener(TRANSACTIONS_STORE_EVENT, retry);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, typeId, blueprint.reissueFromVoid]);
+
   useEffect(() => {
     if (!pendingLink) return;
     const doc = openDocuments.find((d) => d.txId === pendingLink);
@@ -855,11 +1178,75 @@ function TransactionRecordEditorForm({
 
   // ---- Customer receipts (receipt-rules.ts) --------------------------------------------
   // Only receipts use the company name (in the WhatsApp text); other types make no extra request.
-  const company = useCompanyProfile(Boolean(blueprint.receiptSharing));
+  const company = useCompanyProfile(Boolean(blueprint.receiptSharing || blueprint.creditNotePanel || blueprint.supplierPayment));
+  // Undeposited Funds is offered as well (the ledger adds it the first time it is used), but a
+  // new receipt never starts on it: that is picked by hand.
   const depositOptions = useMemo(
-    () => (blueprint.depositAccountPicker ? depositAccountOptions(liveChart) : []),
+    () => (blueprint.depositAccountPicker ? withUndepositedFunds(depositAccountOptions(liveChart)) : []),
     [blueprint.depositAccountPicker, liveChart],
   );
+
+  // ---- Bank deposits (deposit-rules.ts) ---------------------------------------------------
+  const depositBanks = useMemo(
+    () => (blueprint.depositSlip ? depositBankOptions(liveChart) : []),
+    [blueprint.depositSlip, liveChart],
+  );
+  const depositSources = useMemo(
+    () => (blueprint.depositSlip ? depositSourceOptions(liveChart) : []),
+    [blueprint.depositSlip, liveChart],
+  );
+  // Saved receipts arrive from the server shortly after a fresh page load: re-read them then.
+  const [transactionsVersion, setTransactionsVersion] = useState(0);
+  useEffect(() => {
+    if (!blueprint.depositSlip) return;
+    const bump = () => setTransactionsVersion((v) => v + 1);
+    window.addEventListener(TRANSACTIONS_STORE_EVENT, bump);
+    return () => window.removeEventListener(TRANSACTIONS_STORE_EVENT, bump);
+  }, [blueprint.depositSlip]);
+  const awaitingDeposit = useMemo(() => {
+    if (!blueprint.depositSlip) return [];
+    const onSlip = new Set(form.lineItems.flatMap((l) => (l.linkedTxId ? [l.linkedTxId] : [])));
+    return moneyAwaitingDeposit(loadTransactions(), depositSources, { depositId: form.id, asOf: form.date }).filter(
+      (i) => !onSlip.has(i.txId),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blueprint.depositSlip, depositSources, form.id, form.date, form.lineItems, transactionsVersion, statusBanner]);
+  const depositChargesNgn = blueprint.depositSlip ? Number(form.details.bankChargesNgn || 0) || 0 : 0;
+  const depositTotals = useMemo(
+    () => depositMoney(form.lineItems, depositChargesNgn),
+    [form.lineItems, depositChargesNgn],
+  );
+  const cashCount = useMemo(() => parseCashCount(form.details.cashCount), [form.details.cashCount]);
+  // A new deposit starts on the company's first bank account.
+  useEffect(() => {
+    if (!blueprint.depositSlip || mode !== "create" || depositBanks.length === 0) return;
+    setForm((p) => {
+      if (p.details.depositAccountCode && depositBanks.some((o) => o.code === p.details.depositAccountCode)) return p;
+      const first = depositBanks[0]!;
+      return { ...p, counterparty: first.name, details: { ...p.details, depositAccountCode: first.code } };
+    });
+  }, [blueprint.depositSlip, mode, depositBanks]);
+  function addAwaitingToDeposit(items: readonly AwaitingDepositItem[]) {
+    setForm((p) => ({
+      ...p,
+      lineItems: [
+        ...withoutBlankDepositLines(p.lineItems),
+        ...items.map((item, i) => depositLineFromReceipt(item, `dep-${item.txId}-${Date.now().toString(36)}-${i}`)),
+      ],
+    }));
+  }
+  function addManualDepositLine() {
+    setForm((p) => {
+      // A new item starts in the same account as the last item typed by hand, else Undeposited Funds.
+      const last = [...p.lineItems].reverse().find((l) => !l.linkedTxId);
+      const sameSource = last ? depositSources.find((o) => last.accountCode.startsWith(`${o.code} `)) : undefined;
+      const source = sameSource ?? depositSources.find((o) => /undeposited/i.test(o.name)) ?? depositSources[0];
+      return {
+        ...p,
+        lineItems: [...p.lineItems, manualDepositLine(`dep-line-${p.lineItems.length + 1}-${Date.now().toString(36)}`, source)],
+      };
+    });
+  }
   // A new receipt starts on the account that suits how it was paid.
   useEffect(() => {
     if (!blueprint.depositAccountPicker || mode !== "create" || depositOptions.length === 0) return;
@@ -897,7 +1284,7 @@ function TransactionRecordEditorForm({
       whtRatePct: blueprint.supportsWht ? form.whtRatePct : 0,
       lineItems: lines,
     });
-    return Math.round((t.grandTotal - t.whtAmount) * 100) / 100;
+    return roundNaira(t.grandTotal - t.whtAmount);
   }
   function autoApplyAmountReceived() {
     if (amountReceived === null) return;
@@ -921,7 +1308,7 @@ function TransactionRecordEditorForm({
         return {
           ...p,
           lineItems: p.lineItems.map((l, i) =>
-            i === existing ? { ...l, quantity: 1, unitPriceNgn: Math.round((l.unitPriceNgn + amount) * 100) / 100 } : l,
+            i === existing ? { ...l, quantity: 1, unitPriceNgn: roundNaira(l.unitPriceNgn + amount) } : l,
           ),
         };
       }
@@ -940,13 +1327,406 @@ function TransactionRecordEditorForm({
         : [],
     [blueprint.whtCertificates, pickedParty, statusBanner],
   );
+  // Saved transactions arrive from the server after the page opens: re-count stock when they do.
+  const [txStoreVersion, setTxStoreVersion] = useState(0);
+  useEffect(() => {
+    if (!blueprint.liveStockPicker) return;
+    const bump = () => setTxStoreVersion((v) => v + 1);
+    // They may have arrived between the first render and this listener.
+    bump();
+    window.addEventListener(TRANSACTIONS_STORE_EVENT, bump);
+    return () => window.removeEventListener(TRANSACTIONS_STORE_EVENT, bump);
+  }, [blueprint.liveStockPicker]);
   const stockOnHand = useMemo(() => {
     if (!blueprint.liveStockPicker) return undefined;
     const items = liveAdminRecords.filter((r) => r.module === "inventory");
     return computeStockOnHand(items, loadTransactions().filter((t) => t.id !== form.id && t.status !== "Draft"));
-  }, [blueprint.liveStockPicker, liveAdminRecords, form.id, statusBanner]);
+    // txStoreVersion / statusBanner: re-count when the saved transactions change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blueprint.liveStockPicker, liveAdminRecords, form.id, statusBanner, txStoreVersion]);
   const [confirming, setConfirming] = useState<"void" | "remove" | null>(null);
-  const receiptButtons = blueprint.draftPostVoidButtons ? receiptActions(mode, form.status) : null;
+  const [voidReason, setVoidReason] = useState("");
+  // Supplier payments (blueprint.supplierPayment): useSupplierPaymentEditor.ts.
+  const supplierPayment = useSupplierPaymentEditor({
+    enabled: blueprint.supplierPayment === true,
+    mode,
+    recordId: form.id,
+    reference: form.reference,
+    status: form.status,
+    date: form.date,
+    counterparty: form.counterparty,
+    pickedParty: pickedParty ?? null,
+    adminRecords: liveAdminRecords,
+    paymentMethod: form.paymentMethod,
+    details: form.details,
+    lineItems: form.lineItems,
+    chart: liveChart,
+    totals: computedTotals,
+    whtRatePct: blueprint.supportsWht ? form.whtRatePct : 0,
+    openBills: openDocuments,
+    companyName: company.legalName,
+    refreshKey: statusBanner,
+    paidFor: customerPaidFor,
+    updateDetail,
+    setPaymentMethod: (method) => setForm((p) => ({ ...p, paymentMethod: method })),
+    setLines: (update) => setForm((p) => ({ ...p, lineItems: update(p.lineItems) })),
+  });
+  // Staff time / expense tickets (blueprint.staffTicket): useStaffTicketEditor.ts.
+  const staffTicket = useStaffTicketEditor({
+    enabled: blueprint.staffTicket === true,
+    mode,
+    recordId: form.id,
+    status: form.status,
+    date: form.date,
+    counterparty: form.counterparty,
+    counterpartyId: pickedParty?.id,
+    paymentMethod: form.paymentMethod,
+    details: form.details,
+    lineItems: form.lineItems,
+    chart: liveChart,
+    adminRecords: liveAdminRecords,
+    refreshKey: statusBanner,
+    updateDetail,
+    setPaymentMethod: (method) => setForm((p) => ({ ...p, paymentMethod: method })),
+  });
+  // Payroll batches (blueprint.payrollBatch): usePayrollBatchEditor.ts.
+  const payrollBatch = usePayrollBatchEditor({
+    enabled: blueprint.payrollBatch === true,
+    mode,
+    recordId: form.id,
+    reference: form.reference,
+    status: form.status,
+    date: form.date,
+    today: isoDate(),
+    name: form.counterparty,
+    paymentMethod: form.paymentMethod,
+    memo: form.memo,
+    details: form.details,
+    lineItems: form.lineItems,
+    chart: liveChart,
+    adminRecords: liveAdminRecords,
+    refreshKey: statusBanner,
+    setName: (name) => setForm((p) => ({ ...p, counterparty: name })),
+    setMemo: (memo) => setForm((p) => ({ ...p, memo })),
+    setPaymentMethod: (method) => setForm((p) => ({ ...p, paymentMethod: method })),
+    setDetails: (update) =>
+      setForm((p) => {
+        const next = update(p.details);
+        return next === p.details ? p : { ...p, details: next };
+      }),
+    setLines: (update) =>
+      setForm((p) => {
+        const next = update(p.lineItems);
+        return next === p.lineItems ? p : { ...p, lineItems: next };
+      }),
+  });
+  // Single payslips (blueprint.payslipFromStaff): usePayslipEditor.ts.
+  const payslip = usePayslipEditor({
+    enabled: blueprint.payslipFromStaff === true,
+    mode,
+    recordId: form.id,
+    status: form.status,
+    date: form.date,
+    today: isoDate(),
+    employeeName: form.counterparty,
+    employee: pickedParty?.module === "employees" ? pickedParty : null,
+    paymentMethod: form.paymentMethod,
+    memo: form.memo,
+    details: form.details,
+    chart: liveChart,
+    adminRecords: liveAdminRecords,
+    refreshKey: statusBanner,
+    setMemo: (memo) => setForm((p) => ({ ...p, memo })),
+    setPaymentMethod: (method) => setForm((p) => ({ ...p, paymentMethod: method })),
+    setDetails: (update) =>
+      setForm((p) => {
+        const next = update(p.details);
+        return next === p.details ? p : { ...p, details: next };
+      }),
+  });
+  // General Journals (blueprint.journalEntry): useJournalEditor.ts.
+  const journal = useJournalEditor({
+    enabled: blueprint.journalEntry === true,
+    mode,
+    recordId: form.id,
+    status: form.status,
+    date: form.date,
+    title: form.counterparty,
+    memo: form.memo,
+    details: form.details,
+    lineItems: form.lineItems,
+    chart: liveChart,
+    adminRecords: liveAdminRecords,
+    refreshKey: statusBanner,
+    setTitle: (title) => setForm((p) => ({ ...p, counterparty: title })),
+    setMemo: (memo) => setForm((p) => ({ ...p, memo })),
+    setDetails: (update) => setForm((p) => ({ ...p, details: update(p.details) })),
+    setLines: (update) => setForm((p) => ({ ...p, lineItems: update(p.lineItems) })),
+  });
+  // Payroll and journals save, submit and approve the same way (payroll-approval.ts).
+  const approvalDoc = blueprint.payrollBatch
+    ? payrollBatch
+    : blueprint.payslipFromStaff
+      ? payslip
+      : blueprint.journalEntry
+        ? journal
+        : null;
+  const baseReceiptButtons = blueprint.draftPostVoidButtons
+    ? blueprint.supplierPayment
+      ? supplierPayment.actions
+      : blueprint.staffTicket
+        ? staffTicket.actions
+      : approvalDoc
+        ? approvalDoc.actions
+      : documentActions(mode, form.status, { lockPosted: blueprint.lockWhenPosted })
+    : null;
+  // Cheque voids (blueprint.chequeVoid): useChequeVoidEditor.ts.
+  const chequeVoid = useChequeVoidEditor({
+    enabled: blueprint.chequeVoid === true,
+    mode,
+    recordId: form.id,
+    status: form.status,
+    date: form.date,
+    today: isoDate(),
+    details: form.details,
+    refreshKey: statusBanner,
+    locked: baseReceiptButtons?.locked === true,
+    setDetails: (update) =>
+      setForm((p) => {
+        const next = update(p.details);
+        return next === p.details ? p : { ...p, details: next };
+      }),
+    setCounterparty: (name) => setForm((p) => (p.counterparty === name ? p : { ...p, counterparty: name })),
+    setLines: (lines) => setForm((p) => ({ ...p, lineItems: lines })),
+    setDate: (iso) => setForm((p) => ({ ...p, date: iso })),
+  });
+  // A void of a cheque is undone by writing a replacement, never by voiding the void (only an
+  // older void, saved without its cheque, has a Void button).
+  const receiptButtons =
+    baseReceiptButtons && blueprint.chequeVoid && chequeVoid.linked ? { ...baseReceiptButtons, canVoid: false } : baseReceiptButtons;
+  // Cheques and direct payouts (blueprint.checkPayment): useCheckEditor.ts.
+  const checkEditor = useCheckEditor({
+    enabled: blueprint.checkPayment === true,
+    mode,
+    recordId: form.id,
+    locked: receiptButtons?.locked === true,
+    date: form.date,
+    counterparty: form.counterparty,
+    paymentMethod: form.paymentMethod,
+    details: form.details,
+    lineItems: form.lineItems,
+    chart: liveChart,
+    totals: computedTotals,
+    refreshKey: statusBanner,
+    updateDetail,
+    setPaymentMethod: (method) => setForm((p) => ({ ...p, paymentMethod: method })),
+  });
+  // Account register entries (blueprint.bankRegister): useBankRegisterEditor.ts.
+  const bankRegister = useBankRegisterEditor({
+    enabled: blueprint.bankRegister === true,
+    mode,
+    recordId: form.id,
+    locked: receiptButtons?.locked === true,
+    status: form.status,
+    date: form.date,
+    counterparty: form.counterparty,
+    details: form.details,
+    lineItems: form.lineItems,
+    chart: liveChart,
+    refreshKey: statusBanner,
+    setDetails: (update) =>
+      setForm((p) => {
+        const next = update(p.details);
+        return next === p.details ? p : { ...p, details: next };
+      }),
+    setCounterparty: (name) => setForm((p) => (p.counterparty === name ? p : { ...p, counterparty: name })),
+    setLines: (update) =>
+      setForm((p) => {
+        const next = update(p.lineItems);
+        return next === p.lineItems ? p : { ...p, lineItems: next };
+      }),
+    saveCleared: (date) => void saveClearedOn(date),
+  });
+  // Supplier payment runs (blueprint.paymentRun): usePaymentRunEditor.ts.
+  const paymentRun = usePaymentRunEditor({
+    enabled: blueprint.paymentRun === true,
+    mode,
+    recordId: form.id,
+    reference: form.reference,
+    status: form.status,
+    date: form.date,
+    counterparty: form.counterparty,
+    paymentMethod: form.paymentMethod,
+    paymentMethods: blueprint.paymentMethods,
+    details: form.details,
+    lineItems: form.lineItems,
+    chart: liveChart,
+    adminRecords: liveAdminRecords,
+    refreshKey: statusBanner,
+    updateDetail: (key, value) => setForm((p) => ({ ...p, details: { ...p.details, [key]: value } })),
+    setPaymentMethod: (method) => setForm((p) => ({ ...p, paymentMethod: method })),
+    setLines: (update) => setForm((p) => ({ ...p, lineItems: update(p.lineItems) })),
+  });
+  // Purchase request batches (blueprint.requisitionWorkflow): useRequisitionEditor.ts.
+  const requisition = useRequisitionEditor({
+    enabled: blueprint.requisitionWorkflow === true,
+    mode,
+    recordId: form.id,
+    status: form.status,
+    details: form.details,
+    lineItems: form.lineItems,
+    adminRecords: liveAdminRecords,
+    refreshKey: statusBanner,
+    buildRecord,
+    applySaved: (saved) =>
+      setForm((p) => ({ ...p, status: saved.status, reference: saved.reference, details: saved.details ?? p.details })),
+    setLines: (update) => setForm((p) => ({ ...p, lineItems: update(p.lineItems) })),
+    updateLine,
+    removeLine,
+    updateDetail,
+    defaultAccount: form.lineItems[0]?.accountCode || (blueprint.defaultAccountOptions[0] ?? ""),
+    setStatusBanner,
+    setErrorBanner,
+  });
+  // Purchase orders (blueprint.purchaseOrderWorkflow): usePurchaseOrderEditor.ts.
+  const purchaseOrder = usePurchaseOrderEditor({
+    enabled: blueprint.purchaseOrderWorkflow === true,
+    mode,
+    recordId: form.id,
+    reference: form.reference,
+    status: form.status,
+    date: form.date,
+    dueDate: form.dueDate,
+    counterparty: form.counterparty,
+    details: form.details,
+    lineItems: form.lineItems,
+    totalNgn: computedTotals.grandTotal,
+    pickedParty,
+    adminRecords: liveAdminRecords,
+    refreshKey: statusBanner,
+    buildRecord,
+    applySaved: (saved) =>
+      setForm((p) => ({ ...p, status: saved.status, reference: saved.reference, details: saved.details ?? p.details })),
+    applyCopy: (copy) =>
+      setForm((p) => ({
+        ...p,
+        ...copy,
+        lineItems: copy.lineItems.map((l) => (liveChart.length > 0 ? normalizeLineAccount(l, typeId, liveChart) : l)),
+        details: { ...p.details, ...copy.details },
+      })),
+    updateDetail,
+    setDueDate: (iso) => setForm((p) => (p.dueDate === iso ? p : { ...p, dueDate: iso })),
+    setStatusBanner,
+    setErrorBanner,
+  });
+  // Bills: "Record bill" on a purchase order (?fromPo=) fills the bill from the order.
+  useOrderPrefill({
+    enabled: blueprint.prefillFromPurchaseOrder === true,
+    mode,
+    apply: (prefill) => {
+      setForm((p) => ({
+        ...p,
+        counterparty: prefill.counterparty,
+        vatEnabled: prefill.vatEnabled,
+        memo: blueprint.goodsReceipt ? `Received against purchase order ${prefill.details.linkedPoNumber}` : prefill.memo,
+        lineItems: prefill.lineItems.map((l) => (liveChart.length > 0 ? normalizeLineAccount(l, typeId, liveChart) : l)),
+        details: { ...p.details, ...prefill.details },
+      }));
+      setStatusBanner(`Filled in from ${prefill.details.linkedPoNumber}: what is still to come on the order. Enter the supplier's invoice number and check the amounts.`);
+    },
+  });
+  // Goods receipts (blueprint.goodsReceipt): useGoodsReceiptEditor.ts.
+  const goodsReceipt = useGoodsReceiptEditor({
+    enabled: blueprint.goodsReceipt === true,
+    mode,
+    locked: receiptButtons?.locked === true,
+    recordId: form.id,
+    status: form.status,
+    counterparty: form.counterparty,
+    date: form.date,
+    dueDate: form.dueDate,
+    details: form.details,
+    lineItems: form.lineItems,
+    pickedParty,
+    chart: liveChart,
+    totals: computedTotals,
+    refreshKey: statusBanner,
+    updateDetail,
+    setPaymentMethod: (label) => setForm((p) => ({ ...p, paymentMethod: label })),
+    applyOrder: (prefill) => {
+      setForm((p) => ({
+        ...p,
+        counterparty: prefill.counterparty || p.counterparty,
+        memo: p.memo || `Received against purchase order ${prefill.details.linkedPoNumber}`,
+        lineItems: prefill.lineItems.map((l) => (liveChart.length > 0 ? normalizeLineAccount(l, typeId, liveChart) : l)),
+        details: { ...p.details, ...prefill.details },
+      }));
+      setStatusBanner(`Filled in from ${prefill.details.linkedPoNumber}: what is still to come on the order. Change the quantities to what arrived.`);
+    },
+    setLines: (update) => setForm((p) => ({ ...p, lineItems: update(p.lineItems) })),
+  });
+  // Bills (blueprint.billFromReceipts): goods receipts waiting for their bill (useReceiptBilling.tsx).
+  const receiptBilling = useReceiptBilling({
+    enabled: blueprint.billFromReceipts === true,
+    mode,
+    locked: receiptButtons?.locked === true,
+    recordId: form.id,
+    counterparty: form.counterparty,
+    details: form.details,
+    lineItems: form.lineItems,
+    chart: liveChart,
+    refreshKey: statusBanner,
+    setCounterparty: (name) => setForm((p) => (p.counterparty.trim() ? p : { ...p, counterparty: name })),
+    setLines: (update) => setForm((p) => ({ ...p, lineItems: update(p.lineItems) })),
+    setStatusBanner,
+  });
+  /** VAT and WHT are worked out here (not on a goods receipt waiting for its bill). */
+  // A payment run holds WHT back per bill in its own panel (no page-wide WHT controls).
+  const documentCarriesTax = (!blueprint.goodsReceipt || goodsReceipt.carriesTax) && !blueprint.paymentRun;
+  /** What a repeating or copied document is called ("invoice", "bill"). */
+  const repeatNoun = blueprint.documentNoun?.toLowerCase() ?? "invoice";
+  /** Bills: what is already owed to the picked supplier, before this bill (bill-rules.ts). */
+  const supplierPos = useMemo(() => {
+    if (!blueprint.supplierPositionCard || pickedParty?.module !== "vendors") return null;
+    return supplierPosition(openDocumentsForParty(pickedParty.name, "payable", form.id), form.date || isoDate());
+    // statusBanner: re-read after a save
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blueprint.supplierPositionCard, pickedParty, form.id, form.date, statusBanner]);
+  /** Bills: what is still to pay on this posted bill (0 when paid, a draft or voided). */
+  const billOutstandingNgn = useMemo(() => {
+    if (!blueprint.payNowLink || mode !== "edit" || form.status === "Draft" || form.status === "Voided") return 0;
+    return openDocumentsForParty(form.counterparty, "payable").find((d) => d.txId === form.id)?.outstandingNgn ?? 0;
+    // statusBanner: re-read after a save
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blueprint.payNowLink, mode, form.status, form.counterparty, form.id, statusBanner]);
+  /** Files kept with the saved document (a bill's supplier invoice). */
+  const documentFiles = useRecordAttachments({
+    enabled: Boolean(blueprint.documentAttachments),
+    saved: mode === "edit",
+    recordId: form.id,
+    refreshKey: statusBanner,
+  });
+  /** Bills: WHT at double the rate (no supplier TIN), and lines with rates of their own. */
+  const whtDoubled = blueprint.whtDoubleWithoutTin === true && isWhtDoubled(form.details);
+  /** The one WHT rate the lines use (null when they differ), so the totals name the real rate. */
+  const whtLineRate = blueprint.lineWhtRates
+    ? commonWhtRate(
+        form.lineItems.filter((l) => l.unitPriceNgn > 0).map((l) => l.whtRatePct),
+        form.whtRatePct,
+      )
+    : form.whtRatePct;
+  const whtMixed = blueprint.lineWhtRates === true && whtLineRate === null;
+  /** The buttons of a document with its own workflow (purchase requests, purchase orders). */
+  const workflow = blueprint.requisitionWorkflow ? requisition : blueprint.purchaseOrderWorkflow ? purchaseOrder : null;
+  /** A posted document that can't be changed (void it, or copy it to a new one). */
+  // A supplier payment carries VAT only on items bought on it (a bill already carried its own),
+  // so the VAT switch shows once there is an item (or VAT was switched on before).
+  // A staff ticket's input VAT is a Full-mode choice (only from a VAT invoice in the company's name).
+  const vatSwitchWanted =
+    (!blueprint.supplierPayment || form.vatEnabled || form.lineItems.some((l) => l.entryKind === "manual-item")) &&
+    (!blueprint.staffTicket || isFullMode || form.vatEnabled);
+  const isLocked = receiptButtons?.locked === true || requisition.locked || purchaseOrder.locked || paymentRun.locked;
+  const documentNoun = blueprint.documentNoun ?? "Receipt";
 
   /**
    * VAT on or off. On receipts and payments the cash-sale lines have no VAT tick box of their
@@ -982,7 +1762,7 @@ function TransactionRecordEditorForm({
         accountCode: blueprint.defaultAccountOptions[0] ?? "4010 Sales Revenue",
         quantity: 1,
         unitPriceNgn: 0,
-        vatApplicable: prev.vatEnabled,
+        vatApplicable: blueprint.newLineVat ?? prev.vatEnabled,
         debitNgn: 0,
         creditNgn: 0,
         selected: true,
@@ -993,7 +1773,7 @@ function TransactionRecordEditorForm({
       // Lines added after picking a customer go to the customer's income account, like line 1.
       const placed = customerIncomeAccount
         ? { ...line, accountCode: customerIncomeAccount }
-        : blueprint.editorLayout !== "journal-grid" && liveChart.length > 0
+        : liveChart.length > 0
           ? normalizeLineAccount(line, typeId, liveChart)
           : line;
       return { ...prev, lineItems: [...prev.lineItems, placed] };
@@ -1017,6 +1797,8 @@ function TransactionRecordEditorForm({
   function renderExtraField(field: TransactionExtraField) {
     const fieldId = `tx-extra-${field.key}`;
     const value = form.details[field.key] ?? "";
+    // Choices typed boxes can offer (a purchase order's delivery addresses).
+    const suggestions = (purchaseOrder.fieldSuggestions as Record<string, readonly string[]>)[field.key] ?? [];
 
     return (
       <div key={field.key}>
@@ -1030,7 +1812,12 @@ function TransactionRecordEditorForm({
             onChange={(e) => updateDetail(field.key, e.target.value)}
             className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 text-sm font-medium text-ink"
           >
-            {(field.options ?? []).map((opt) => (
+            {(() => {
+              const options = (purchaseOrder.fieldOptions as Record<string, readonly string[]>)[field.key] ?? field.options ?? [];
+              // A saved value the list doesn't offer (a supplier's own terms) is shown, not swapped
+              // for the first choice.
+              return value && !options.includes(value) ? [...options, value] : options;
+            })().map((opt) => (
               <option key={opt} value={opt}>
                 {opt}
               </option>
@@ -1060,8 +1847,16 @@ function TransactionRecordEditorForm({
             value={value}
             onChange={(e) => updateDetail(field.key, e.target.value)}
             placeholder={field.placeholder}
+            list={suggestions.length > 0 ? `${fieldId}-choices` : undefined}
             className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3.5 text-sm font-medium text-ink"
           />
+        )}
+        {suggestions.length > 0 && (
+          <datalist id={`${fieldId}-choices`}>
+            {suggestions.map((choice) => (
+              <option key={choice} value={choice} />
+            ))}
+          </datalist>
         )}
       </div>
     );
@@ -1089,19 +1884,6 @@ function TransactionRecordEditorForm({
     const before = livePartyBalance(pickedParty, others) ?? 0;
     return checkCustomerCredit(pickedParty, before, computedTotals.grandTotal - computedTotals.whtAmount);
   }, [typeId, pickedParty, form.id, computedTotals.grandTotal, computedTotals.whtAmount]);
-
-  // General Journal lines on control accounts: rechecked on every save, old journals included.
-  const journalControlLines = useMemo(() => {
-    if (typeId !== "general-journal") return [];
-    const out: { readonly line: number; readonly account: string }[] = [];
-    form.lineItems.forEach((l, i) => {
-      const code = parseAccountCode(l.accountCode);
-      const account = code ? liveChart.find((a) => a.code === code) : undefined;
-      const amount = toAmountSafe(l.debitNgn) + toAmountSafe(l.creditNgn);
-      if (account?.controlOnly && amount !== 0) out.push({ line: i + 1, account: `${account.code} ${account.name}` });
-    });
-    return out;
-  }, [typeId, form.lineItems, liveChart]);
 
   // Budgets: what this document would post, against each active spending budget's month.
   // The rest of the books are read once per record (not on every keystroke).
@@ -1136,11 +1918,14 @@ function TransactionRecordEditorForm({
   const budgetBlock = budgetIssues.find((i) => i.block);
 
   // Sales and purchase documents carry a due date that follows their payment terms.
-  const hasDueDate = !blueprint.dueDateFromField && (CUSTOMER_DEFAULT_TYPES.has(typeId) || VENDOR_DEFAULT_TYPES.has(typeId));
+  const hasDueDate =
+    !blueprint.dueDateFromField &&
+    (CUSTOMER_DEFAULT_TYPES.has(typeId) || VENDOR_DEFAULT_TYPES.has(typeId) || blueprint.dueDateFromTerms === true);
 
   // Stock sold on this document beyond what is on hand (opening quantity plus posted movements).
   const stockShortfalls = useMemo(() => {
-    if ((!CUSTOMER_DEFAULT_TYPES.has(typeId) && !blueprint.liveStockPicker) || NON_POSTING_TYPES.has(typeId)) return [];
+    // A supplier payment buys stock, so it can't be short (it only shows what is on hand).
+    if ((!CUSTOMER_DEFAULT_TYPES.has(typeId) && !blueprint.liveStockPicker) || NON_POSTING_TYPES.has(typeId) || blueprint.supplierPayment) return [];
     const stockItems = liveAdminRecords.filter((r) => r.module === "inventory");
     const wanted = new Map<string, number>();
     for (const l of form.lineItems) {
@@ -1157,12 +1942,17 @@ function TransactionRecordEditorForm({
       if (qty > have) out.push({ name: `${item.code} ${item.name}`, wanted: qty, onHand: have });
     }
     return out;
-  }, [typeId, blueprint.liveStockPicker, liveAdminRecords, form.lineItems, form.id]);
+  }, [typeId, blueprint.liveStockPicker, blueprint.supplierPayment, liveAdminRecords, form.lineItems, form.id]);
 
   // What this document will post, by the ledger's own rules (shown on the Tax & Accounting tab).
   const journalPreview = useMemo(() => {
-    const previewShown = blueprint.singlePageFull ? accountingOpen : activeFullTab === "accounting";
-    if (!previewShown || !isFullMode || NON_POSTING_TYPES.has(typeId)) return null;
+    // One-page form: worked out ahead, so it is ready (never a stale "nothing to post") when opened.
+    const previewShown = blueprint.singlePageFull ? true : activeFullTab === "accounting";
+    // A goods receipt also shows it, folded, under the Simple totals (blueprint.goodsReceipt).
+    const simplePreview =
+      (blueprint.goodsReceipt === true || blueprint.paymentRun === true || (approvalDoc !== null && !blueprint.journalEntry)) && !isFullMode;
+    if (!simplePreview && (!previewShown || !isFullMode)) return null;
+    if (NON_POSTING_TYPES.has(typeId)) return null;
     return draftJournalPreview({
       id: form.id,
       typeId,
@@ -1176,12 +1966,38 @@ function TransactionRecordEditorForm({
       whtRatePct: blueprint.supportsWht ? form.whtRatePct : 0,
       lineItems: form.lineItems,
       details: form.details,
+      // How a credit is given (refund or off the balance) decides the account it posts to.
+      paymentMethod: form.paymentMethod,
     });
-  }, [activeFullTab, accountingOpen, isFullMode, form, typeId, meta.refPrefix, blueprint.supportsVat, blueprint.supportsWht, computedTotals.vatAmount, computedTotals.grandTotal]);
+  }, [activeFullTab, isFullMode, form, typeId, meta.refPrefix, blueprint.supportsVat, blueprint.supportsWht, computedTotals.vatAmount, computedTotals.grandTotal]);
 
   /** What stops this document being saved: missing party or lines, a zero quantity, a bad expiry. */
   function documentSaveIssue(status: TransactionStatus = form.status): string | null {
+    // Goods receipts list every problem at once (goods-receipt-rules.ts).
+    if (blueprint.goodsReceipt) {
+      const issue = goodsReceipt.saveIssue(status);
+      if (issue) return issue;
+    }
+    if (blueprint.billFromReceipts && status !== "Draft") {
+      const issue = receiptBilling.saveIssue();
+      if (issue) return issue;
+    }
+    if (blueprint.chequeVoid) {
+      const issue = chequeVoid.saveIssue(status);
+      if (issue) return issue;
+    }
     if (!form.date) return `Enter the ${(blueprint.dateLabel ?? "posting date").toLowerCase()}.`;
+    // Staff tickets list every problem at once, before anything is sent (staff-ticket-rules.ts).
+    if (blueprint.staffTicket) {
+      const issues = staffTicket.saveIssues(status);
+      if (issues.length === 1) return issues[0]!;
+      if (issues.length > 1) return `Fix these ${issues.length} things first: ${issues.map((m, i) => `(${i + 1}) ${m}`).join(" ")}`;
+    }
+    if (approvalDoc) {
+      const issues = approvalDoc.saveIssues(status);
+      if (issues.length === 1) return issues[0]!;
+      if (issues.length > 1) return `Fix these ${issues.length} things first: ${issues.map((m, i) => `(${i + 1}) ${m}`).join(" ")}`;
+    }
     if (blueprint.paymentAllocation) {
       const issue = receiptSaveIssue({
         status,
@@ -1198,24 +2014,109 @@ function TransactionRecordEditorForm({
       });
       if (issue) return issue;
     }
+    if (blueprint.supplierPayment) {
+      const issue = supplierPayment.saveIssue(status);
+      if (issue) return issue;
+    }
+    if (blueprint.depositSlip) {
+      const issue = depositSaveIssue({
+        status,
+        bankCode: form.details.depositAccountCode ?? "",
+        lines: form.lineItems,
+        chargesNgn: depositChargesNgn,
+      });
+      if (issue) return issue;
+    }
     if (blueprint.editorLayout === "line-items") {
       const zeroQty = form.lineItems.findIndex((l) => l.unitPriceNgn > 0 && !(l.quantity > 0));
       if (zeroQty >= 0) return `Line ${zeroQty + 1} has a price but no quantity. Enter a quantity above zero.`;
     }
-    if (blueprint.requireCounterpartyAndLines) {
+    const requisitionIssue = requisition.saveIssue(form.counterparty, form.lineItems);
+    if (requisitionIssue) return requisitionIssue;
+    const orderIssue = purchaseOrder.saveIssue();
+    if (orderIssue) return orderIssue;
+    // A goods receipt checks its own (a draft needs only the supplier and date: goods-receipt-rules.ts).
+    if (blueprint.requireCounterpartyAndLines && !(blueprint.goodsReceipt && status === "Draft")) {
       if (!form.counterparty.trim()) return `Pick the ${blueprint.counterpartyLabel.toLowerCase()} this is for.`;
       if (computedTotals.subtotal <= 0) return "Add at least one line with a quantity and a price.";
+    }
+    if (blueprint.checkPayment) {
+      const issue = checkEditor.saveIssue(status);
+      if (issue) return issue;
+    }
+    if (blueprint.bankRegister) {
+      const issue = bankRegister.saveIssue(status);
+      if (issue) return issue;
     }
     // A VAT invoice must describe what was supplied on every charged line.
     if (blueprint.requireRegisteredCounterparty) {
       const noDescription = form.lineItems.findIndex(
         (l) => l.selected !== false && l.unitPriceNgn > 0 && !l.description.trim(),
       );
-      if (noDescription >= 0) return `Line ${noDescription + 1} needs a description of what is being sold.`;
+      if (noDescription >= 0) {
+        return `Line ${noDescription + 1} needs a description of ${blueprint.lineDescriptionPrompt ?? "what is being sold"}.`;
+      }
     }
     // A receivable is owed by a customer account, so a new invoice needs a customer from Admin.
     if (blueprint.requireRegisteredCounterparty && mode === "create" && form.counterparty.trim() && !pickedParty) {
       return `"${form.counterparty.trim()}" isn't a ${blueprint.counterpartyLabel.toLowerCase()} in Admin. Pick one from the list, or add them in Admin first.`;
+    }
+    if (blueprint.overdueInvoiceCharges) {
+      const issue = chargeSettingsIssue(chargeBasisOf(form.paymentMethod), form.details);
+      if (issue) return issue;
+    }
+    if (blueprint.creditNotePanel && status !== "Draft" && status !== "Voided") {
+      const all = loadTransactions();
+      const invoiceId = form.details.originalInvoiceId;
+      const invoice = invoiceId ? all.find((t) => t.id === invoiceId) : undefined;
+      const open = invoice ? openDocumentsForParty(invoice.counterparty, "receivable", form.id) : [];
+      const issue = creditMemoSaveIssue({
+        paymentMethod: form.paymentMethod,
+        totalNgn: computedTotals.grandTotal,
+        lines: form.lineItems,
+        ...(invoice
+          ? {
+              invoice: {
+                reference: invoice.reference,
+                outstandingNgn: open.find((d) => d.txId === invoice.id)?.outstandingNgn ?? 0,
+                lineItems: invoice.lineItems,
+              },
+              credited: creditedQuantities(invoice.id, all, form.id),
+            }
+          : {}),
+        refundAccountCode: form.details.refundAccountCode,
+        creditOnAccountNgn: creditOnAccount(creditNoteCustomerBalance),
+      });
+      if (issue) return issue;
+    }
+    if (blueprint.supplierCreditPanel && status !== "Draft" && status !== "Voided") {
+      const all = loadTransactions();
+      const billId = form.details.originalBillId;
+      const bill = billId ? all.find((t) => t.id === billId) : undefined;
+      const open = bill ? openDocumentsForParty(bill.counterparty, "payable", form.id) : [];
+      const stockItems = liveAdminRecords.filter((r) => r.module === "inventory" && isTrackedStockItem(r));
+      const issue = supplierCreditSaveIssue({
+        paymentMethod: form.paymentMethod,
+        netNgn: Math.round((computedTotals.grandTotal - computedTotals.whtAmount) * 100) / 100,
+        lines: form.lineItems,
+        ...(bill
+          ? {
+              bill: {
+                reference: bill.reference,
+                outstandingNgn: open.find((d) => d.txId === bill.id)?.outstandingNgn ?? 0,
+                lineItems: bill.lineItems,
+              },
+              credited: creditedBillQuantities(bill.id, all, form.id),
+            }
+          : {}),
+        refundAccountCode: form.details.refundAccountCode,
+        stockIssue: stockReturnIssue(
+          form.lineItems,
+          computeStockOnHand(stockItems, all.filter((t) => t.id !== form.id)),
+          new Map(stockItems.map((i) => [i.id, i.name])),
+        ),
+      });
+      if (issue) return issue;
     }
     const periodFrom = form.details.periodFrom?.trim();
     const periodTo = form.details.periodTo?.trim();
@@ -1236,6 +2137,17 @@ function TransactionRecordEditorForm({
   }
 
   const customerEmail = pickedParty?.module === "customers" ? pickedParty.details?.email?.trim() ?? "" : "";
+  // Repeating invoices: when the next one is due, and whether it has been raised already.
+  const nextRepeat =
+    blueprint.repeatingInvoices && mode === "edit" && form.status !== "Draft" && form.status !== "Voided"
+      ? nextRepeatDate(form.date, form.details.repeatEvery)
+      : null;
+  const nextInvoice = useMemo(
+    () => (nextRepeat ? repeatedInvoiceOf(form.id, loadTransactions()) : undefined),
+    // statusBanner: re-read after a save
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [nextRepeat, form.id, statusBanner],
+  );
 
   /** Email a saved, posted invoice to the customer's billing email. */
   async function emailSavedInvoice() {
@@ -1247,11 +2159,48 @@ function TransactionRecordEditorForm({
     else setErrorBanner(`The email wasn't sent: ${sent.message}`);
   }
 
+  /**
+   * "Dr account · Cr account" from what the record posts in this company's chart (the first debit
+   * and credit lines), or null when it doesn't post (draft, voided, nothing to post).
+   */
+  function glAccountsLabel(status: TransactionStatus): string | null {
+    if (NON_POSTING_TYPES.has(typeId) || blueprint.journalEntry) return null;
+    const rows = draftJournalPreview({
+      id: form.id,
+      typeId,
+      reference: form.reference.trim() || meta.refPrefix,
+      counterparty: form.counterparty,
+      date: form.date,
+      status,
+      vatEnabled: blueprint.supportsVat && form.vatEnabled,
+      vatAmountNgn: computedTotals.vatAmount,
+      amountNgn: computedTotals.grandTotal,
+      whtRatePct: blueprint.supportsWht ? form.whtRatePct : 0,
+      lineItems: form.lineItems,
+      details: form.details,
+      // How a credit is given (refund or off the balance) decides the account it posts to.
+      paymentMethod: form.paymentMethod,
+    });
+    const debit = rows?.find((r) => r.debit > 0)?.account;
+    const credit = rows?.find((r) => r.credit > 0)?.account;
+    return debit && credit ? `${debit} · ${credit}` : null;
+  }
+
   /** The record as it would be saved now (also what the print preview shows). */
-  function buildRecord(status: TransactionStatus): TransactionRecord {
+  function buildRecord(status: TransactionStatus, detailsOverride?: Readonly<Record<string, string>>): TransactionRecord {
     // A receipt for cash sales only can be for a walk-in customer.
     const cleanCounterparty =
-      form.counterparty.trim() || (blueprint.paymentAllocation ? "Walk-in customer" : `${meta.singularLabel} Entry`);
+      form.counterparty.trim() ||
+      (blueprint.paymentAllocation
+        ? "Walk-in customer"
+        : blueprint.paymentRun
+          ? "Supplier payment run"
+          : blueprint.journalEntry
+            ? UNTITLED_JOURNAL
+          : // "Register Entry", not "Register Entry Entry".
+            /\bentry$/i.test(meta.singularLabel)
+            ? meta.singularLabel
+            : `${meta.singularLabel} Entry`);
 
     return {
       id: form.id,
@@ -1259,11 +2208,9 @@ function TransactionRecordEditorForm({
       reference: form.reference.trim() || `${meta.refPrefix}NEW`,
       counterparty: cleanCounterparty,
       // Link to the Admin record by ID so a later rename keeps this transaction attached.
-      counterpartyId: findCounterpartyRecord(
-        liveAdminRecords,
-        targetCounterpartyModule,
-        cleanCounterparty,
-      )?.id,
+      counterpartyId: blueprint.journalEntry
+        ? undefined
+        : findCounterpartyRecord(liveAdminRecords, targetCounterpartyModule, cleanCounterparty)?.id,
       date: form.date,
       dueDate: blueprint.hideDueDate
         ? form.date
@@ -1274,10 +2221,33 @@ function TransactionRecordEditorForm({
       whtRatePct: form.whtRatePct,
       whtAmountNgn: computedTotals.whtAmount,
       paymentMethod: form.paymentMethod,
-      bankOrGlAccount: `${blueprint.defaultDebitAccount} · ${blueprint.defaultCreditAccount}`,
-      memo: form.memo.trim() || `${meta.singularLabel} recorded in NairaBooks`,
-      lineItems: blueprint.paymentAllocation ? withoutBlankLines(form.lineItems) : form.lineItems,
-      details: blueprint.paymentAllocation ? receiptDetails(form.details) : form.details,
+      bankOrGlAccount: glAccountsLabel(status) ?? `${blueprint.defaultDebitAccount} · ${blueprint.defaultCreditAccount}`,
+      // A supplier payment keeps only a note someone typed (no stock text).
+      memo:
+        form.memo.trim() ||
+        (blueprint.supplierPayment || blueprint.checkPayment || blueprint.chequeVoid || approvalDoc ? "" : `${meta.singularLabel} recorded in NairaBooks`),
+      lineItems: blueprint.paymentAllocation
+        ? withoutBlankLines(form.lineItems)
+        : blueprint.supplierPayment
+          ? withoutBlankPaymentLines(form.lineItems)
+          : blueprint.journalEntry
+            ? savedJournalLines(form.lineItems)
+          : blueprint.depositSlip
+            ? withoutBlankDepositLines(form.lineItems)
+            : form.lineItems,
+      details:
+        detailsOverride ??
+        (blueprint.supplierPayment
+          ? supplierPayment.savedDetails(form.details)
+          : blueprint.checkPayment
+            ? checkEditor.savedDetails(form.details)
+          : blueprint.chequeVoid
+            ? chequeVoid.savedDetails(form.details)
+          : blueprint.bankRegister
+            ? bankRegister.savedDetails(form.details)
+          : blueprint.paymentAllocation || blueprint.depositSlip
+            ? receiptDetails(form.details)
+            : form.details),
     };
   }
 
@@ -1288,20 +2258,69 @@ function TransactionRecordEditorForm({
     return out;
   }
 
-  /** Void a posted receipt: it stays in the list marked Voided and its entry is reversed. */
-  async function voidReceipt() {
+  /** Void a posted receipt or invoice: it stays in the list marked Voided and its entry is reversed. */
+  async function voidDocument() {
     setErrorBanner(null);
+    // An invoice a receipt has paid is voided after that receipt, so no money is left unapplied.
+    const blocker = blueprint.invoiceActions
+      ? invoiceVoidBlocker(form.id, loadTransactions())
+      : blueprint.goodsReceipt
+        ? goodsReceipt.voidBlocker()
+        : blueprint.voidBlockedByPayments
+          ? billVoidBlocker(form.id, loadTransactions())
+          : blueprint.supplierPayment
+            ? supplierPayment.voidBlocker()
+            : blueprint.staffTicket
+              ? staffTicket.voidBlocker()
+              : null;
+    if (blocker) {
+      setConfirming(null);
+      setErrorBanner(blocker);
+      return;
+    }
+    const reason = voidReason.trim();
+    if (blueprint.voidNeedsReason && reason.length < 3) {
+      setErrorBanner("Type why it is being voided first.");
+      return;
+    }
     const record = buildRecord("Voided");
-    const voided: TransactionRecord = { ...record, details: { ...record.details, voidedOn: isoDate() } };
+    const voided: TransactionRecord = {
+      ...record,
+      details: { ...record.details, voidedOn: isoDate(), ...(reason ? { voidReason: reason } : {}) },
+    };
     setSaving(true);
     const result = await postToLedger(voided);
     setSaving(false);
     setConfirming(null);
     if (!result) return;
     setForm((p) => ({ ...p, status: "Voided", details: voided.details ?? p.details }));
+    const journalVoid = blueprint.journalEntry ? await journal.afterVoid(result, reason) : null;
+    if (journalVoid?.error) setErrorBanner(journalVoid.error);
+    // Staff tickets billed on a voided invoice can be billed again.
+    if (blueprint.lineKinds) {
+      for (const ticket of ticketBillingUpdates(loadTransactions(), result)) upsertTransaction(ticket);
+    }
     setStatusBanner(
-      `Voided ${result.reference}. Its ledger entry was reversed; the receipt stays in the list marked Voided, so the number isn't reused.`,
+      `Voided ${result.reference}. Its ledger entry was reversed; the ${documentNoun.toLowerCase()} stays in the list marked Voided, so the number isn't reused.${journalVoid?.note ?? ""}`,
     );
+  }
+
+  async function emailRemittance() {
+    setErrorBanner(null);
+    setSaving(true);
+    const sent = await emailRemittanceToSupplier(form.id);
+    setSaving(false);
+    if (sent.ok) setStatusBanner(`Emailed the remittance advice for ${form.reference} to ${sent.sentTo}.`);
+    else setErrorBanner(`The remittance advice wasn't emailed: ${sent.message}`);
+  }
+
+  async function emailSavedPayslip() {
+    setErrorBanner(null);
+    setSaving(true);
+    const sent = await emailPayslipToEmployee(form.id);
+    setSaving(false);
+    if (sent.ok) setStatusBanner(`Emailed payslip ${form.reference} to ${sent.sentTo}.`);
+    else setErrorBanner(`The payslip wasn't emailed: ${sent.message}`);
   }
 
   async function emailSavedReceipt() {
@@ -1313,6 +2332,24 @@ function TransactionRecordEditorForm({
     else setErrorBanner(`The receipt wasn't emailed: ${sent.message}`);
   }
 
+  // A posted credit note can be sent on WhatsApp to the customer's phone (Admin → Customers).
+  const creditNoteWhatsAppUrl =
+    blueprint.creditNotePanel && mode === "edit" && form.status !== "Draft" && form.status !== "Voided" && pickedParty?.module === "customers"
+      ? whatsAppReceiptUrl(
+          pickedParty.details?.phone1,
+          creditNoteShareText({
+            companyName: company.legalName,
+            reference: form.reference,
+            date: form.date,
+            customer: pickedParty.name,
+            totalNgn: computedTotals.grandTotal,
+            paymentMethod: form.paymentMethod,
+            invoiceRef: form.details.originalInvoiceId
+              ? loadTransactions().find((t) => t.id === form.details.originalInvoiceId)?.reference
+              : undefined,
+          }),
+        )
+      : null;
   const receiptWhatsAppUrl =
     blueprint.receiptSharing && mode === "edit" && pickedParty?.module === "customers"
       ? whatsAppReceiptUrl(
@@ -1331,16 +2368,40 @@ function TransactionRecordEditorForm({
       : null;
 
   /**
+   * A posted register entry was seen on (or taken off) the bank statement: only its cleared date
+   * changes, so the ledger keeps the same entry (the server re-posts nothing when it is unchanged).
+   */
+  async function saveClearedOn(date: string | null) {
+    setErrorBanner(null);
+    const details = withClearedOn(form.details, date);
+    setSaving(true);
+    const saved = await postToLedger(buildRecord(form.status, bankRegister.savedDetails(details)));
+    setSaving(false);
+    if (!saved) return;
+    setForm((p) => ({ ...p, details }));
+    setStatusBanner(date ? `${saved.reference} marked as cleared on ${date}.` : `${saved.reference} marked as not cleared.`);
+  }
+
+  /**
    * Save the document. `options.status` saves it with that status instead of the one picked
    * (Save as Draft, Post Invoice); `options.email` emails a posted invoice to the customer after.
    */
   async function handleSave(
     saveAndNew = false,
-    options: { readonly status?: TransactionStatus; readonly email?: boolean } = {},
+    options: {
+      readonly status?: TransactionStatus;
+      readonly email?: boolean;
+      readonly runAction?: RunAction;
+      /** Staff tickets: submit for approval, approve, or send back to draft. */
+      readonly ticketAction?: TicketSaveAction;
+      /** Payroll batches: submit for approval, approve, or send back to draft. */
+      readonly payrollAction?: PayrollSaveAction;
+    } = {},
   ) {
     setErrorBanner(null);
 
-    if (mode === "create" && pickedParty && !canTransactWith(pickedParty, typeId)) {
+    // Voiding a cheque is tidying up, not new business: a payee made inactive since is fine.
+    if (mode === "create" && pickedParty && !blueprint.chequeVoid && !canTransactWith(pickedParty, typeId)) {
       setErrorBanner(
         !pickedParty.isActive
           ? `${pickedParty.name} is marked Inactive. Make them Active in Admin before raising new transactions.`
@@ -1353,6 +2414,16 @@ function TransactionRecordEditorForm({
       return;
     }
 
+    // Payment runs check what each button needs (payment-run-rules.ts).
+    if (blueprint.paymentRun && options.runAction) {
+      const runIssue = paymentRun.saveIssue(options.runAction);
+      if (runIssue) {
+        setErrorBanner(runIssue);
+        return;
+      }
+      options = { ...options, status: runSaveTarget(options.runAction).status };
+    }
+
     const documentIssue = documentSaveIssue(options.status ?? form.status);
     if (documentIssue) {
       setErrorBanner(documentIssue);
@@ -1360,7 +2431,7 @@ function TransactionRecordEditorForm({
     }
 
     const jobIssue = transactionJobIssue(
-      { typeId, counterpartyId: pickedParty?.id, details: form.details },
+      { typeId, counterpartyId: pickedParty?.id, details: form.details, lineItems: form.lineItems },
       liveAdminRecords,
     );
     if (jobIssue) {
@@ -1368,27 +2439,63 @@ function TransactionRecordEditorForm({
       return;
     }
 
-    if (blueprint.editorLayout === "journal-grid" && !computedTotals.isBalanced) {
-      setErrorBanner("General Journal Debits must equal Credits before posting.");
-      return;
-    }
-    if (journalControlLines.length > 0) {
-      setErrorBanner(journalControlMessage(journalControlLines));
-      return;
-    }
     if (budgetBlock) {
       setErrorBanner(budgetBlock.message);
       return;
     }
 
-    const savedRecord = buildRecord(options.status ?? form.status);
+    // Saving changes to an approved purchase request sends it back for approval.
+    const requisitionSave = requisition.prepareSave(options.status);
+    const savedRecord = buildRecord(requisitionSave.status ?? options.status ?? form.status, requisitionSave.details);
 
     // Saved once the server has accepted it (postToLedger), so a rejected document leaves no
     // half-saved record or used-up number behind.
     setSaving(true);
-    const finalRecord = await postToLedger(savedRecord);
+    // Purchase orders: "Issue" asks the server first (approval limit); the order is saved as
+    // issued, or as waiting for approval.
+    const orderSave = await purchaseOrder.prepareSave(savedRecord, options.status);
+    if (orderSave.error) {
+      setSaving(false);
+      setErrorBanner(orderSave.error);
+      return;
+    }
+    // Payment runs: scheduling, approving and paying ask the server first (approval limit).
+    const runSave =
+      blueprint.paymentRun && options.runAction ? await paymentRun.prepareSave(savedRecord, options.runAction) : {};
+    if (runSave.error) {
+      setSaving(false);
+      setErrorBanner(runSave.error);
+      return;
+    }
+    // Supplier payments: posting asks the server first (approval limit); above it the payment is
+    // saved waiting for approval and posts nothing.
+    // Payroll batches and payslips: posting asks the server first too (nobody paid twice, approval limit).
+    const payrollSave: PreparedPayrollSave = approvalDoc ? await approvalDoc.prepareSave(savedRecord, options.payrollAction) : {};
+    const paySave = blueprint.supplierPayment
+      ? await supplierPayment.prepareSave(orderSave.record ?? runSave.record ?? savedRecord)
+      : blueprint.staffTicket
+        ? await staffTicket.prepareSave(savedRecord, options.ticketAction)
+        : approvalDoc
+          ? payrollSave
+          : {};
+    if (paySave.error) {
+      setSaving(false);
+      setErrorBanner(paySave.error);
+      return;
+    }
+    let finalRecord = await postToLedger(paySave.record ?? orderSave.record ?? runSave.record ?? savedRecord);
+    // A journal set to reverse on a later date: the opposite entry is posted with it.
+    let journalNote = "";
+    let journalError = "";
+    if (finalRecord && blueprint.journalEntry) {
+      const after = await journal.afterPost(finalRecord);
+      finalRecord = after.record;
+      journalNote = after.note;
+      journalError = after.error ?? "";
+    }
     setSaving(false);
     if (!finalRecord) return; // stay on the form so the error can be read and fixed
+    const savedId = finalRecord.id;
     // The server may have issued a different number than the preview: show and keep that one.
     const numberChanged = finalRecord.reference !== form.reference;
     if (numberChanged) {
@@ -1399,7 +2506,18 @@ function TransactionRecordEditorForm({
         ? ` (${form.reference} had just been used, so it got the next free number.)`
         : "";
     if (mode === "create") closeSourceQuote(finalRecord);
+    // A posted cheque void: the cheque itself is now Voided, linked back to this void.
+    if (blueprint.chequeVoid) {
+      chequeVoid.afterPost(finalRecord);
+      if (finalRecord.details !== form.details) setForm((p) => ({ ...p, details: finalRecord.details ?? p.details }));
+    }
     if (options.status) setForm((p) => ({ ...p, status: options.status! }));
+    if (requisitionSave.status) {
+      setForm((p) => ({ ...p, status: requisitionSave.status!, details: requisitionSave.details ?? p.details }));
+    }
+    if (orderSave.record || runSave.record || paySave.record) {
+      setForm((p) => ({ ...p, status: finalRecord.status, details: finalRecord.details ?? p.details }));
+    }
     // Staff tickets on this invoice are now billed (and any taken off it are free again).
     if (blueprint.lineKinds) {
       for (const ticket of ticketBillingUpdates(loadTransactions(), finalRecord)) upsertTransaction(ticket);
@@ -1414,31 +2532,61 @@ function TransactionRecordEditorForm({
       }
     }
 
+    // A cheque reports what left the bank (after WHT, with charges), not the gross.
+    const amountText = blueprint.checkPayment
+      ? `${formatNaira(checkEditor.money.fromBankNgn)} from the bank`
+      : blueprint.payslipFromStaff
+        ? `${formatNaira(payslip.slip.netPay)} from the bank`
+        : formatNaira(finalRecord.amountNgn);
     if (saveAndNew && mode === "create") {
       setStatusBanner(
-        `Saved ${finalRecord.reference} (${formatNaira(finalRecord.amountNgn)}) — ready for your next ${meta.singularLabel}.${numberNote}${emailNote}`,
+        payrollSave.banner
+          ? `${payrollSave.banner.replace(savedRecord.reference, finalRecord.reference)}${numberNote}`
+          : `${finalRecord.status === "Draft" || NON_POSTING_TYPES.has(typeId) ? "Saved" : "Posted"} ${finalRecord.reference} (${amountText}) — ready for your next ${meta.singularLabel}.${numberNote}${journalNote}${emailNote}`,
       );
+      if (journalError) setErrorBanner(journalError);
       const fresh = createInitialFormState(typeId, "create");
       setForm({
         ...fresh,
-        lineItems: fresh.lineItems.map((l) => normalizeLineAccount(l, typeId, liveChart)),
+        lineItems: blueprint.journalEntry ? fresh.lineItems : fresh.lineItems.map((l) => normalizeLineAccount(l, typeId, liveChart)),
       });
       return;
     }
 
     setStatusBanner(
-      (finalRecord.status === "Draft"
-        ? `Saved ${finalRecord.reference} as a draft: it isn't posted or owed yet.`
-        : mode === "create"
-          ? `Created ${finalRecord.reference} for ${finalRecord.counterparty} (${formatNaira(finalRecord.amountNgn)}).`
-          : `Updated ${finalRecord.reference} for ${finalRecord.counterparty}.`) + numberNote + emailNote,
+      (payrollSave.banner?.replace(savedRecord.reference, finalRecord.reference) ??
+        saveOutcomeMessage({
+          mode,
+          previousStatus: form.status,
+          status: finalRecord.status,
+          reference: finalRecord.reference,
+          counterparty: finalRecord.counterparty,
+          amountText,
+          posts: !NON_POSTING_TYPES.has(typeId),
+        })) +
+        numberNote +
+        (orderSave.note ?? "") +
+        (runSave.note ?? "") +
+        (paySave.note ?? "") +
+        journalNote +
+        emailNote,
     );
 
+    if (journalError) {
+      setErrorBanner(journalError);
+      return;
+    }
     // Stay on the page when the email failed, so the message can be read.
     if (options.email && !emailNote) return;
     if (onNavigateBack && !saveAndNew) {
+      // A new goods receipt opens as saved (its bill, attachments and Void are there); the
+      // buttons stay off until then, so it can't be posted twice.
+      const openSaved =
+        (blueprint.goodsReceipt === true || blueprint.openSavedAfterCreate === true || blueprint.paymentRun === true) &&
+        mode === "create";
+      if (openSaved) setSaving(true);
       window.setTimeout(() => {
-        onNavigateBack(backHref);
+        onNavigateBack(openSaved ? `/transactions/${typeId}/${encodeURIComponent(savedId)}` : backHref);
       }, 450);
     }
   }
@@ -1492,7 +2640,14 @@ function TransactionRecordEditorForm({
       }
       if (res.ok && data && data.posted === false) {
         const { voucherId: _voucherId, voucherNumber: _voucherNumber, ...rest } = record;
-        const saved: TransactionRecord = { ...rest, reference: issued, isPostedToLedger: false };
+        // A cheque void: the voucher that took the cheque out of the books is kept on the void.
+        const reversal = typeof data.reversalVoucherNumber === "string" ? data.reversalVoucherNumber : "";
+        const saved: TransactionRecord = {
+          ...rest,
+          reference: issued,
+          isPostedToLedger: false,
+          ...(reversal ? { details: { ...rest.details, reversalVoucherNumber: reversal } } : {}),
+        };
         upsertTransaction(saved);
         return saved;
       }
@@ -1515,19 +2670,34 @@ function TransactionRecordEditorForm({
     }
   }
 
-  function handleDeleteOrVoid() {
+  async function handleDeleteOrVoid() {
     if (mode !== "edit") return;
+    setErrorBanner(null);
+    // The server reverses any ledger entry first; the record goes from this device only after
+    // that, so a failed removal never leaves an entry in the books with no document behind it.
+    if (typeof window !== "undefined") {
+      setSaving(true);
+      try {
+        const res = await fetch(`/api/transactions?id=${encodeURIComponent(form.id)}`, { method: "DELETE" });
+        if (!res.ok && res.status !== 404) {
+          const data = (await res.json().catch(() => null)) as { message?: unknown } | null;
+          const why = data && typeof data.message === "string" ? data.message : `HTTP ${res.status}`;
+          setErrorBanner(`${form.reference} wasn't removed: ${why}`);
+          return;
+        }
+      } catch {
+        setErrorBanner(`${form.reference} wasn't removed: the server couldn't be reached. Try again when you are back online.`);
+        return;
+      } finally {
+        setSaving(false);
+      }
+    }
     deleteTransaction(form.id);
     // Tickets billed on a removed invoice can be billed again.
     if (blueprint.lineKinds) {
       for (const ticket of ticketBillingUpdates(loadTransactions(), { ...form, lineItems: form.lineItems }, true)) {
         upsertTransaction(ticket);
       }
-    }
-    if (typeof window !== "undefined") {
-      void fetch(`/api/transactions?id=${encodeURIComponent(form.id)}`, { method: "DELETE" }).catch(
-        () => undefined,
-      );
     }
     setStatusBanner(`Removed ${form.reference} from ${meta.label}.`);
     if (onNavigateBack) {
@@ -1582,7 +2752,11 @@ function TransactionRecordEditorForm({
           onChange={(e) => setForm((p) => ({ ...p, paymentMethod: e.target.value }))}
           className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 text-sm font-medium text-ink"
         >
-          {blueprint.paymentMethods.map((pm) => (
+          {/* A saved method that isn't one of today's options stays listed, so a re-save keeps it. */}
+          {(form.paymentMethod && !blueprint.paymentMethods.includes(form.paymentMethod)
+            ? [...blueprint.paymentMethods, form.paymentMethod]
+            : blueprint.paymentMethods
+          ).map((pm) => (
             <option key={pm} value={pm}>
               {pm}
             </option>
@@ -1599,7 +2773,11 @@ function TransactionRecordEditorForm({
   const pickedJob = jobChoices.find((j) => j.id === form.details.jobId);
   const jobPhases = pickedJob?.details?.trackPhases === "true" ? readJobPhases(pickedJob.details) : [];
   const jobPicker =
-    JOB_TAGGABLE_TYPES.has(typeId) && (jobChoices.length > 0 || form.details.jobId) ? (
+    JOB_TAGGABLE_TYPES.has(typeId) &&
+    // Journals pick a job on each line instead.
+    !blueprint.journalEntry &&
+    (jobChoices.length > 0 || form.details.jobId) &&
+    !(blueprint.jobPickerFullOnly && !isFullMode) ? (
       <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2" data-testid="tx-job-picker">
         <div>
           <label htmlFor="tx-job" className="block text-xs font-semibold text-ink">
@@ -1625,7 +2803,7 @@ function TransactionRecordEditorForm({
           <p className="mt-1 text-xs text-mutedInk">
             {NON_POSTING_TYPES.has(typeId)
               ? "Tags it to the job. Nothing counts toward the job's profit until it is invoiced or billed."
-              : "Its revenue and costs count toward this job's profit."}
+              : (blueprint.jobPickerNote ?? "Its revenue and costs count toward this job's profit.")}
           </p>
         </div>
         {jobPhases.length > 0 && (
@@ -1658,7 +2836,12 @@ function TransactionRecordEditorForm({
   const showSection = (tab: "details" | "accounting" | "settlement") =>
     blueprint.singlePageFull === true || activeFullTab === tab;
   // On a one-page invoice the Post / Save as Draft buttons decide the status of a new one.
-  const showStatusPicker = (!blueprint.singlePageFull || mode === "edit") && !blueprint.draftPostVoidButtons;
+  const showStatusPicker =
+    (!blueprint.singlePageFull || mode === "edit") &&
+    !blueprint.draftPostVoidButtons &&
+    !blueprint.requisitionWorkflow &&
+    !blueprint.purchaseOrderWorkflow &&
+    !blueprint.paymentRun;
 
   const accountingPreview = (NON_POSTING_TYPES.has(typeId) ? (
                     <div className="rounded-2xl bg-surfaceAlt p-4" data-testid="non-posting-preview">
@@ -1667,7 +2850,7 @@ function TransactionRecordEditorForm({
                         <span>Ledger impact: none</span>
                       </div>
                       <p className="mt-1 text-xs text-mutedInk">
-                        This document doesn&apos;t post to the books, change the customer&apos;s balance or move stock.
+                        This document doesn&apos;t post to the books, change a customer&apos;s or supplier&apos;s balance or move stock.
                       </p>
                       {typeId === "quotes-sales-orders" && (
                         <div className="mt-3 rounded-xl bg-surface p-3 text-xs">
@@ -1697,13 +2880,19 @@ function TransactionRecordEditorForm({
                   <div className="rounded-2xl bg-positiveSoft/45 p-4" data-testid="journal-preview">
                     <div className="flex items-center gap-2 text-xs font-semibold text-positive">
                       <Sparkles className="h-4 w-4" aria-hidden="true" />
-                      <span>Automatic Double-Entry Impact Preview</span>
+                      <span>{blueprint.journalPreviewTitle ?? "Automatic Double-Entry Impact Preview"}</span>
                     </div>
                     {journalPreview === null ? (
                       <p className="mt-2 text-xs text-mutedInk">
-                        {form.status === "Draft" || form.status === "Voided"
+                        {isLegacyDeposit({ typeId, details: form.details })
+                          ? "This deposit was saved before deposits posted to the books, so it is kept as history and has no ledger entry."
+                          : form.status === "Draft" || form.status === "Voided"
                           ? `${form.status} documents don't post to the ledger.`
-                          : "Nothing to post yet: add a line with a quantity and a price."}
+                          : blueprint.depositSlip
+                            ? "Nothing to post yet: add an item being banked."
+                            : blueprint.payslipFromStaff
+                            ? payslip.previewNote
+                            : "Nothing to post yet: add a line with a quantity and a price."}
                       </p>
                     ) : (
                       <table className="mt-3 w-full rounded-xl bg-surface text-xs">
@@ -1760,12 +2949,171 @@ function TransactionRecordEditorForm({
     />
   ) : null;
 
+  // Finance charges: the customer's overdue invoices, charged on the late-fee policy.
+  const chargePolicy = useMemo(
+    () => (blueprint.overdueInvoiceCharges ? lateFeePolicy(peekCompanySettings()) : null),
+    [blueprint.overdueInvoiceCharges],
+  );
+  const chargeCustomerBalance = useMemo(() => {
+    if (!blueprint.overdueInvoiceCharges || pickedParty?.module !== "customers") return null;
+    return livePartyBalance(pickedParty, loadTransactions().filter((t) => t.id !== form.id)) ?? 0;
+    // statusBanner: re-read after a save
+  }, [blueprint.overdueInvoiceCharges, pickedParty, form.id, statusBanner]);
+  // Credit notes: the customer's balance without this note, and where a refund can come from.
+  const creditNoteCustomerBalance = useMemo(() => {
+    if (!blueprint.creditNotePanel || pickedParty?.module !== "customers") return null;
+    return livePartyBalance(pickedParty, loadTransactions().filter((t) => t.id !== form.id)) ?? 0;
+    // statusBanner: re-read after a save
+  }, [blueprint.creditNotePanel, pickedParty, form.id, statusBanner]);
+  const refundAccountOptions = useMemo(
+    () => (blueprint.creditNotePanel || blueprint.supplierCreditPanel ? depositAccountOptions(liveChart) : []),
+    [blueprint.creditNotePanel, blueprint.supplierCreditPanel, liveChart],
+  );
+  // Supplier credits: what you owe the supplier without this credit (negative: they owe you).
+  const supplierCreditBalance = useMemo(() => {
+    if (!blueprint.supplierCreditPanel || pickedParty?.module !== "vendors") return null;
+    return livePartyBalance(pickedParty, loadTransactions().filter((t) => t.id !== form.id)) ?? 0;
+    // statusBanner: re-read after a save
+  }, [blueprint.supplierCreditPanel, pickedParty, form.id, statusBanner]);
+  /** Switching to or from a refund of credit swaps the goods lines for one refund line. */
+  function setCreditMethod(method: string) {
+    setForm((prev) => {
+      const wasRefundOfCredit = creditMemoKind(prev.paymentMethod) === "refund-credit";
+      const isRefundOfCredit = creditMemoKind(method) === "refund-credit";
+      if (wasRefundOfCredit === isRefundOfCredit) return { ...prev, paymentMethod: method };
+      if (isRefundOfCredit) {
+        return {
+          ...prev,
+          paymentMethod: method,
+          vatEnabled: false,
+          lineItems: [refundOfCreditLine(0)],
+          details: { ...prev.details, originalInvoiceId: "" },
+        };
+      }
+      const fresh = createInitialFormState(typeId, "create");
+      return {
+        ...prev,
+        paymentMethod: method,
+        vatEnabled: blueprint.defaultVatEnabled,
+        lineItems: fresh.lineItems.map((l) => normalizeLineAccount(l, typeId, liveChart)),
+      };
+    });
+  }
+  /** Charge lines replace the blank line a new document starts with. */
+  function addChargeLines(lines: readonly TransactionLineItem[]) {
+    setForm((prev) => ({ ...prev, lineItems: [...prev.lineItems.filter((l) => !isBlankLine(l)), ...lines] }));
+  }
+  const chargePanel =
+    blueprint.overdueInvoiceCharges && chargePolicy ? (
+      <OverdueInvoicesPanel
+        chargeId={form.id}
+        customerName={pickedParty?.module === "customers" ? pickedParty.name : form.counterparty.trim()}
+        asOf={form.date}
+        balanceNgn={chargeCustomerBalance}
+        basis={chargeBasisOf(form.paymentMethod)}
+        rateText={form.details.chargeRatePct ?? ""}
+        flatFeeText={form.details.flatFeeNgn ?? ""}
+        policy={chargePolicy}
+        alreadyOnCharge={form.lineItems.flatMap((l) => (l.chargedOnTxId ? [l.chargedOnTxId] : []))}
+        accountCode={usualLineAccount}
+        disabled={isLocked}
+        onBasisChange={(basis) => setForm((p) => ({ ...p, paymentMethod: CHARGE_BASIS_LABELS[basis] }))}
+        onRateChange={(text) => updateDetail("chargeRatePct", text)}
+        onFlatFeeChange={(text) => updateDetail("flatFeeNgn", text)}
+        onAdd={addChargeLines}
+      />
+    ) : null;
+
+  // Credit notes: how the credit is given, the invoice it is for, and the refund account.
+  const creditPanel = blueprint.creditNotePanel ? (
+    <CreditNotePanel
+      creditNoteId={form.id}
+      customerName={pickedParty?.module === "customers" ? pickedParty.name : ""}
+      balanceNgn={creditNoteCustomerBalance}
+      method={form.paymentMethod}
+      invoiceId={form.details.originalInvoiceId ?? ""}
+      typedInvoiceRef={form.details.originalInvoice}
+      refundAccountCode={form.details.refundAccountCode ?? ""}
+      refundAccounts={refundAccountOptions}
+      totalNgn={computedTotals.grandTotal}
+      returnsAccount={usualLineAccount}
+      disabled={isLocked}
+      onMethodChange={setCreditMethod}
+      onInvoiceChange={(id) => updateDetail("originalInvoiceId", id)}
+      onRefundAccountChange={(code) => updateDetail("refundAccountCode", code)}
+      onUseLines={(lines) => setForm((prev) => ({ ...prev, lineItems: lines.length > 0 ? [...lines] : prev.lineItems }))}
+      onRefundCreditAmount={(amount) =>
+        setForm((prev) => ({ ...prev, vatEnabled: false, lineItems: [refundOfCreditLine(amount, prev.lineItems[0]?.id)] }))
+      }
+    />
+  ) : null;
+
+  // Supplier payments: credits already taken off the bills listed, and credit the supplier owes you.
+  const supplierCreditNote = useMemo(() => {
+    if (!blueprint.supplierPayment || pickedParty?.module !== "vendors") return null;
+    const all = loadTransactions();
+    const onBills = supplierCreditsOnOpenBills(openDocuments, all);
+    const unused = unusedSupplierCredit(livePartyBalance(pickedParty, all.filter((t) => t.id !== form.id)));
+    if (onBills.length === 0 && unused <= 0) return null;
+    return (
+      <div data-testid="payment-supplier-credits" role="note" className="space-y-1 rounded-xl border border-borderSubtle bg-surfaceAlt px-4 py-3 text-xs text-mutedInk">
+        {onBills.length > 0 && (
+          <p>
+            Supplier credits already taken off these bills:{" "}
+            {onBills.map((c) => `${c.reference} (${formatNaira(c.amountNgn)} on ${c.billReference})`).join(", ")}. The amounts owed shown are after them.
+          </p>
+        )}
+        {unused > 0 && (
+          <p className="font-medium text-ink">
+            {pickedParty.name} owes you {formatNaira(unused)} in unused credit. It comes off their next bill; if they pay it back
+            instead, record a supplier credit settled as &ldquo;Supplier refunded me&rdquo;.
+          </p>
+        )}
+      </div>
+    );
+    // statusBanner: re-read after a save
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blueprint.supplierPayment, pickedParty, openDocuments, form.id, statusBanner]);
+
+  // Supplier credits: how the credit is settled, the bill it is for, and the refund account.
+  const supplierCreditPanel = blueprint.supplierCreditPanel ? (
+    <SupplierCreditPanel
+      creditId={form.id}
+      supplierName={pickedParty?.module === "vendors" ? pickedParty.name : ""}
+      balanceNgn={supplierCreditBalance}
+      method={form.paymentMethod}
+      billId={form.details.originalBillId ?? ""}
+      typedBillRef={form.details.originalBill}
+      refundAccountCode={form.details.refundAccountCode ?? ""}
+      refundAccounts={refundAccountOptions}
+      totalNgn={computedTotals.grandTotal}
+      whtNgn={computedTotals.whtAmount}
+      fallbackAccount={usualLineAccount}
+      disabled={isLocked}
+      onMethodChange={(method) => setForm((p) => ({ ...p, paymentMethod: method }))}
+      onBillChange={(billId, billRef, rate) =>
+        setForm((p) => ({
+          ...p,
+          details: {
+            ...p.details,
+            originalBillId: billId,
+            // The bill number is kept as typed text too, for the printed debit note.
+            originalBill: billId ? billRef : p.details.originalBillId ? "" : p.details.originalBill ?? "",
+            billWhtRatePct: rate > 0 ? String(rate) : "",
+          },
+        }))
+      }
+      onRefundAccountChange={(code) => updateDetail("refundAccountCode", code)}
+      onUseLines={(lines) => setForm((prev) => ({ ...prev, lineItems: lines.length > 0 ? [...lines] : prev.lineItems }))}
+    />
+  ) : null;
+
   // Full mode's editable due date. Sales and purchase documents show it beside their payment
   // terms on Details; other documents keep it as a target date on Settlement & Notes.
   const dueDateField = (
     <div key="tx-due-date">
       <label htmlFor="tx-due-date" className="block text-xs font-semibold text-ink">
-        {hasDueDate ? "Due Date" : "Due / Target Date"}
+        {hasDueDate ? "Due Date" : (blueprint.dueDateLabel ?? "Due / Target Date")}
       </label>
       <DateField
         id="tx-due-date"
@@ -1779,7 +3127,14 @@ function TransactionRecordEditorForm({
   );
 
   // ---- Receipt-only pieces (blueprint flags) ---------------------------------------------
-  const receiptTop =
+  const receiptTop = blueprint.supplierPayment ? (
+    <>
+      <SupplierPaymentPanel {...supplierPayment.panelProps} />
+      {supplierCreditNote}
+    </>
+  ) : blueprint.checkPayment ? (
+    <CheckPaymentPanel {...checkEditor.panelProps} />
+  ) :
     blueprint.depositAccountPicker || blueprint.paymentAllocation ? (
       <div className="space-y-4" data-testid="receipt-money">
         {blueprint.depositAccountPicker && (
@@ -1809,8 +3164,14 @@ function TransactionRecordEditorForm({
           />
         )}
       </div>
-    ) : null;
-  const receiptCanvasProps = blueprint.paymentAllocation
+    ) : blueprint.goodsReceipt ? (
+      <GoodsReceiptPanel {...goodsReceipt.panelProps} />
+    ) : (
+      receiptBilling.panel
+    );
+  const receiptCanvasProps = blueprint.supplierPayment
+    ? { ...supplierPayment.canvasProps, stockOnHand }
+    : blueprint.paymentAllocation
     ? {
         receiptMode: true,
         overpayments,
@@ -1820,7 +3181,9 @@ function TransactionRecordEditorForm({
         stockOnHand,
       }
     : { stockOnHand };
-  const whtPanel = blueprint.whtCertificates ? (
+  const whtPanel = blueprint.supplierPayment ? (
+    <WhtSchedulePanel {...supplierPayment.whtProps} />
+  ) : blueprint.whtCertificates ? (
     <WhtCertificatePanel
       whtNgn={computedTotals.whtAmount}
       certificateNo={form.details.whtCertificateNo ?? ""}
@@ -1831,12 +3194,77 @@ function TransactionRecordEditorForm({
     />
   ) : null;
 
+  // Bank deposits: what is waiting to be banked, the items on this slip, charges and the cash count.
+  const depositArea = blueprint.depositSlip ? (
+    <div className="space-y-5" data-testid="deposit-slip">
+      {!isLocked && (
+        <AwaitingDepositList
+          items={awaitingDeposit}
+          onAdd={(item) => addAwaitingToDeposit([item])}
+          onAddAll={() => addAwaitingToDeposit(awaitingDeposit)}
+        />
+      )}
+      <DepositItemsTable
+        lines={form.lineItems}
+        sources={depositSources}
+        onUpdateLine={updateLine}
+        onRemoveLine={removeLine}
+        onAddManual={addManualDepositLine}
+      />
+      <DepositChargesPanel
+        money={depositTotals}
+        chargesNgn={depositChargesNgn}
+        onChargesChange={(v) => updateDetail("bankChargesNgn", v > 0 ? String(v) : "")}
+      />
+      <CashCountPanel
+        count={cashCount}
+        expectedNgn={cashExpected(form.lineItems, depositSources)}
+        onChange={(c) => updateDetail("cashCount", serializeCashCount(c))}
+      />
+    </div>
+  ) : null;
+
+  // Supplier payment runs: the bank, the bills to pick from, the run by supplier and what it posts.
+  // Payroll batches: the month, the bank, the staff ticked and what is owed afterwards.
+  const paymentRunArea = blueprint.payrollBatch ? (
+    <PayrollBatchPanel {...payrollBatch.panelProps} preview={accountingPreview} />
+  ) : blueprint.payslipFromStaff ? (
+    <PayslipPanel {...payslip.panelProps} paymentMethods={blueprint.paymentMethods} preview={accountingPreview} />
+  ) : blueprint.journalEntry ? (
+    <JournalPanel {...journal.panelProps} />
+  ) : blueprint.paymentRun ? (
+    <PaymentRunPanel {...paymentRun.panelProps} preview={accountingPreview} />
+  ) : null;
+
+  // Purchase orders: the expected delivery date, then the order's status, actions and progress.
+  // Account register entries: direction, lines, charges, balance and the cleared tick.
+  const bankRegisterArea = blueprint.bankRegister ? <BankRegisterPanel {...bankRegister.panelProps} /> : null;
+  // Cheque voids: the cheque, the void date and reason, the entry that takes it out, then reissue.
+  const chequeVoidArea = blueprint.chequeVoid ? (
+    <ChequeVoidPanel {...chequeVoid.panelProps} memo={form.memo} onMemoChange={(memo) => setForm((p) => ({ ...p, memo }))} />
+  ) : null;
+
+  // Staff tickets: who paid and from which account, the customer to bill, approval and billing notes.
+  const staffTicketArea = blueprint.staffTicket ? <StaffTicketPanel {...staffTicket.panelProps} /> : null;
+
+  const orderArea = blueprint.purchaseOrderWorkflow ? (
+    <div className="space-y-5">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{dueDateField}</div>
+      <PurchaseOrderPanel {...purchaseOrder.panelProps} />
+    </div>
+  ) : null;
+
   // The totals and buttons: at the foot of the form, or in the summary rail (document layout).
   const totalsAndActions = (
     <>
           {/* Live Totals Bar & Action Footer */}
           <div className={docLayout ? "flex flex-col gap-4" : "mt-6 flex flex-col gap-4 border-t border-borderSubtle pt-5"}>
             {/* Invoice-style summary: right-aligned, one figure per row, the total in bold. */}
+            {blueprint.payrollBatch && (
+              <PayrollBatchTotals totals={payrollBatch.totals} olderNetNgn={computedTotals.grandTotal} />
+            )}
+            {blueprint.payslipFromStaff && <PayslipTotals slip={payslip.slip} />}
+            {!blueprint.paymentRun && !blueprint.bankRegister && !blueprint.chequeVoid && !approvalDoc && (
             <dl
               data-testid="totals-summary"
               className={
@@ -1845,10 +3273,12 @@ function TransactionRecordEditorForm({
                   : "w-full space-y-2 self-end rounded-2xl border border-borderSubtle bg-surfaceAlt px-4 py-3 text-sm sm:max-w-sm"
               }
             >
+              {!(blueprint.singleTotalWithoutVat && computedTotals.vatAmount === 0 && computedTotals.whtAmount === 0) && (
               <div className="flex items-center justify-between gap-4">
                 <dt className="text-mutedInk">Subtotal:</dt>
                 <dd className="tabular-nums font-semibold text-ink">{formatNaira(computedTotals.subtotal)}</dd>
               </div>
+              )}
               {computedTotals.vatAmount > 0 && (
                 <div className="flex items-center justify-between gap-4">
                   <dt className="text-mutedInk">VAT (7.5%):</dt>
@@ -1862,7 +3292,7 @@ function TransactionRecordEditorForm({
                 </div>
               )}
               {/* Simple mode has no Tax tab, so the WHT rate is picked here, beside its amount. */}
-              {!isFullMode && blueprint.supportsWht ? (
+              {!isFullMode && blueprint.supportsWht && documentCarriesTax ? (
                 <div className="flex items-center justify-between gap-4">
                   <dt>
                     <span className="text-mutedInk" aria-hidden="true">WHT</span>{" "}
@@ -1870,13 +3300,14 @@ function TransactionRecordEditorForm({
                       id="tx-wht-rate-simple"
                       aria-label="Withholding Tax (WHT) Rate"
                       value={form.whtRatePct}
-                      onChange={(e) => setForm((p) => ({ ...p, whtRatePct: Number(e.target.value) as 0 | 2 | 5 | 10 }))}
-                      className="ml-1 min-h-[44px] rounded-[10px] border border-borderInteractive bg-surface px-3 text-xs font-medium text-ink sm:min-h-[36px]"
+                      onChange={(e) => setForm((p) => ({ ...p, whtRatePct: Number(e.target.value) as WhtRate }))}
+                      className="ml-1 min-h-[44px] max-w-[12rem] rounded-[10px] border border-borderInteractive bg-surface px-3 text-xs font-medium text-ink sm:min-h-[36px]"
                     >
-                      <option value={0}>0% — none</option>
-                      <option value={2}>2% — goods</option>
-                      <option value={5}>5% — services</option>
-                      <option value={10}>10% — rent, interest</option>
+                      {WHT_RATE_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
                     </select>
                   </dt>
                   <dd className="tabular-nums font-semibold text-warningSoftInk">
@@ -1886,15 +3317,48 @@ function TransactionRecordEditorForm({
               ) : (
                 computedTotals.whtAmount > 0 && (
                   <div className="flex items-center justify-between gap-4">
-                    <dt className="text-mutedInk">WHT ({form.whtRatePct}%):</dt>
+                    <dt className="text-mutedInk">
+                      {blueprint.whtDoubleWithoutTin || blueprint.lineWhtRates
+                        ? whtTotalsLabel(whtLineRate ?? form.whtRatePct, whtDoubled, whtMixed)
+                        : `WHT (${form.whtRatePct}%):`}
+                    </dt>
                     <dd className="tabular-nums font-semibold text-warningSoftInk">-{formatNaira(computedTotals.whtAmount)}</dd>
                   </div>
                 )
+              )}
+              {blueprint.supplierPayment && (
+                <div data-testid="payment-from-bank" className="flex items-center justify-between gap-4 border-t border-borderSubtle pt-2">
+                  <dt className="font-semibold text-ink">Leaves the bank:</dt>
+                  <dd className="tabular-nums text-lg font-bold text-ink">{formatNaira(supplierPayment.money.fromBankNgn)}</dd>
+                </div>
               )}
               {blueprint.paymentAllocation && (
                 <div data-testid="receipt-received" className="flex items-center justify-between gap-4 border-t border-borderSubtle pt-2">
                   <dt className="font-semibold text-ink">Received from customer:</dt>
                   <dd className="tabular-nums text-lg font-bold text-ink">{formatNaira(money.customerPaid)}</dd>
+                </div>
+              )}
+              {!isFullMode && whtDoubled && computedTotals.whtAmount > 0 && (
+                <p data-testid="wht-doubled-note" className="text-xs text-warningSoftInk">
+                  Doubled to {(whtLineRate ?? form.whtRatePct) * 2}%: {form.counterparty.trim() || "the supplier"} has no TIN. Add their TIN
+                  in Full mode (Tax &amp; accounts) if they have one.
+                </p>
+              )}
+              {!isFullMode && whtMixed && (
+                <p className="text-xs text-mutedInk">Some lines have their own WHT rate (Full mode).</p>
+              )}
+              {blueprint.netPayableLabel && computedTotals.whtAmount > 0 && (
+                <div data-testid="net-payable" className="flex items-center justify-between gap-4 border-t border-borderSubtle pt-2">
+                  <dt className="font-semibold text-ink">{blueprint.netPayableLabel}</dt>
+                  <dd className="tabular-nums text-base font-bold text-ink">
+                    {formatNaira(amountPayableToSupplier(computedTotals.grandTotal, computedTotals.whtAmount))}
+                  </dd>
+                </div>
+              )}
+              {blueprint.checkPayment && (
+                <div data-testid="check-from-bank" className="flex items-center justify-between gap-4 border-t border-borderSubtle pt-2">
+                  <dt className="font-semibold text-ink">Leaves the bank:</dt>
+                  <dd className="tabular-nums text-lg font-bold text-ink">{formatNaira(checkEditor.money.fromBankNgn)}</dd>
                 </div>
               )}
               {computedTotals.whtAmount > 0 && CUSTOMER_DEFAULT_TYPES.has(typeId) && (
@@ -1905,7 +3369,23 @@ function TransactionRecordEditorForm({
                   </dd>
                 </div>
               )}
+              {goodsReceipt.owedLine && blueprint.goodsReceipt && (
+                <div data-testid="receipt-owed" className="flex items-center justify-between gap-4 border-t border-borderSubtle pt-2">
+                  <dt className="font-semibold text-ink">{goodsReceipt.owedLine.label}</dt>
+                  <dd className="tabular-nums text-base font-bold text-ink">{formatNaira(goodsReceipt.owedLine.amountNgn)}</dd>
+                </div>
+              )}
             </dl>
+            )}
+
+            {blueprint.goodsReceipt && !isFullMode && (
+              <details data-testid="simple-accounting-preview" className="rounded-2xl border border-borderSubtle">
+                <summary className="flex min-h-[44px] cursor-pointer items-center px-4 text-sm font-semibold text-ink">
+                  {blueprint.journalPreviewTitle ?? "What this posts to your books"}
+                </summary>
+                <div className="px-4 pb-4">{accountingPreview}</div>
+              </details>
+            )}
 
             <div
               className={
@@ -1915,10 +3395,11 @@ function TransactionRecordEditorForm({
                   : "flex flex-wrap items-center justify-end gap-2.5"
               }
             >
-              {mode === "edit" && !receiptButtons && (
+              {mode === "edit" && !receiptButtons && !(blueprint.requisitionWorkflow && requisition.stage === "converted") && !(blueprint.purchaseOrderWorkflow && !purchaseOrder.canRemove) && !(blueprint.paymentRun && paymentRun.stage !== "draft") && (
                 <button
                   type="button"
-                  onClick={handleDeleteOrVoid}
+                  onClick={() => (blueprint.requisitionWorkflow || blueprint.purchaseOrderWorkflow ? setConfirming("remove") : void handleDeleteOrVoid())}
+                  disabled={saving}
                   className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-destructive/30 bg-destructiveSoft px-4 py-2 text-sm font-medium text-destructiveSoftInk transition hover:bg-destructiveSoft"
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1941,14 +3422,46 @@ function TransactionRecordEditorForm({
                   </Link>
                 )}
 
-              {mode === "edit" && recordId && isPrintableDocumentType(typeId) && (
+              {billOutstandingNgn > 0 && recordId && (
+                <Link
+                  href={payBillHref({ id: recordId, counterparty: form.counterparty })}
+                  data-testid="pay-bill"
+                  title={`Opens a supplier payment with ${form.reference} ticked`}
+                  className={secondaryButton}
+                >
+                  <Wallet className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
+                  <span>Pay this {repeatNoun} ({formatNaira(billOutstandingNgn)} due)</span>
+                </Link>
+              )}
+
+              {mode === "edit" && recordId && isPrintableDocumentType(typeId) && (!blueprint.payrollBatch || payrollBatch.hasStaff) && (
                 <Link
                   href={`/transactions/${typeId}/${encodeURIComponent(recordId)}/print`}
                   title="Opens the saved version on your letterhead, ready to print or save as PDF"
                   className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-borderInteractive bg-surface px-4 py-2 text-sm font-medium text-ink transition hover:bg-surfaceAlt"
                 >
                   <Printer className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
-                  <span>Print / PDF</span>
+                  <span>{blueprint.payrollBatch ? "Print payslips" : "Print / PDF"}</span>
+                </Link>
+              )}
+
+              {nextRepeat && recordId && (
+                <Link
+                  href={
+                    nextInvoice
+                      ? `/transactions/${typeId}/${encodeURIComponent(nextInvoice.id)}`
+                      : `/transactions/${typeId}/new?repeatFrom=${encodeURIComponent(recordId)}`
+                  }
+                  data-testid="repeat-next-invoice"
+                  title={
+                    nextInvoice
+                      ? `Opens the next ${repeatNoun} in this series`
+                      : `Opens a new ${repeatNoun} filled in from this one, dated on${blueprint.lineKinds ? ", with the work period moved on" : ""}`
+                  }
+                  className={secondaryButton}
+                >
+                  <Repeat className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
+                  <span>{nextInvoice ? `Next ${repeatNoun}: ${nextInvoice.reference}` : `Create next ${repeatNoun} (${displayDate(nextRepeat)})`}</span>
                 </Link>
               )}
 
@@ -1987,7 +3500,20 @@ function TransactionRecordEditorForm({
                 </button>
               )}
 
-              {blueprint.invoiceActions && mode === "create" && (
+              {creditNoteWhatsAppUrl && (
+                <a
+                  href={creditNoteWhatsAppUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`Send ${form.reference} to ${pickedParty?.name ?? "the customer"} on WhatsApp`}
+                  className={secondaryButton}
+                >
+                  <MessageCircle className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
+                  <span>Send on WhatsApp</span>
+                </a>
+              )}
+
+              {blueprint.invoiceActions && mode === "create" && !receiptButtons && (
                 <button
                   type="button"
                   onClick={() => void handleSave(false, { status: "Draft" })}
@@ -2004,7 +3530,7 @@ function TransactionRecordEditorForm({
                   type="button"
                   onClick={() => void handleSave(false, { status: "Posted", email: true })}
                   disabled={saving || !customerEmail}
-                  title={customerEmail ? `Posts the invoice, then emails it to ${customerEmail}` : "Pick a customer with a billing email (Admin → Customers)"}
+                  title={customerEmail ? `Posts the ${blueprint.creditNotePanel ? "credit note" : "invoice"}, then emails it to ${customerEmail}` : "Pick a customer with a billing email (Admin → Customers)"}
                   className={secondaryButton}
                 >
                   <Mail className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
@@ -2015,7 +3541,7 @@ function TransactionRecordEditorForm({
               {receiptButtons?.canRemove && (
                 <button type="button" onClick={() => setConfirming("remove")} disabled={saving} className={secondaryButton}>
                   <Trash2 className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
-                  <span>Remove Draft</span>
+                  <span>{staffTicket.actions.awaitingApproval || approvalDoc?.actions.awaitingApproval ? `Remove ${documentNoun}` : "Remove Draft"}</span>
                 </button>
               )}
               {receiptButtons?.canVoid && (
@@ -2026,8 +3552,62 @@ function TransactionRecordEditorForm({
                   className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-destructive/30 bg-destructiveSoft px-4 py-2 text-sm font-medium text-destructiveSoftInk transition disabled:opacity-50"
                 >
                   <Ban className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Void Receipt</span>
+                  <span>Void {documentNoun}</span>
                 </button>
+              )}
+              {blueprint.payslipFromStaff && mode === "edit" && receiptButtons?.canVoid && (
+                <button
+                  type="button"
+                  onClick={() => void emailSavedPayslip()}
+                  disabled={saving || !payslip.employeeEmail}
+                  aria-label={`Email payslip ${form.reference} to ${form.counterparty}`}
+                  title={
+                    payslip.employeeEmail
+                      ? `Emails the payslip to ${payslip.employeeEmail}`
+                      : "Add their email in Admin → Employees first"
+                  }
+                  className={secondaryButton}
+                >
+                  <Mail className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
+                  <span>Email payslip</span>
+                </button>
+              )}
+              {blueprint.supplierPayment && mode === "edit" && receiptButtons?.canVoid && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void emailRemittance()}
+                    disabled={saving || !supplierPayment.supplierEmail}
+                    aria-label={`Email the remittance advice for ${form.reference} to the supplier`}
+                    title={
+                      supplierPayment.supplierEmail
+                        ? `Emails the remittance advice to ${supplierPayment.supplierEmail}`
+                        : "Add the supplier's email in Admin → Vendors first"
+                    }
+                    className={secondaryButton}
+                  >
+                    <Mail className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
+                    <span>Email remittance</span>
+                  </button>
+                  {supplierPayment.remittanceWhatsAppUrl ? (
+                    <a
+                      href={supplierPayment.remittanceWhatsAppUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Send the remittance advice for ${form.reference} on WhatsApp`}
+                      title="Opens WhatsApp with the remittance advice typed out, ready to send"
+                      className={secondaryButton}
+                    >
+                      <MessageCircle className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
+                      <span>Send on WhatsApp</span>
+                    </a>
+                  ) : (
+                    <button type="button" disabled title="Add the supplier's phone number in Admin → Vendors first" className={secondaryButton}>
+                      <MessageCircle className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
+                      <span>Send on WhatsApp</span>
+                    </button>
+                  )}
+                </>
               )}
               {blueprint.receiptSharing && mode === "edit" && form.status !== "Draft" && form.status !== "Voided" && (
                 <button
@@ -2066,7 +3646,7 @@ function TransactionRecordEditorForm({
                 )
               )}
 
-              {mode === "create" && (
+              {mode === "create" && !workflow && !blueprint.paymentRun && !blueprint.payrollBatch && (
                 <button
                   type="button"
                   onClick={() => void handleSave(true, receiptButtons ? { status: "Posted" } : {})}
@@ -2086,12 +3666,109 @@ function TransactionRecordEditorForm({
                   className={secondaryButton}
                 >
                   <FileText className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
-                  <span>Save Draft</span>
+                  <span>{blueprint.invoiceActions ? "Save as Draft" : "Save Draft"}</span>
                 </button>
               )}
 
-              {receiptButtons ? (
-                (receiptButtons.canPost || receiptButtons.canSaveChanges) && (
+              {blueprint.paymentRun ? (
+                <>
+                  {paymentRun.stage === "paid" && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirming("void")}
+                      disabled={saving}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-destructive/30 bg-destructiveSoft px-4 py-2 text-sm font-medium text-destructiveSoftInk transition disabled:opacity-50"
+                    >
+                      <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Void {documentNoun}</span>
+                    </button>
+                  )}
+                  {paymentRun.buttons.map((b) => (
+                    <button
+                      key={b.action}
+                      type="button"
+                      data-run-action={b.action}
+                      onClick={() => void handleSave(false, { runAction: b.action })}
+                      disabled={saving || paymentRun.busy}
+                      className={
+                        b.primary
+                          ? "inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-full bg-primary px-5 py-2 text-sm font-medium text-primary-foreground shadow-card transition hover:bg-primaryHover active:scale-[0.97] disabled:opacity-50"
+                          : b.danger
+                            ? "inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-destructive/30 bg-destructiveSoft px-4 py-2 text-sm font-medium text-destructiveSoftInk transition disabled:opacity-50"
+                            : secondaryButton
+                      }
+                    >
+                      {b.primary ? <Save className="h-4 w-4" aria-hidden="true" /> : null}
+                      <span>{b.label}</span>
+                    </button>
+                  ))}
+                </>
+              ) : workflow ? (
+                <>
+                  {workflow.buttons.draftLabel && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSave(false, { status: "Draft" })}
+                      disabled={saving || workflow.busy}
+                      className={secondaryButton}
+                    >
+                      <FileText className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
+                      <span>{workflow.buttons.draftLabel}</span>
+                    </button>
+                  )}
+                  {workflow.buttons.primary && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleSave(
+                          false,
+                          workflow.buttons.primary?.status ? { status: workflow.buttons.primary.status } : {},
+                        )
+                      }
+                      disabled={saving || workflow.busy}
+                      className="inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-full bg-primary px-5 py-2 text-sm font-medium text-primary-foreground shadow-card transition hover:bg-primaryHover active:scale-[0.97]"
+                    >
+                      <Save className="h-4 w-4" aria-hidden="true" />
+                      <span>{workflow.buttons.primary.label}</span>
+                    </button>
+                  )}
+                </>
+              ) : (blueprint.staffTicket && staffTicket.actions.awaitingApproval) || approvalDoc?.actions.awaitingApproval ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleSave(false, { status: "Draft", ticketAction: "send-back", payrollAction: "send-back" })}
+                    disabled={saving}
+                    className={secondaryButton}
+                  >
+                    <FileText className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
+                    <span>Send back to draft</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSave(false, { status: "Posted", ticketAction: "approve", payrollAction: "approve" })}
+                    disabled={saving}
+                    className="inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-full bg-primary px-5 py-2 text-sm font-medium text-primary-foreground shadow-card transition hover:bg-primaryHover active:scale-[0.97]"
+                  >
+                    <Save className="h-4 w-4" aria-hidden="true" />
+                    <span>Approve &amp; Post</span>
+                  </button>
+                </>
+              ) : receiptButtons ? (
+                <>
+                {((blueprint.staffTicket && staffTicket.actions.canSubmit) || approvalDoc?.actions.canSubmit) && (
+                  <button
+                    type="button"
+                    onClick={() => void handleSave(false, { status: "Pending", ticketAction: "submit", payrollAction: "submit" })}
+                    disabled={saving}
+                    title={`Saves the ${documentNoun.toLowerCase()} for someone else to approve; it posts nothing until then`}
+                    className={secondaryButton}
+                  >
+                    <FileText className="h-3.5 w-3.5 text-mutedInk" aria-hidden="true" />
+                    <span>Submit for approval</span>
+                  </button>
+                )}
+                {(receiptButtons.canPost || receiptButtons.canSaveChanges) && (
                   <button
                     type="button"
                     onClick={() => void handleSave(false, receiptButtons.canPost ? { status: "Posted" } : {})}
@@ -2099,9 +3776,16 @@ function TransactionRecordEditorForm({
                     className="inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-full bg-primary px-5 py-2 text-sm font-medium text-primary-foreground shadow-card transition hover:bg-primaryHover active:scale-[0.97]"
                   >
                     <Save className="h-4 w-4" aria-hidden="true" />
-                    <span>{receiptButtons.canPost ? blueprint.primaryActionLabel : "Save Changes"}</span>
+                    <span>
+                      {receiptButtons.canPost
+                        ? blueprint.supplierPayment && supplierPayment.actions.awaitingApproval
+                          ? "Approve & Post"
+                          : blueprint.primaryActionLabel
+                        : "Save Changes"}
+                    </span>
                   </button>
-                )
+                )}
+                </>
               ) : (
               <button
                 type="button"
@@ -2124,6 +3808,25 @@ function TransactionRecordEditorForm({
               </button>
               )}
             </div>
+            {blueprint.bankRegister && <BankRegisterClearedCard {...bankRegister.panelProps} busy={saving} />}
+            {blueprint.payslipFromStaff && mode === "edit" && receiptButtons?.canVoid && !payslip.employeeEmail && (
+              <p className="text-xs text-mutedInk">To email this payslip, add their email address in Admin → Employees.</p>
+            )}
+            {blueprint.payrollBatch && <PayrollBatchFiles {...payrollBatch.panelProps} />}
+            {blueprint.staffTicket && staffTicket.reimburseProps && <ReimbursePanel {...staffTicket.reimburseProps} />}
+            {blueprint.documentAttachments && (
+              <DocumentAttachments
+                title={blueprint.documentAttachments.title}
+                chooseLabel={blueprint.documentAttachments.chooseLabel}
+                saveFirstNote={
+                  form.status === "Voided"
+                    ? `This ${documentNoun.toLowerCase()} is voided, so no more files can be added.`
+                    : blueprint.documentAttachments.saveFirstNote
+                }
+                saved={mode === "edit" && form.status !== "Voided"}
+                files={documentFiles}
+              />
+            )}
           </div>
     </>
   );
@@ -2158,7 +3861,11 @@ function TransactionRecordEditorForm({
             <span>Back to {meta.label}</span>
           </Link>
 
-          {mode === "create" ? (
+          {onePage ? null : mode === "create" && followsAppMode ? (
+            <p data-testid="tx-follows-app-mode" className="text-xs font-medium text-mutedInk">
+              {isFullMode ? "Pro view" : "Simple view"}: switch with Simple / Pro at the top of the page.
+            </p>
+          ) : mode === "create" ? (
             <div
               data-testid="tx-creation-mode-toggle"
               role="group"
@@ -2181,7 +3888,7 @@ function TransactionRecordEditorForm({
                     aria-hidden="true"
                   />
                 )}
-                <span className="relative z-10">Simple Creation</span>
+                <span className="relative z-10">{blueprint.modeLabels?.simple ?? "Simple Creation"}</span>
               </button>
               <button
                 type="button"
@@ -2199,7 +3906,7 @@ function TransactionRecordEditorForm({
                     aria-hidden="true"
                   />
                 )}
-                <span className="relative z-10">Full Creation</span>
+                <span className="relative z-10">{blueprint.modeLabels?.full ?? "Full Creation"}</span>
               </button>
             </div>
           ) : (
@@ -2232,23 +3939,45 @@ function TransactionRecordEditorForm({
               <div>
                 {/* One title and one plain description: the number is in its own field below. */}
                 <h1 className="text-xl font-semibold text-ink sm:text-2xl">
-                  {mode === "create" ? `New ${meta.singularLabel}` : `Edit ${meta.singularLabel}`}
+                  {blueprint.pageTitle ?? (mode === "create" ? `New ${meta.singularLabel}` : `Edit ${meta.singularLabel}`)}
                 </h1>
-                <p className="mt-0.5 text-sm font-medium text-inkBody">{PLAIN_TYPE_NAMES[typeId]}</p>
+                <p className="mt-0.5 text-sm font-medium text-inkBody">{blueprint.pageTitle ? blueprint.simpleIntro : PLAIN_TYPE_NAMES[typeId]}</p>
               </div>
             </div>
 
+            {!blueprint.hideHeaderTotal && (
             <div className="text-left sm:text-right">
               <p className="text-xs font-semibold text-mutedInk">
-                {blueprint.paymentAllocation ? "Amount Received" : "Total Value"}
+                {blueprint.paymentAllocation
+                  ? "Amount Received"
+                  : blueprint.depositSlip
+                    ? "Into the Bank"
+                    : blueprint.chequeVoid
+                      ? "Back into the Bank"
+                    : blueprint.paymentRun || blueprint.supplierPayment
+                      ? "Leaves the Bank"
+                      : blueprint.staffTicket
+                        ? staffTicket.totalLabel
+                        : "Total Value"}
               </p>
               <p
                 aria-live="polite"
                 className="nb-money-cell text-2xl font-semibold text-positive"
               >
-                {formatNaira(blueprint.paymentAllocation ? money.customerPaid : computedTotals.grandTotal)}
+                {formatNaira(
+                  blueprint.paymentAllocation
+                    ? money.customerPaid
+                    : blueprint.depositSlip
+                      ? depositTotals.intoBankNgn
+                      : blueprint.paymentRun
+                        ? paymentRun.netNgn
+                        : blueprint.supplierPayment
+                          ? supplierPayment.money.fromBankNgn
+                          : computedTotals.grandTotal,
+                )}
               </p>
             </div>
+            )}
           </div>
         </motion.section>
 
@@ -2257,6 +3986,7 @@ function TransactionRecordEditorForm({
           <AnimatePresence>
             {statusBanner && (
               <motion.div
+                key="status-banner"
                 initial={prefersReduced ? false : { opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={prefersReduced ? undefined : { opacity: 0 }}
@@ -2286,6 +4016,57 @@ function TransactionRecordEditorForm({
               >
                 Filled in from quote {sourceQuoteRef}. Check the lines and dates, then post: the quote is closed
                 as invoiced when this invoice is saved.
+              </div>
+            )}
+            {copiedFrom && mode === "create" && (
+              <div
+                key="copied-from"
+                role="note"
+                data-testid="copied-from-note"
+                className="rounded-2xl border border-borderSubtle bg-surfaceAlt px-4 py-3 text-xs font-medium text-ink"
+              >
+                {copiedFrom.repeat
+                  ? `The next ${repeatNoun} after ${copiedFrom.reference}: dated on${blueprint.lineKinds ? " and with the work period moved on" : ""}. Check the lines${blueprint.documentAttachments ? " and enter the supplier's new invoice number" : ""}, then post.`
+                  : blueprint.lineKinds
+                    ? `Copied from ${copiedFrom.reference}. Lines billed from staff tickets weren't copied, so they aren't billed twice. Check it, then post.`
+                    : `Copied from ${copiedFrom.reference}. Check it, then post.`}
+              </div>
+            )}
+            {blueprint.supplierPositionCard && supplierPos && pickedParty && (
+              <SupplierPositionCard key="supplier-position" supplier={pickedParty.name} position={supplierPos} />
+            )}
+            {staleSupplierAccount && mode === "create" && (
+              <div
+                key="stale-supplier-account"
+                role="status"
+                data-testid="stale-supplier-account"
+                className="rounded-2xl border border-warning/40 bg-warningSoft px-4 py-3 text-xs font-semibold text-ink"
+              >
+                {pickedParty?.name}&apos;s usual account is saved as &ldquo;{staleSupplierAccount.code} {staleSupplierAccount.savedName}&rdquo;,
+                but {staleSupplierAccount.code} is now &ldquo;{staleSupplierAccount.chartName}&rdquo; in your chart, so it wasn&apos;t
+                used. Pick the right account on each line, and fix the supplier&apos;s expense account in Admin.
+              </div>
+            )}
+            {/* A ticket waiting for approval is locked too, but isn't posted: its panel explains why. */}
+            {isLocked && form.status !== "Voided" && !blueprint.chequeVoid && !staffTicket.actions.awaitingApproval && !approvalDoc?.actions.awaitingApproval && (
+              <div
+                key="locked-note"
+                role="note"
+                data-testid="locked-note"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-borderSubtle bg-surfaceAlt px-4 py-3 text-xs font-semibold text-ink"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  This {documentNoun.toLowerCase()} is posted, so it can&apos;t be changed. To correct it, void it and post a corrected copy.
+                </span>
+                {blueprint.repeatingInvoices && recordId && (
+                  <Link
+                    href={`/transactions/${typeId}/new?copyFrom=${encodeURIComponent(recordId)}`}
+                    className="inline-flex min-h-[44px] items-center rounded-full border border-borderInteractive bg-surface px-4 text-xs font-medium text-ink hover:bg-surfaceAlt"
+                  >
+                    Copy to a new {repeatNoun}
+                  </Link>
+                )}
               </div>
             )}
             {pricingLevelIgnored && (
@@ -2329,21 +4110,15 @@ function TransactionRecordEditorForm({
                 className="rounded-2xl border border-warning/40 bg-warningSoft px-4 py-3 text-xs font-semibold text-ink"
               >
                 Not enough stock on hand:{" "}
-                {stockShortfalls.map((s) => `${s.name} (selling ${s.wanted}, ${s.onHand} on hand)`).join(", ")}.
-                Posting will take the stock below zero; receive the stock first or reduce the quantity.
-              </div>
-            )}
-            {journalControlLines.length > 0 && !errorBanner && (
-              <div
-                role="status"
-                data-testid="journal-control-warning"
-                className="rounded-2xl border border-warning/40 bg-warningSoft px-4 py-3 text-xs font-semibold text-ink"
-              >
-                {journalControlMessage(journalControlLines)}
+                {stockShortfalls.map((s) => `${s.name} (${blueprint.supplierCreditPanel ? "sending back" : "selling"} ${s.wanted}, ${s.onHand} on hand)`).join(", ")}.
+                {blueprint.supplierCreditPanel
+                  ? " A supplier credit can't send back more than you have; reduce the quantity."
+                  : " Posting will take the stock below zero; receive the stock first or reduce the quantity."}
               </div>
             )}
             {budgetIssues.length > 0 && !errorBanner && (
               <div
+                key="budget-warning"
                 role="status"
                 data-testid="budget-warning"
                 className="space-y-1 rounded-2xl border border-warning/40 bg-warningSoft px-4 py-3 text-xs font-semibold text-ink"
@@ -2355,6 +4130,7 @@ function TransactionRecordEditorForm({
             )}
             {creditCheck.kind !== "ok" && !errorBanner && (
               <div
+                key="credit-warning"
                 role="status"
                 data-testid="credit-warning"
                 className="rounded-2xl border border-warning/40 bg-warningSoft px-4 py-3 text-xs font-semibold text-ink"
@@ -2369,17 +4145,34 @@ function TransactionRecordEditorForm({
                 data-testid="voided-note"
                 className="rounded-2xl border border-borderSubtle bg-surfaceAlt px-4 py-3 text-xs font-semibold text-ink"
               >
-                This {meta.singularLabel.toLowerCase()} was voided{form.details.voidedOn ? ` on ${form.details.voidedOn}` : ""}. Its
+                This {meta.singularLabel.toLowerCase()} was voided{form.details.voidedOn ? ` on ${displayDate(form.details.voidedOn)}` : ""}. Its
                 ledger entry was reversed; it is kept here for the audit trail.
+                {form.details.voidReason ? ` Reason: ${form.details.voidReason}` : ""}
+                {/* Voided from Void Cheques: a link to that void (its voucher, replacement and print). */}
+                {form.details.voidedByTxId ? (
+                  <>
+                    {" "}
+                    <Link
+                      href={`/transactions/void-checks/${encodeURIComponent(form.details.voidedByTxId)}`}
+                      data-testid="voided-by-link"
+                      className="underline underline-offset-2"
+                    >
+                      See {form.details.voidedByRef || "the void"}
+                    </Link>
+                  </>
+                ) : null}
               </div>
             )}
             {errorBanner && (
               <motion.div
+                key="error-banner"
+                ref={errorRef}
+                tabIndex={-1}
                 initial={prefersReduced ? false : { opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={prefersReduced ? undefined : { opacity: 0 }}
                 role="alert"
-                className="rounded-2xl border border-destructive/30 bg-destructiveSoft px-4 py-3 text-xs font-semibold text-destructiveSoftInk"
+                className="scroll-mt-24 rounded-2xl border border-destructive/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-destructive/40 bg-destructiveSoft px-4 py-3 text-xs font-semibold text-destructiveSoftInk"
               >
                 {errorBanner}
               </motion.div>
@@ -2390,6 +4183,13 @@ function TransactionRecordEditorForm({
         {/* Main Editor Form Container (document layout: beside the summary rail on wide screens) */}
         <div className={docLayout ? "grid grid-cols-1 gap-5 min-[1360px]:grid-cols-[minmax(0,1fr)_300px] min-[1360px]:items-start" : ""}>
         <div className="min-w-0 rounded-2xl border border-borderSubtle bg-surface p-5 shadow-card">
+          {/* A posted, locked document: every field is read only (lockWhenPosted). */}
+          <fieldset
+            disabled={isLocked}
+            data-testid="editor-fields"
+            aria-label={isLocked ? `${meta.singularLabel} (read only)` : undefined}
+            className="m-0 min-w-0 border-0 p-0"
+          >
           {/* Core Identity Fields. Document layout: the customer on the left, the document's
               number, dates and terms in a column on the right, as on the printed invoice. */}
           <div
@@ -2400,18 +4200,52 @@ function TransactionRecordEditorForm({
                 : "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
             }
           >
+            {blueprint.chequeVoid ? (
+              <div className={docLayout ? "" : "sm:col-span-2"}>
+                <ChequeVoidPayee payee={chequeVoid.payee || form.counterparty} />
+              </div>
+            ) : blueprint.bankRegister ? (
+              <div className={docLayout ? "" : "sm:col-span-2"}>
+                <BankRegisterAccountField {...bankRegister.accountProps} />
+              </div>
+            ) : blueprint.depositSlip ? (
+              <div className={docLayout ? "" : "sm:col-span-2"}>
+                <DepositBankFields
+                  bankCode={form.details.depositAccountCode ?? ""}
+                  bankOptions={depositBanks}
+                  legacyName={form.details.depositAccountCode ? undefined : form.counterparty}
+                  method={form.paymentMethod}
+                  methods={blueprint.paymentMethods}
+                  onBankChange={(o) =>
+                    setForm((p) => ({ ...p, counterparty: o.name, details: { ...p.details, depositAccountCode: o.code } }))
+                  }
+                  onMethodChange={(m) => setForm((p) => ({ ...p, paymentMethod: m }))}
+                />
+              </div>
+            ) : (
             <div className={docLayout ? "relative" : "relative sm:col-span-2"}>
               <div className="flex items-center justify-between">
                 <label htmlFor="tx-counterparty" className="block text-xs font-semibold text-ink">
                   {blueprint.counterpartyLabel}
                 </label>
-                {liveCounterparties.length > 0 && (
+                {liveCounterparties.length > 0 && !blueprint.purchaseOrderWorkflow && (
                   <span className="text-xs font-medium text-positive">
                     {liveCounterparties.length} available
                   </span>
                 )}
               </div>
-              <div className="relative mt-1.5">
+              <div
+                className="relative mt-1.5"
+                onKeyDown={(e) => {
+                  if (e.key === "Escape" && counterpartySearchOpen) {
+                    e.stopPropagation();
+                    setCounterpartySearchOpen(false);
+                  }
+                }}
+                onBlur={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setCounterpartySearchOpen(false);
+                }}
+              >
                 <input
                   id="tx-counterparty"
                   type="text"
@@ -2434,12 +4268,14 @@ function TransactionRecordEditorForm({
                     setCounterpartySearchOpen(false);
                   }}
                   placeholder={blueprint.counterpartyPlaceholder}
-                  className="min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3.5 pr-10 text-sm font-semibold text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
+                  aria-invalid={blueprint.goodsReceipt && errorBanner !== null && goodsReceipt.supplierMissing ? true : undefined}
+                  className="min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3.5 pr-10 text-sm font-semibold aria-[invalid=true]:border-destructive text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20"
                 />
                 {liveCounterparties.length > 0 && (
                   <button
                     type="button"
-                    aria-label="Toggle Counterparty Picker"
+                    aria-label="Show the list of names"
+                    aria-expanded={counterpartySearchOpen}
                     onClick={() => setCounterpartySearchOpen((v) => !v)}
                     className="absolute right-0 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full text-mutedInk hover:bg-surfaceAlt"
                   >
@@ -2468,7 +4304,7 @@ function TransactionRecordEditorForm({
                       >
                         <div>
                           <p className="font-semibold text-ink">{c.name}</p>
-                          <p className="text-xs text-mutedInk">{c.contactOrNote || c.category}</p>
+                          <p className="text-xs text-mutedInk">{partyPickerNote(c)}</p>
                         </div>
                         <Badge variant="outline" className="tabular-nums text-xs">
                           {c.code}
@@ -2480,6 +4316,7 @@ function TransactionRecordEditorForm({
               </div>
 
               {/* Quick Party Suggestions / Registered Chips */}
+              {displayChips.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {displayChips.map((chip) => (
                   <button
@@ -2495,7 +4332,9 @@ function TransactionRecordEditorForm({
                   </button>
                 ))}
               </div>
+              )}
             </div>
+            )}
 
             {/* "contents": in the standard layout these join the grid above as before. */}
             <div
@@ -2543,9 +4382,9 @@ function TransactionRecordEditorForm({
                 <div>
                   <p className="block text-xs font-semibold text-ink">Due Date</p>
                   <p data-testid="simple-due-date" className="mt-1.5 flex min-h-[44px] items-center text-sm font-medium tabular-nums text-ink">
-                    {form.dueDate || "—"}
+                    {displayDate(form.dueDate)}
                   </p>
-                  <p className="text-xs text-mutedInk">Follows the payment terms. Change it in Full Creation.</p>
+                  <p className="text-xs text-mutedInk">Follows the payment terms. Change it in {blueprint.modeLabels?.full ?? "Full Creation"}.</p>
                 </div>
               ))}
             </div>
@@ -2600,6 +4439,17 @@ function TransactionRecordEditorForm({
             </dl>
           )}
 
+          {blueprint.paymentAllocation && (() => {
+            // Credit notes already taken off the invoices listed: the customer's credit is used first.
+            const notes = creditNotesOnOpenInvoices(openDocuments, loadTransactions());
+            return notes.length > 0 ? (
+              <p data-testid="receipt-credit-notes" className="mt-3 text-xs text-mutedInk">
+                Credit notes already taken off these invoices:{" "}
+                {notes.map((n) => `${n.reference} (${formatNaira(n.amountNgn)} on ${n.invoiceReference})`).join(", ")}.
+              </p>
+            ) : null;
+          })()}
+
           {customerBalanceBefore !== null && pickedParty && (
             <CustomerBalanceStrip
               customer={pickedParty.name}
@@ -2611,20 +4461,43 @@ function TransactionRecordEditorForm({
 
           {confirming && (
             <ConfirmReceiptDialog
-              title={confirming === "void" ? `Void ${form.reference}?` : `Remove draft ${form.reference}?`}
+              title={
+                confirming === "void"
+                  ? `Void ${form.reference}?`
+                  : blueprint.requisitionWorkflow
+                    ? `Remove ${form.reference}?`
+                    : `Remove draft ${form.reference}?`
+              }
               description={
                 confirming === "void"
-                  ? "The receipt stays in the list marked Voided and a reversing entry takes it out of the books. The invoices it paid are owed again. This can't be undone."
-                  : "The draft never reached the books, so it is deleted. This can't be undone."
+                  ? blueprint.voidDescription
+                    ? blueprint.voidDescription
+                    : blueprint.invoiceActions
+                    ? `The ${documentNoun.toLowerCase()} stays in the list marked Voided and a reversing entry takes it out of the books, so ${form.counterparty || "the customer"} no longer owes it.${blueprint.lineKinds ? " Staff tickets on it can be billed again." : ""} This can't be undone.`
+                    : "The receipt stays in the list marked Voided and a reversing entry takes it out of the books. The invoices it paid are owed again. This can't be undone."
+                  : blueprint.requisitionWorkflow
+                    ? "The request never reached the books, so it is deleted. To keep a record of it, use Cancel request instead. This can't be undone."
+                    : "The draft never reached the books, so it is deleted. This can't be undone."
               }
-              confirmLabel={confirming === "void" ? "Void receipt" : "Remove draft"}
+              confirmLabel={
+                confirming === "void"
+                  ? `Void ${documentNoun.toLowerCase()}`
+                  : blueprint.requisitionWorkflow
+                    ? "Remove request"
+                    : "Remove draft"
+              }
               busy={saving}
+              reason={
+                confirming === "void" && blueprint.voidNeedsReason
+                  ? { value: voidReason, onChange: setVoidReason, placeholder: blueprint.voidReasonPlaceholder }
+                  : undefined
+              }
               onCancel={() => setConfirming(null)}
               onConfirm={() => {
-                if (confirming === "void") void voidReceipt();
+                if (confirming === "void") void voidDocument();
                 else {
                   setConfirming(null);
-                  handleDeleteOrVoid();
+                  void handleDeleteOrVoid();
                 }
               }}
             />
@@ -2634,6 +4507,7 @@ function TransactionRecordEditorForm({
             <InvoicePreviewDialog
               record={buildRecord(form.status)}
               party={pickedParty ? { name: pickedParty.name, details: pickedParty.details } : undefined}
+              jobLabel={selectedJob ? `${selectedJob.code} — ${selectedJob.name}` : undefined}
               onClose={() => setPreviewOpen(false)}
             />
           )}
@@ -2649,40 +4523,59 @@ function TransactionRecordEditorForm({
                     <div>
                       <p className="block text-xs font-semibold text-ink">Due Date</p>
                       <p data-testid="simple-due-date" className="mt-1.5 flex min-h-[44px] items-center text-sm font-medium text-ink">
-                        {form.dueDate || "—"}
+                        {displayDate(form.dueDate)}
                       </p>
-                      <p className="text-xs text-mutedInk">Follows the payment terms. Change it in Full Creation.</p>
+                      <p className="text-xs text-mutedInk">Follows the payment terms. Change it in {blueprint.modeLabels?.full ?? "Full Creation"}.</p>
                     </div>
                   )}
                 </div>
               )}
 
+              {staffTicketArea}
+              {orderArea}
               {receiptTop}
-              <TransactionLayoutCanvas
-                layout={blueprint.editorLayout}
-                typeId={typeId}
-                isFullMode={false}
-                accountOptions={accountOptions}
-                lineItems={form.lineItems}
-                onUpdateLine={updateLine}
-                onAddLine={addLine}
-                onRemoveLine={removeLine}
-                details={form.details}
-                onUpdateDetail={updateDetail}
-                vatEnabled={form.vatEnabled}
-                memo={form.memo}
-                onMemoChange={(memo) => setForm((p) => ({ ...p, memo }))}
-                openDocuments={openDocuments}
-                counterparty={form.counterparty}
-                onLinkDocument={linkDocument}
-                lineKinds={blueprint.lineKinds}
-                onSetLineKind={setLineKind}
-                documentStyle={docLayout}
-                {...receiptCanvasProps}
-              />
+              {paymentRunArea ?? depositArea ?? bankRegisterArea ?? chequeVoidArea ?? (
+              blueprint.requisitionWorkflow ? (
+                <div className="space-y-5">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{dueDateField}</div>
+                  <RequisitionPanel {...requisition.panelProps} />
+                </div>
+              ) : (
+                <TransactionLayoutCanvas
+                  layout={blueprint.editorLayout}
+                  typeId={typeId}
+                  isFullMode={false}
+                  accountOptions={accountOptions}
+                  lineItems={form.lineItems}
+                  onUpdateLine={updateLine}
+                  onAddLine={addLine}
+                  onRemoveLine={removeLine}
+                  details={form.details}
+                  onUpdateDetail={updateDetail}
+                  vatEnabled={form.vatEnabled}
+                  memo={form.memo}
+                  onMemoChange={(memo) => setForm((p) => ({ ...p, memo }))}
+                  openDocuments={openDocuments}
+                  counterparty={form.counterparty}
+                  onLinkDocument={linkDocument}
+                  lineKinds={blueprint.lineKinds}
+                  onSetLineKind={setLineKind}
+                  documentStyle={docLayout}
+                  noStockPicker={blueprint.noStockLines}
+                  linePlaceholder={blueprint.linePlaceholder}
+                  creditNoteLines={blueprint.stockLinesKeepDocumentAccount}
+                  simpleLineAccounts={blueprint.simpleLineAccounts}
+                  accountLabel={blueprint.lineAccountLabel}
+                  {...receiptCanvasProps}
+                />
+              )
+              )}
               {ticketPicker}
+              {chargePanel}
+              {creditPanel}
+              {supplierCreditPanel}
 
-              {blueprint.supportsVat && (
+              {blueprint.supportsVat && !blueprint.perLineVatOnly && vatSwitchWanted && (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-borderSubtle bg-surfaceAlt px-4 py-3">
                   <div>
                     <p className="text-xs font-semibold text-ink">Apply 7.5% Nigeria VAT</p>
@@ -2694,6 +4587,8 @@ function TransactionRecordEditorForm({
                     checked={form.vatEnabled}
                     onCheckedChange={setVatEnabled}
                     aria-label="Apply 7.5% Nigeria VAT"
+                    // A 44px tap target around the 30px switch.
+                    className="relative before:absolute before:-inset-x-1 before:-inset-y-[9px] before:content-['']"
                   />
                 </div>
               )}
@@ -2710,9 +4605,9 @@ function TransactionRecordEditorForm({
               >
                 {(
                   [
-                    { id: "details", label: "Details & Lines" },
-                    { id: "accounting", label: "Tax & Accounting" },
-                    { id: "settlement", label: "Settlement & Notes" },
+                    { id: "details", label: blueprint.fullTabLabels?.details ?? "Details & Lines" },
+                    { id: "accounting", label: blueprint.fullTabLabels?.accounting ?? "Tax & Accounting" },
+                    { id: "settlement", label: blueprint.fullTabLabels?.settlement ?? "Settlement & Notes" },
                   ] as const
                 ).map((tab) => {
                   const active = activeFullTab === tab.id;
@@ -2757,56 +4652,87 @@ function TransactionRecordEditorForm({
                     </div>
                   )}
 
+                  {staffTicketArea}
+                  {orderArea}
                   {receiptTop}
-                  <TransactionLayoutCanvas
-                    layout={blueprint.editorLayout}
-                    typeId={typeId}
-                    isFullMode={true}
-                    accountOptions={accountOptions}
-                    lineItems={form.lineItems}
-                    onUpdateLine={updateLine}
-                    onAddLine={addLine}
-                    onRemoveLine={removeLine}
-                    details={form.details}
-                    onUpdateDetail={updateDetail}
-                    vatEnabled={form.vatEnabled}
-                    memo={form.memo}
-                    onMemoChange={(memo) => setForm((p) => ({ ...p, memo }))}
-                    openDocuments={openDocuments}
-                    counterparty={form.counterparty}
-                    onLinkDocument={linkDocument}
-                    lineKinds={blueprint.lineKinds}
-                    onSetLineKind={setLineKind}
-                    documentStyle={docLayout}
-                    {...receiptCanvasProps}
-                  />
+                  {paymentRunArea ?? depositArea ?? bankRegisterArea ?? chequeVoidArea ?? (
+                  blueprint.requisitionWorkflow ? (
+                    <div className="space-y-5">
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{dueDateField}</div>
+                      <RequisitionPanel {...requisition.panelProps} />
+                    </div>
+                  ) : (
+                    <TransactionLayoutCanvas
+                      layout={blueprint.editorLayout}
+                      typeId={typeId}
+                      isFullMode={true}
+                      lineWhtRates={blueprint.lineWhtRates === true && blueprint.supportsWht && documentCarriesTax}
+                      documentWhtRatePct={form.whtRatePct}
+                      accountOptions={accountOptions}
+                      lineItems={form.lineItems}
+                      onUpdateLine={updateLine}
+                      onAddLine={addLine}
+                      onRemoveLine={removeLine}
+                      details={form.details}
+                      onUpdateDetail={updateDetail}
+                      vatEnabled={form.vatEnabled}
+                      memo={form.memo}
+                      onMemoChange={(memo) => setForm((p) => ({ ...p, memo }))}
+                      openDocuments={openDocuments}
+                      counterparty={form.counterparty}
+                      onLinkDocument={linkDocument}
+                      lineKinds={blueprint.lineKinds}
+                      onSetLineKind={setLineKind}
+                      documentStyle={docLayout}
+                      noStockPicker={blueprint.noStockLines}
+                      linePlaceholder={blueprint.linePlaceholder}
+                  creditNoteLines={blueprint.stockLinesKeepDocumentAccount}
+                  simpleLineAccounts={blueprint.simpleLineAccounts}
+                  accountLabel={blueprint.lineAccountLabel}
+                      {...receiptCanvasProps}
+                    />
+                  )
+                  )}
                   {ticketPicker}
+                  {chargePanel}
+                  {creditPanel}
+                  {supplierCreditPanel}
                 </div>
               )}
 
-              {showSection("accounting") && (
+              {showSection("accounting") && !blueprint.requisitionWorkflow && !blueprint.purchaseOrderWorkflow && (
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    {blueprint.supportsVat && (
+                    {blueprint.supportsVat && vatSwitchWanted && (
                       <div className="flex items-center justify-between rounded-xl border border-borderSubtle bg-surfaceAlt px-4 py-3">
                         <div>
-                          <p className="text-xs font-semibold text-ink">VAT 7.5%</p>
+                          <p className="text-xs font-semibold text-ink">
+                            {blueprint.staffTicket ? "Claim input VAT 7.5%" : "VAT 7.5%"}
+                          </p>
                           <p className="text-xs text-mutedInk">
-                            Computed VAT: {formatNaira(computedTotals.vatAmount)}
+                            {blueprint.staffTicket
+                              ? `Only with a VAT invoice in the company's name. Enter amounts before VAT. VAT: ${formatNaira(computedTotals.vatAmount)}`
+                              : `Computed VAT: ${formatNaira(computedTotals.vatAmount)}`}
                           </p>
                         </div>
+                        {blueprint.perLineVatOnly ? (
+                          <span className="text-xs text-mutedInk">Ticked per line</span>
+                        ) : (
                         <Switch
                           checked={form.vatEnabled}
                           onCheckedChange={setVatEnabled}
                           aria-label="Toggle VAT 7.5%"
+                    // A 44px tap target around the 30px switch.
+                    className="relative before:absolute before:-inset-x-1 before:-inset-y-[9px] before:content-['']"
                         />
+                        )}
                       </div>
                     )}
 
-                    {blueprint.supportsWht && (
+                    {blueprint.supportsWht && documentCarriesTax && (
                       <div>
                         <label htmlFor="tx-wht-rate" className="block text-xs font-semibold text-ink">
-                          Withholding Tax (WHT) Rate
+                          {blueprint.lineWhtRates ? "WHT rate (lines without their own)" : "Withholding Tax (WHT) Rate"}
                         </label>
                         <select
                           id="tx-wht-rate"
@@ -2819,10 +4745,11 @@ function TransactionRecordEditorForm({
                           }
                           className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 text-sm font-medium text-ink"
                         >
-                          <option value={0}>0% — No WHT</option>
-                          <option value={2}>2% — Goods &amp; Supply</option>
-                          <option value={5}>5% — Services &amp; Contracts</option>
-                          <option value={10}>10% — Rent, Interest, Royalties</option>
+                          {WHT_RATE_OPTIONS.map((o) => (
+                            <option key={o.value} value={o.value}>
+                              {o.label}
+                            </option>
+                          ))}
                         </select>
                       </div>
                     )}
@@ -2834,13 +4761,29 @@ function TransactionRecordEditorForm({
                       {fieldsFor("accounting").map(renderExtraField)}
                     </div>
                   )}
+                  {blueprint.whtDoubleWithoutTin && blueprint.supportsWht && (
+                    <label className="flex min-h-[44px] items-start gap-3 rounded-xl border border-borderSubtle bg-surfaceAlt px-4 py-3 text-xs text-ink">
+                      <input
+                        type="checkbox"
+                        aria-label="Deduct WHT at double the rate (supplier has no TIN)"
+                        checked={whtDoubled}
+                        onChange={(e) => updateDetail(WHT_DOUBLED_KEY, e.target.checked ? "true" : "")}
+                        className="mt-0.5 h-4 w-4 accent-night"
+                      />
+                      <span>
+                        <span className="block font-semibold">Deduct WHT at double the rate</span>
+                        <span className="text-mutedInk">
+                          Suppliers without a TIN suffer WHT at twice the rate. Ticked for you when the Supplier TIN is empty.
+                        </span>
+                      </span>
+                    </label>
+                  )}
 
                   {blueprint.singlePageFull ? (
                     // One-page layout: what this posts is folded away until asked for.
                     <details
                       data-testid="accounting-preview"
                       className="rounded-2xl border border-borderSubtle"
-                      onToggle={(e) => setAccountingOpen((e.currentTarget as HTMLDetailsElement).open)}
                     >
                       <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-ink">
                         Accounting preview — what this posts to the books
@@ -2855,11 +4798,12 @@ function TransactionRecordEditorForm({
 
               {showSection("settlement") && (
                 <div className="space-y-4">
-                  {((!isSimpleStatus && showStatusPicker) || (!blueprint.dueDateFromField && !hasDueDate && !blueprint.hideDueDate)) && (
+                  {((!isSimpleStatus && showStatusPicker) ||
+                    (!blueprint.dueDateFromField && !hasDueDate && !blueprint.hideDueDate && !blueprint.requisitionWorkflow && !blueprint.purchaseOrderWorkflow)) && (
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                     {!isSimpleStatus && showStatusPicker && statusAndKindFields}
                     {/* Documents without payment terms keep their target date here. */}
-                    {!blueprint.dueDateFromField && !hasDueDate && !blueprint.hideDueDate && dueDateField}
+                    {!blueprint.dueDateFromField && !hasDueDate && !blueprint.hideDueDate && !blueprint.requisitionWorkflow && !blueprint.purchaseOrderWorkflow && dueDateField}
                   </div>
                   )}
 
@@ -2871,7 +4815,7 @@ function TransactionRecordEditorForm({
 
                   <div>
                     <label htmlFor="tx-memo" className="block text-xs font-semibold text-ink">
-                      {CUSTOMER_DEFAULT_TYPES.has(typeId) ? "Notes" : "Audit Memo & Customer/Vendor Notes"}
+                      {blueprint.memoLabel ?? (CUSTOMER_DEFAULT_TYPES.has(typeId) ? "Notes" : "Audit Memo & Customer/Vendor Notes")}
                     </label>
                     <textarea
                       id="tx-memo"
@@ -2881,6 +4825,8 @@ function TransactionRecordEditorForm({
                       placeholder={
                         CUSTOMER_DEFAULT_TYPES.has(typeId)
                           ? "Anything the customer or your team should know"
+                          : blueprint.depositSlip
+                            ? "Anything your team or auditor should know"
                           : "Add clear explanation for your team or auditor..."
                       }
                       className="mt-1.5 w-full rounded-xl border border-borderInteractive bg-surface p-3 text-sm text-ink"
@@ -2891,6 +4837,7 @@ function TransactionRecordEditorForm({
             </div>
           )}
 
+          </fieldset>
           {!docLayout && totalsAndActions}
         </div>
         {/* Document layout: the totals and buttons in a column of their own that stays in view
@@ -2906,7 +4853,7 @@ function TransactionRecordEditorForm({
             <div className="mb-4 hidden space-y-1 border-b border-borderSubtle pb-4 min-[1360px]:block">
               <h2 className="text-sm font-semibold text-ink">{meta.singularLabel} summary</h2>
               <p className="truncate text-xs text-mutedInk">{form.counterparty.trim() || `No ${blueprint.counterpartyLabel.toLowerCase()} yet`}</p>
-              {hasDueDate && form.dueDate && <p className="text-xs tabular-nums text-mutedInk">Due {form.dueDate}</p>}
+              {hasDueDate && form.dueDate && <p className="text-xs tabular-nums text-mutedInk">Due {displayDate(form.dueDate)}</p>}
             </div>
             {totalsAndActions}
           </aside>

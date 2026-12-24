@@ -12,7 +12,12 @@ export type PrintKind =
   | "payment-voucher" // money paid out, signed off internally and by the payee
   | "goods-received" // goods received note for the store
   | "payslip"
-  | "journal";
+  | "payroll-batch" // everyone's payslip on a batch, one page each
+  | "journal"
+  | "deposit-slip" // cash, cheques and POS takings paid into the bank
+  | "requisition" // purchase request batch, for approval and the buyer
+  | "payment-run" // supplier payment run: the payment list, then a remittance advice per supplier
+  | "cheque-void"; // a voided cheque: what it was, why, and the entry that took it out of the books
 
 export interface PrintableTypeMeta {
   readonly title: string;
@@ -36,7 +41,12 @@ export const PRINTABLE_TYPES: Partial<Record<TransactionTypeId, PrintableTypeMet
   payments: { title: "Payment Voucher", kind: "payment-voucher", partyModule: "vendors" },
   "write-checks": { title: "Payment Voucher", kind: "payment-voucher", partyModule: "vendors" },
   "payroll-entry": { title: "Payslip", kind: "payslip", partyModule: "employees" },
+  "select-for-payroll": { title: "Payslips", kind: "payroll-batch" },
+  "select-for-deposit": { title: "Bank Deposit Slip", kind: "deposit-slip" },
   "general-journal": { title: "Journal Voucher", kind: "journal" },
+  "select-for-purchase-orders": { title: "Purchase Request", kind: "requisition" },
+  "select-for-payment": { title: "Payment Run", kind: "payment-run" },
+  "void-checks": { title: "Cheque Void Voucher", kind: "cheque-void", partyModule: "vendors" },
 };
 
 /** Kept for existing callers: the document title per printable type. */

@@ -123,7 +123,7 @@ describe("Receive Money screen", () => {
     expect((await axe.run(container)).violations).toHaveLength(0);
 
     fireEvent.click(screen.getByRole("button", { name: /^Post Receipt$/ }));
-    await screen.findByText(/Created .* for Eko Atlantic Suites Ltd/i);
+    await screen.findByText(/Posted .* for Eko Atlantic Suites Ltd/i);
 
     const body = posted.at(-1)! as unknown as PostingTransactionInput & { details: Record<string, string> };
     expect(body.status).toBe("Posted");

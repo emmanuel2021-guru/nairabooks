@@ -7,6 +7,7 @@ import type { AdminRecord } from "@/components/admin/admin-maintain-data";
 import { parseStrictNaira } from "@/components/admin/party-rules";
 import type { TransactionLineItem, TransactionRecord } from "@/components/transactions/transactions-data";
 import { isPostingTransaction } from "@/lib/posting-rules";
+import { lineStartsWithVat } from "@/components/transactions/invoice-rules";
 
 export type LineKind = "time" | "expense" | "item";
 
@@ -148,12 +149,59 @@ export function ticketToLines(ticket: TransactionRecord, opts: TicketLineOptions
       accountCode: opts.expenseAccount,
       quantity: 1,
       unitPriceNgn: round2(base * (1 + markup)),
-      vatApplicable: opts.vatApplicable,
+      // At cost it is a pass-through (no VAT); with a markup it is part of the service.
+      vatApplicable: lineStartsWithVat("expense", opts.vatApplicable, opts.markupPct),
       lineKind: "expense",
       sourceTicketId: ticket.id,
     });
   }
   return lines;
+}
+
+/** Who logged a ticket: the staff name, without the role or note after it. */
+export function ticketStaffName(ticket: Pick<TransactionRecord, "counterparty">): string {
+  return ticket.counterparty.split(/[—(]/)[0]!.trim() || "Unnamed staff";
+}
+
+export interface TicketGroup {
+  readonly who: string;
+  /** Oldest first. */
+  readonly tickets: readonly TransactionRecord[];
+  readonly hours: number;
+  readonly expensesNgn: number;
+}
+
+/** Tickets grouped by the staff member who logged them (A–Z), each with its hours and costs. */
+export function groupTicketsByStaff(tickets: readonly TransactionRecord[]): TicketGroup[] {
+  const byWho = new Map<string, TransactionRecord[]>();
+  for (const t of tickets) {
+    const who = ticketStaffName(t);
+    byWho.set(who, [...(byWho.get(who) ?? []), t]);
+  }
+  return [...byWho.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([who, list]) => {
+      const sorted = [...list].sort((a, b) => a.date.localeCompare(b.date) || a.reference.localeCompare(b.reference));
+      return {
+        who,
+        tickets: sorted,
+        hours: round2(sorted.reduce((s, t) => s + ticketHours(t), 0)),
+        expensesNgn: round2(sorted.reduce((s, t) => s + Math.max(0, t.amountNgn), 0)),
+      };
+    });
+}
+
+/** How many tickets are ticked, and their hours and costs, for the "Add to invoice" line. */
+export function ticketSelectionTotals(
+  tickets: readonly TransactionRecord[],
+  picked: ReadonlySet<string>,
+): { readonly count: number; readonly hours: number; readonly expensesNgn: number } {
+  const chosen = tickets.filter((t) => picked.has(t.id));
+  return {
+    count: chosen.length,
+    hours: round2(chosen.reduce((s, t) => s + ticketHours(t), 0)),
+    expensesNgn: round2(chosen.reduce((s, t) => s + Math.max(0, t.amountNgn), 0)),
+  };
 }
 
 /**

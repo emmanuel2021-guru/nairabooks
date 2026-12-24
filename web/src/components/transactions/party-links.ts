@@ -21,6 +21,8 @@ const CUSTOMER_TYPES = new Set<TransactionTypeId>([
 
 /** Which Admin list a transaction type's counterparty comes from. */
 export function counterpartyModuleFor(typeId: TransactionTypeId): RecordModuleId {
+  // A bank deposit is "to" one of the company's own bank accounts, not a customer.
+  if (typeId === "select-for-deposit") return "accounts";
   const pillar = getTransactionTypeMeta(typeId).pillar;
   if (pillar === "money-in" || CUSTOMER_TYPES.has(typeId)) return "customers";
   if (pillar === "time-payroll") return "employees";
@@ -41,6 +43,8 @@ export function findCounterpartyRecord(
 /** True when the transaction belongs to this party: by ID, or by name for older records. */
 export function isTransactionForParty(tx: TransactionRecord, rec: AdminRecord): boolean {
   if (tx.counterpartyId) return tx.counterpartyId === rec.id;
+  // A journal's title says what it is for; it only looks like a supplier's name by chance.
+  if (tx.typeId === "general-journal") return false;
   return counterpartyModuleFor(tx.typeId) === rec.module && sameName(tx.counterparty, rec.name);
 }
 
@@ -61,4 +65,19 @@ export function renamePartyInTransactions(
     return { ...tx, counterparty: next.name, counterpartyId: next.id };
   });
   return changed ? updated : null;
+}
+
+/**
+ * The second line of a customer / supplier in a picker: their email (else phone) and the
+ * payment terms that will actually be applied, from their Admin settings. The free-text
+ * contact note is used only when neither is set, so the list never shows terms that differ
+ * from the ones the document takes.
+ */
+export function partyPickerNote(record: Pick<AdminRecord, "details" | "contactOrNote" | "category">): string {
+  const d = record.details ?? {};
+  const contact = d.email?.trim() || d.phone1?.trim() || "";
+  const terms = d.paymentTerms?.trim() || "";
+  const parts = [contact, terms ? `Terms: ${terms}` : ""].filter(Boolean);
+  if (parts.length > 0) return parts.join(" · ");
+  return record.contactOrNote?.trim() || record.category || "";
 }

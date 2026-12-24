@@ -58,6 +58,7 @@ import {
   type FieldErrors,
 } from "@/components/admin/company-settings-rules";
 import { withLivePartyBalances } from "@/components/admin/party-balances";
+import { CHARGE_BASIS_LABELS, CHARGE_BASIS_OPTIONS, DEFAULT_MONTHLY_RATE_PCT } from "@/components/transactions/finance-charge-rules";
 import { budgetVsActual, type BudgetResult } from "@/components/admin/budget-actuals";
 import { fiscalStartIndex } from "@/components/admin/budget-rules";
 import { BudgetStatusPill } from "@/components/admin/AdminEditorWidgets";
@@ -1314,6 +1315,75 @@ function AdminMaintainWorkspaceView({
                     </div>
                   );
                 })}
+                {/* Late-payment charges: what Finance Charges work out on overdue invoices. */}
+                <fieldset data-testid="late-fee-policy" className="sm:col-span-2 grid gap-5 rounded-xl border border-borderSubtle p-4 sm:grid-cols-2">
+                  <legend className="px-1 text-xs font-semibold text-positive">Late-payment charges (Finance Charges)</legend>
+                  <p className="sm:col-span-2 text-xs text-mutedInk">
+                    Charge late fees only where your contract or invoice terms say so. These settings fill in a new
+                    finance charge; each charge can still be changed before it is posted.
+                  </p>
+                  <div>
+                    <label htmlFor="def-late-basis" className="block text-xs font-semibold text-ink">
+                      How the charge is worked out
+                    </label>
+                    <select
+                      id="def-late-basis"
+                      data-field="lateFeeBasis"
+                      value={
+                        CHARGE_BASIS_OPTIONS.includes(draftSettings.lateFeeBasis ?? "")
+                          ? draftSettings.lateFeeBasis
+                          : CHARGE_BASIS_LABELS.percent
+                      }
+                      onChange={(e) => setSettingField("lateFeeBasis", e.target.value)}
+                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surfaceAlt px-3.5 text-sm text-ink"
+                    >
+                      {CHARGE_BASIS_OPTIONS.map((o) => (
+                        <option key={o} value={o}>
+                          {o}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {(
+                    [
+                      ["lateFeeRatePct", "Monthly rate (%)", "def-late-rate", `Charged per month on what is overdue, pro rata by day. Empty = ${DEFAULT_MONTHLY_RATE_PCT}%.`, "decimal"],
+                      ["lateFeeGraceDays", "Grace period (days)", "def-late-grace", "Invoices less overdue than this aren't charged yet.", "numeric"],
+                      ["lateFeeMinimumNgn", "Minimum charge per invoice (₦)", "def-late-min", "A smaller percentage charge is raised to this. Empty = no minimum.", "decimal"],
+                      ["lateFeeFlatNgn", "Flat fee per invoice (₦)", "def-late-flat", "Used when the charge is a flat fee, once per overdue invoice.", "decimal"],
+                    ] as const
+                  ).map(([field, label, id, hint, mode]) => {
+                    const error = fieldErrors[field];
+                    return (
+                      <div key={field}>
+                        <label htmlFor={id} className="block text-xs font-semibold text-ink">
+                          {label}
+                        </label>
+                        <input
+                          id={id}
+                          data-field={field}
+                          type="text"
+                          inputMode={mode}
+                          value={(draftSettings[field] as string | undefined) ?? ""}
+                          onChange={(e) => setSettingField(field, e.target.value)}
+                          aria-invalid={error ? true : undefined}
+                          aria-describedby={error ? `${id}-error` : `${id}-hint`}
+                          className={`mt-1.5 min-h-[44px] w-full rounded-xl border bg-surfaceAlt px-3.5 text-sm tabular-nums text-ink ${
+                            error ? "border-destructive" : "border-borderInteractive"
+                          }`}
+                        />
+                        {error ? (
+                          <p id={`${id}-error`} className="mt-1 text-xs font-medium text-destructive">
+                            {error}
+                          </p>
+                        ) : (
+                          <p id={`${id}-hint`} className="mt-1 text-xs text-mutedInk">
+                            {hint}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </fieldset>
                 <div className="sm:col-span-2">
                   <p className="block text-xs font-semibold text-ink">Functional Reporting Currency</p>
                   <p

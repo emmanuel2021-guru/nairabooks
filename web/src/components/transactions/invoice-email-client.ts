@@ -22,6 +22,16 @@ export async function emailReceiptToCustomer(transactionId: string): Promise<Inv
   return emailDocument("/api/receipts/email", transactionId, "receipt");
 }
 
+/** Email the remittance advice for a posted supplier payment to the supplier (Admin → Vendors). */
+export async function emailRemittanceToSupplier(transactionId: string): Promise<InvoiceEmailOutcome> {
+  return emailDocument("/api/payments/email", transactionId, "payment");
+}
+
+/** Email a posted payslip to the employee it is for (their address in Admin → Employees). */
+export async function emailPayslipToEmployee(transactionId: string): Promise<InvoiceEmailOutcome> {
+  return emailDocument("/api/payroll/email", transactionId, "payslip");
+}
+
 async function emailDocument(url: string, transactionId: string, word: string): Promise<InvoiceEmailOutcome> {
   flushRecordPushes();
   for (let attempt = 0; attempt <= RETRIES; attempt++) {

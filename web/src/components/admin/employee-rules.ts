@@ -55,6 +55,7 @@ const PAY_FIELDS: ReadonlyArray<readonly [string, string]> = [
   ["housingAllowance", "Housing allowance"],
   ["transportAllowance", "Transport allowance"],
   ["otherAllowances", "Other allowances"],
+  ["annualRent", "Rent they pay"],
 ];
 
 export function validateEmployeeDetails(details: Readonly<Record<string, string>>): string[] {

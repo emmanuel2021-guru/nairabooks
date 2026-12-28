@@ -160,6 +160,18 @@ export function flushRecordPushes(): void {
   }
 }
 
+/** Send any not-yet-uploaded changes now and wait for them, before asking the server to work from them. */
+export async function sendRecordPushes(): Promise<void> {
+  const queued = [...timers];
+  timers.clear();
+  await Promise.all(
+    queued.map(([collection, timer]) => {
+      clearTimeout(timer);
+      return pushNow(collection);
+    }),
+  );
+}
+
 if (typeof window !== "undefined") {
   window.addEventListener("pagehide", flushRecordPushes);
 }

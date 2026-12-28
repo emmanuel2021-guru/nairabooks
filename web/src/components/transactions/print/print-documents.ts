@@ -14,6 +14,8 @@ export type PrintKind =
   | "payslip"
   | "payroll-batch" // everyone's payslip on a batch, one page each
   | "journal"
+  | "stock-count"
+  | "build" // parts to issue and what the finished items cost
   | "deposit-slip" // cash, cheques and POS takings paid into the bank
   | "requisition" // purchase request batch, for approval and the buyer
   | "payment-run" // supplier payment run: the payment list, then a remittance advice per supplier
@@ -44,6 +46,8 @@ export const PRINTABLE_TYPES: Partial<Record<TransactionTypeId, PrintableTypeMet
   "select-for-payroll": { title: "Payslips", kind: "payroll-batch" },
   "select-for-deposit": { title: "Bank Deposit Slip", kind: "deposit-slip" },
   "general-journal": { title: "Journal Voucher", kind: "journal" },
+  "inventory-adjustments": { title: "Stock Count", kind: "stock-count" },
+  assemblies: { title: "Build Sheet", kind: "build" },
   "select-for-purchase-orders": { title: "Purchase Request", kind: "requisition" },
   "select-for-payment": { title: "Payment Run", kind: "payment-run" },
   "void-checks": { title: "Cheque Void Voucher", kind: "cheque-void", partyModule: "vendors" },

@@ -22,6 +22,8 @@ import {
   type PrintParty,
 } from "./parts";
 import { PRINTABLE_TYPES, printedLines } from "./print-documents";
+import { StockCountDocument } from "./stock-count-documents";
+import { BuildDocument } from "./build-documents";
 import { payCycleLabel, type YearToDate } from "@/components/transactions/payslip-rules";
 import { payslipKind, payRates, payTypeOf, periodLabel } from "@/components/transactions/payroll-batch-rules";
 import { staffPayLines } from "@/lib/payroll-batch-posting";
@@ -1027,6 +1029,10 @@ export function PrintDocument(props: PrintDocumentProps) {
       return <PayrollBatchDocument {...props} />;
     case "journal":
       return <JournalVoucherDocument {...props} />;
+    case "stock-count":
+      return <StockCountDocument {...props} />;
+    case "build":
+      return <BuildDocument {...props} />;
     case "deposit-slip":
       return <DepositSlipDocument {...props} />;
     case "requisition":

@@ -14,6 +14,8 @@ import {
   removeStandardTransactionViaBff,
 } from "@/lib/bff-client";
 import { journalLimitProblem } from "@/lib/journal-bff";
+import { stockCountMemberProblem } from "@/lib/stock-count-bff";
+import { buildMemberProblem } from "@/lib/build-bff";
 import { withPersistence } from "@/lib/persistence";
 
 export const dynamic = "force-dynamic";
@@ -86,6 +88,21 @@ function paidTwiceError(rawBody: string, workspaceId: string) {
   return message ? { __typename: "ValidationError", code: "ALREADY_PAID", message, field: "counterparty" } : null;
 }
 
+/** Stock written off or built counts toward the approval limit, and nobody posts one they sent for approval. */
+function stockApprovalError(rawBody: string, workspaceId: string, userId: string) {
+  let tx: TransactionRecord | null = null;
+  try {
+    tx = JSON.parse(rawBody) as TransactionRecord | null;
+  } catch {
+    return null; // the posting itself reports malformed JSON
+  }
+  const typeId = tx?.typeId ?? (tx as { transactionType?: TransactionRecord["typeId"] } | null)?.transactionType;
+  if (!tx || typeof tx !== "object" || !typeId) return null;
+  const problem =
+    stockCountMemberProblem(workspaceId, userId, { ...tx, typeId }) ?? buildMemberProblem(workspaceId, userId, { ...tx, typeId });
+  return problem ? { __typename: "AuthorizationError", ...problem.body } : null;
+}
+
 async function handlePOST(request: NextRequest): Promise<NextResponse> {
   const auth = await authorizeApiRequest(request, "LEDGER_POST");
   if (!auth.ok) {
@@ -96,6 +113,8 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
   if (overLimit) return NextResponse.json(overLimit, { status: 403 });
   const journalOverLimit = await journalLimitError(rawBody, auth.ctx.workspaceId, auth.ctx.userId);
   if (journalOverLimit) return NextResponse.json(journalOverLimit, { status: 403 });
+  const stockRefused = stockApprovalError(rawBody, auth.ctx.workspaceId, auth.ctx.userId);
+  if (stockRefused) return NextResponse.json(stockRefused, { status: 403 });
   const paidTwice = paidTwiceError(rawBody, auth.ctx.workspaceId);
   if (paidTwice) return NextResponse.json(paidTwice, { status: 409 });
   const rawToken = extractSessionToken(request) ?? undefined;

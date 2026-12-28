@@ -208,7 +208,7 @@ describe("Transactions Hub & Dedicated Create/Edit Pages (Phase 5 Enterprise)", 
         recordId="tx-adj-015"
       />,
     );
-    expect(screen.getByText(/Stock Variance: -6 units/i)).toBeTruthy();
+    expect(screen.getByTestId("count-difference").textContent).toBe("−6");
     adjRender.unmount();
   }, 35000);
 

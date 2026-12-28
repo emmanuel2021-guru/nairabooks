@@ -71,6 +71,36 @@ function adminRecords(extra: AdminRecord[] = []): AdminRecord[] {
         glCogsAcct: "5010 — Cost of Goods Sold",
       },
     },
+    ...([["1320", "Raw Materials Stock"], ["1340", "Finished Goods Stock"]] as const).map(([code, name]): AdminRecord => ({
+      id: `acc-${code}`,
+      module: "accounts",
+      name,
+      code,
+      category: "Current Assets",
+      primaryMetricLabel: "Current Balance",
+      primaryMetricValue: "₦0.00 DR",
+      balanceSide: "DR",
+      contactOrNote: "",
+      isActive: true,
+      accountLevel: "INDIVIDUAL",
+      ifrsElement: "Assets — Current",
+      ifrsStandard: "IAS 2",
+    })),
+    // A build's part and the item made from it.
+    ...([["inv-ribbon", "Ribbon", "10", "₦200", "1320"], ["inv-bow", "Gift Bow", "0", "₦0", "1340"]] as const).map(
+      ([id, name, qtyOnHand, lastUnitCost, glInventoryAcct]): AdminRecord => ({
+        id,
+        module: "inventory",
+        name,
+        code: id,
+        category: "Standard",
+        primaryMetricLabel: "Unit Price",
+        primaryMetricValue: "",
+        contactOrNote: "",
+        isActive: true,
+        details: { itemClass: "Stock Item", qtyOnHand, lastUnitCost, glInventoryAcct },
+      }),
+    ),
     {
       id: EMPLOYEE,
       module: "employees",
@@ -222,7 +252,11 @@ describe("5. every transaction type", () => {
       ],
     });
     await ok({ typeId: "inventory-adjustments", details: { itemId: RICE, systemQty: "13", actualQty: "12", unitCost: "20000" } });
-    await ok({ typeId: "assemblies", details: { yieldQuantity: "2", unitCost: "1000" } });
+    await ok({
+      typeId: "assemblies",
+      details: { itemId: "inv-bow", yieldQuantity: "2", buildValueNgn: "2000" },
+      lineItems: [{ itemId: "inv-ribbon", description: "Ribbon", build: { kind: "part", qty: 10, wasteQty: 0, lostQty: 0, amountNgn: 0, availableQty: 10, valueNgn: 2_000 } }],
+    });
   });
 
   it("does not post quotes, orders, workflow notes or drafts", async () => {

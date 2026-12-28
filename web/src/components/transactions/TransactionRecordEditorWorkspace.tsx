@@ -216,6 +216,12 @@ import { PayslipPanel, PayslipTotals } from "@/components/transactions/PayslipPa
 import { JournalPanel } from "@/components/transactions/JournalPanel";
 import { UNTITLED_JOURNAL, newJournalLines, savedJournalLines } from "@/components/transactions/journal-rules";
 import { useJournalEditor } from "@/components/transactions/useJournalEditor";
+import { StockCountPanel, StockCountSummary } from "@/components/transactions/StockCountPanel";
+import { UNNAMED_PLACE, sheetDetails, sheetLines } from "@/components/transactions/stock-count-rules";
+import { useStockCountEditor } from "@/components/transactions/useStockCountEditor";
+import { BuildItemFields, BuildPanel, BuildSummary } from "@/components/transactions/BuildPanel";
+import { openBuild } from "@/components/transactions/build-rules";
+import { useBuildEditor } from "@/components/transactions/useBuildEditor";
 import { newPayslipDetails } from "@/components/transactions/payslip-rules";
 import {
   counterpartyModuleFor,
@@ -345,6 +351,8 @@ function buildDefaultLines(typeId: TransactionTypeId): TransactionLineItem[] {
   // A supplier payment starts empty too: bills are ticked, and an item row is added only when needed.
   // A payroll batch's lines are the staff ticked on it.
   if (blueprint.paymentAllocation || blueprint.depositSlip || blueprint.supplierPayment || blueprint.payrollBatch || blueprint.payslipFromStaff) return [];
+  // A stock count's lines are the items counted.
+  if (blueprint.stockCount || blueprint.buildSheet) return [];
 
   return [
     {
@@ -451,6 +459,13 @@ function createInitialFormState(
     delete details.jobId;
     delete details.jobPhaseId;
   }
+  // Builds saved before parts were listed: posted ones keep their figures, drafts ask for parts.
+  const build = blueprint.buildSheet && existing ? openBuild({ ...existing, details }) : null;
+  if (build) lineItems = [...build.lineItems];
+  // Older stock adjustments kept their one item in the details: it opens as a line on the sheet.
+  if (blueprint.stockCount && existing) {
+    lineItems = [...sheetLines(existing, loadAdminRecords().filter((r) => r.module === "inventory"), loadTransactions())];
+  }
 
   return {
     id:
@@ -459,7 +474,10 @@ function createInitialFormState(
         : `tx-${typeId}-${Date.now()}`,
     reference: nextReference,
     autoReference: !(mode === "edit" && existing),
-    counterparty: blueprint.journalEntry && existing?.counterparty === UNTITLED_JOURNAL ? "" : (existing?.counterparty ?? ""),
+    counterparty:
+      (blueprint.journalEntry && existing?.counterparty === UNTITLED_JOURNAL) || (blueprint.stockCount && existing?.counterparty === UNNAMED_PLACE)
+        ? ""
+        : (existing?.counterparty ?? ""),
     date: startDate,
     dueDate,
     status: existing?.status ?? blueprint.defaultStatus ?? "Posted",
@@ -468,7 +486,7 @@ function createInitialFormState(
     whtRatePct: existing?.whtRatePct ?? blueprint.defaultWhtRatePct,
     memo: existing?.memo ?? "",
     lineItems,
-    details,
+    details: blueprint.stockCount ? sheetDetails(details) : (build?.details ?? details),
   };
 }
 
@@ -517,9 +535,9 @@ function TransactionRecordEditorForm({
   // Some documents follow the app's Simple / Pro switch instead of a switch of their own.
   const appMode = useOptionalWorkspaceMode();
   const followsAppMode = blueprint.followWorkspaceMode === true && appMode !== null;
-  // Payment runs, cheque voids, payroll batches, payslips and journals have one layout in both modes: no tabs, no switch.
+  // Payment runs, cheque voids, payroll batches, payslips, journals, stock counts and builds have one layout in both modes: no tabs, no switch.
   const onePage =
-    blueprint.paymentRun === true || blueprint.chequeVoid === true || blueprint.payrollBatch === true || blueprint.payslipFromStaff === true || blueprint.journalEntry === true;
+    blueprint.paymentRun === true || blueprint.chequeVoid === true || blueprint.payrollBatch === true || blueprint.payslipFromStaff === true || blueprint.journalEntry === true || blueprint.stockCount === true || blueprint.buildSheet === true;
   const isFullMode = !onePage && (mode === "edit" || (followsAppMode ? appMode === "pro" : creationMode === "full"));
   const [activeFullTab, setActiveFullTab] = useState<"details" | "accounting" | "settlement">(
     "details",
@@ -623,12 +641,12 @@ function TransactionRecordEditorForm({
   // New records start on accounts that exist in this company's chart.
   useEffect(() => {
     // A journal has no usual account to start on, and may use accounts only the ledger has.
-    if (mode !== "create" || liveChart.length === 0 || blueprint.journalEntry) return;
+    if (mode !== "create" || liveChart.length === 0 || blueprint.journalEntry || blueprint.stockCount || blueprint.buildSheet) return;
     setForm((prev) => ({
       ...prev,
       lineItems: prev.lineItems.map((l) => normalizeLineAccount(l, typeId, liveChart)),
     }));
-  }, [mode, typeId, liveChart, blueprint.journalEntry]);
+  }, [mode, typeId, liveChart, blueprint.journalEntry, blueprint.stockCount, blueprint.buildSheet]);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [errorBanner, setErrorBannerState] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -689,9 +707,9 @@ function TransactionRecordEditorForm({
   }, [liveCounterparties, selectableCounterparties, blueprint.counterpartySuggestions, blueprint.hideCounterpartyChips, blueprint.chipsUntilPicked, form.counterparty]);
 
   const pickedParty = useMemo(
-    // A journal's title is what it is for, never a supplier.
-    () => (blueprint.journalEntry ? undefined : findCounterpartyRecord(liveAdminRecords, targetCounterpartyModule, form.counterparty.trim())),
-    [liveAdminRecords, targetCounterpartyModule, form.counterparty, blueprint.journalEntry],
+    // A journal's title is what it is for, and a stock count's is where it was done: never a supplier.
+    () => (blueprint.journalEntry || blueprint.stockCount || blueprint.buildSheet ? undefined : findCounterpartyRecord(liveAdminRecords, targetCounterpartyModule, form.counterparty.trim())),
+    [liveAdminRecords, targetCounterpartyModule, form.counterparty, blueprint.journalEntry, blueprint.stockCount, blueprint.buildSheet],
   );
 
   // A new sales document takes the customer's settings when the customer is picked: due date
@@ -1463,14 +1481,55 @@ function TransactionRecordEditorForm({
     setDetails: (update) => setForm((p) => ({ ...p, details: update(p.details) })),
     setLines: (update) => setForm((p) => ({ ...p, lineItems: update(p.lineItems) })),
   });
-  // Payroll and journals save, submit and approve the same way (payroll-approval.ts).
+  // Stock counts (blueprint.stockCount): useStockCountEditor.ts.
+  const stockCount = useStockCountEditor({
+    enabled: blueprint.stockCount === true,
+    mode,
+    recordId: form.id,
+    status: form.status,
+    date: form.date,
+    today: isoDate(),
+    place: form.counterparty,
+    memo: form.memo,
+    details: form.details,
+    lineItems: form.lineItems,
+    adminRecords: liveAdminRecords,
+    setMemo: (memo) => setForm((p) => ({ ...p, memo })),
+    setDetails: (update) => setForm((p) => ({ ...p, details: update(p.details) })),
+    setLines: (update) => setForm((p) => ({ ...p, lineItems: update(p.lineItems) })),
+  });
+  // Builds (blueprint.buildSheet): useBuildEditor.ts.
+  const build = useBuildEditor({
+    enabled: blueprint.buildSheet === true,
+    mode,
+    recordId: form.id,
+    status: form.status,
+    date: form.date,
+    today: isoDate(),
+    memo: form.memo,
+    details: form.details,
+    lineItems: form.lineItems,
+    adminRecords: liveAdminRecords,
+    chart: liveChart,
+    setMemo: (memo) => setForm((p) => ({ ...p, memo })),
+    setBuild: (update) =>
+      setForm((p) => {
+        const next = update({ details: p.details, lineItems: p.lineItems });
+        return { ...p, details: next.details, lineItems: next.lineItems };
+      }),
+  });
+  // Payroll, journals, stock counts and builds save, submit and approve the same way (payroll-approval.ts).
   const approvalDoc = blueprint.payrollBatch
     ? payrollBatch
     : blueprint.payslipFromStaff
       ? payslip
       : blueprint.journalEntry
         ? journal
-        : null;
+        : blueprint.stockCount
+          ? stockCount
+          : blueprint.buildSheet
+            ? build
+            : null;
   const baseReceiptButtons = blueprint.draftPostVoidButtons
     ? blueprint.supplierPayment
       ? supplierPayment.actions
@@ -2197,6 +2256,10 @@ function TransactionRecordEditorForm({
           ? "Supplier payment run"
           : blueprint.journalEntry
             ? UNTITLED_JOURNAL
+          : blueprint.stockCount
+            ? UNNAMED_PLACE
+          : blueprint.buildSheet
+            ? build.recordName
           : // "Register Entry", not "Register Entry Entry".
             /\bentry$/i.test(meta.singularLabel)
             ? meta.singularLabel
@@ -2208,7 +2271,7 @@ function TransactionRecordEditorForm({
       reference: form.reference.trim() || `${meta.refPrefix}NEW`,
       counterparty: cleanCounterparty,
       // Link to the Admin record by ID so a later rename keeps this transaction attached.
-      counterpartyId: blueprint.journalEntry
+      counterpartyId: blueprint.journalEntry || blueprint.stockCount || blueprint.buildSheet
         ? undefined
         : findCounterpartyRecord(liveAdminRecords, targetCounterpartyModule, cleanCounterparty)?.id,
       date: form.date,
@@ -2272,7 +2335,9 @@ function TransactionRecordEditorForm({
             ? supplierPayment.voidBlocker()
             : blueprint.staffTicket
               ? staffTicket.voidBlocker()
-              : null;
+              : blueprint.buildSheet
+                ? build.voidBlocker()
+                : null;
     if (blocker) {
       setConfirming(null);
       setErrorBanner(blocker);
@@ -2548,7 +2613,7 @@ function TransactionRecordEditorForm({
       const fresh = createInitialFormState(typeId, "create");
       setForm({
         ...fresh,
-        lineItems: blueprint.journalEntry ? fresh.lineItems : fresh.lineItems.map((l) => normalizeLineAccount(l, typeId, liveChart)),
+        lineItems: blueprint.journalEntry || blueprint.stockCount || blueprint.buildSheet ? fresh.lineItems : fresh.lineItems.map((l) => normalizeLineAccount(l, typeId, liveChart)),
       });
       return;
     }
@@ -2892,6 +2957,10 @@ function TransactionRecordEditorForm({
                             ? "Nothing to post yet: add an item being banked."
                             : blueprint.payslipFromStaff
                             ? payslip.previewNote
+                            : blueprint.stockCount
+                            ? stockCount.previewNote
+                            : blueprint.buildSheet
+                            ? build.previewNote
                             : "Nothing to post yet: add a line with a quantity and a price."}
                       </p>
                     ) : (
@@ -3232,6 +3301,10 @@ function TransactionRecordEditorForm({
     <PayslipPanel {...payslip.panelProps} paymentMethods={blueprint.paymentMethods} preview={accountingPreview} />
   ) : blueprint.journalEntry ? (
     <JournalPanel {...journal.panelProps} />
+  ) : blueprint.stockCount ? (
+    <StockCountPanel {...stockCount.panelProps} job={jobPicker} preview={accountingPreview} />
+  ) : blueprint.buildSheet ? (
+    <BuildPanel {...build.panelProps} job={jobPicker} preview={accountingPreview} />
   ) : blueprint.paymentRun ? (
     <PaymentRunPanel {...paymentRun.panelProps} preview={accountingPreview} />
   ) : null;
@@ -3264,6 +3337,8 @@ function TransactionRecordEditorForm({
               <PayrollBatchTotals totals={payrollBatch.totals} olderNetNgn={computedTotals.grandTotal} />
             )}
             {blueprint.payslipFromStaff && <PayslipTotals slip={payslip.slip} />}
+            {blueprint.stockCount && <StockCountSummary totals={stockCount.totals} />}
+            {blueprint.buildSheet && !build.panelProps.older && <BuildSummary {...build.summary} />}
             {!blueprint.paymentRun && !blueprint.bankRegister && !blueprint.chequeVoid && !approvalDoc && (
             <dl
               data-testid="totals-summary"
@@ -4200,7 +4275,9 @@ function TransactionRecordEditorForm({
                 : "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
             }
           >
-            {blueprint.chequeVoid ? (
+            {blueprint.buildSheet ? (
+              <BuildItemFields {...build.itemProps} />
+            ) : blueprint.chequeVoid ? (
               <div className={docLayout ? "" : "sm:col-span-2"}>
                 <ChequeVoidPayee payee={chequeVoid.payee || form.counterparty} />
               </div>
@@ -4391,7 +4468,7 @@ function TransactionRecordEditorForm({
           </div>
 
           {/* Job costing: tag the whole document to a job (and phase). */}
-          {jobPicker}
+          {!blueprint.stockCount && !blueprint.buildSheet && jobPicker}
 
           {customerSummary && (
             <dl

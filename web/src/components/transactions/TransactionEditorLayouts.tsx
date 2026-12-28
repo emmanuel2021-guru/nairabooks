@@ -15,17 +15,13 @@ import { MoneyInput } from "@/components/transactions/MoneyInput";
 import { WHT_RATE_OPTIONS } from "@/components/transactions/invoice-rules";
 import { LINE_KIND_LABELS, lineKindOf, type LineKind } from "@/components/transactions/time-billing";
 import { ADMIN_STORE_EVENT, loadAdminRecords } from "@/components/admin/admin-store";
-import { loadTransactions } from "@/components/transactions/transactions-store";
 import { onHandLabel, type Overpayment } from "@/components/transactions/receipt-rules";
 import { describeLineIssues, lineIssues } from "@/components/transactions/document-lines";
 import { LineDescriptionField, type StockOption } from "@/components/transactions/LineDescriptionField";
 import {
-  computeStockCount,
-  computeStockOnHand,
   isTrackedStockItem,
   parseAccountCode,
   roundNaira,
-  runInventoryCosting,
   stockItemUnitCost,
   stockItemUnitPrice,
 } from "@/lib/posting-rules";
@@ -571,132 +567,6 @@ export function TransactionLayoutCanvas({
   accountLabel,
 }: LayoutCanvasProps) {
   const prefersReduced = useReducedMotion();
-
-  if (layout === "inventory-bom") {
-    const isAssembly = typeId === "assemblies";
-    const count = computeStockCount(typeId, details);
-    const yieldQty = count.deltaQty;
-    const deltaQty = count.deltaQty;
-    const totalImpact = count.value;
-    const allStockItems = loadAdminRecords().filter(
-      (r) => r.module === "inventory" && isTrackedStockItem(r),
-    );
-    // Inactive items can't be counted or built, except the one this record already uses.
-    const stockItems = allStockItems.filter((r) => r.isActive || r.id === details.itemId);
-
-    function pickStockItem(itemId: string) {
-      onUpdateDetail("itemId", itemId);
-      const item = stockItems.find((i) => i.id === itemId);
-      if (!item) return;
-      // IAS 2: the item's current cost under its formula (FIFO or weighted average).
-      const position = runInventoryCosting(allStockItems, loadTransactions()).positions.get(item.id);
-      const cost = roundNaira(position?.unitCost ?? stockItemUnitCost(item));
-      if (cost > 0) onUpdateDetail("unitCost", String(cost));
-      if (!isAssembly) {
-        const onHand = computeStockOnHand(allStockItems, loadTransactions()).get(item.id) ?? 0;
-        onUpdateDetail("systemQty", String(onHand));
-        onUpdateDetail("actualQty", String(onHand));
-      }
-    }
-
-    return (
-      <div className="space-y-4">
-        {stockItems.length > 0 && (
-          <div>
-            <label htmlFor="inv-item" className="block text-xs font-semibold text-ink">
-              {isAssembly ? "Finished Item Built" : "Stock Item Counted"}
-            </label>
-            <select
-              id="inv-item"
-              value={details.itemId ?? ""}
-              onChange={(e) => pickStockItem(e.target.value)}
-              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 text-sm font-medium text-ink"
-            >
-              <option value="">-- Choose a stock item ({stockItems.length}) --</option>
-              {stockItems.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.code} — {item.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {isAssembly ? (
-            <div>
-              <label htmlFor="inv-yield-qty" className="block text-xs font-semibold text-ink">
-                Finished Units to Build
-              </label>
-              <input
-                id="inv-yield-qty"
-                type="number"
-                min="1"
-                value={details.yieldQuantity ?? "50"}
-                onChange={(e) => onUpdateDetail("yieldQuantity", e.target.value)}
-                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 tabular-nums text-sm font-semibold text-ink"
-              />
-            </div>
-          ) : (
-            <>
-              <div>
-                <label htmlFor="inv-sys-qty" className="block text-xs font-semibold text-ink">
-                  System Quantity on Hand
-                </label>
-                <input
-                  id="inv-sys-qty"
-                  type="number"
-                  value={details.systemQty ?? "206"}
-                  onChange={(e) => onUpdateDetail("systemQty", e.target.value)}
-                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 tabular-nums text-sm font-semibold text-ink"
-                />
-              </div>
-              <div>
-                <label htmlFor="inv-act-qty" className="block text-xs font-semibold text-ink">
-                  Actual Physical Count
-                </label>
-                <input
-                  id="inv-act-qty"
-                  type="number"
-                  value={details.actualQty ?? "200"}
-                  onChange={(e) => onUpdateDetail("actualQty", e.target.value)}
-                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 tabular-nums text-sm font-semibold text-ink"
-                />
-              </div>
-            </>
-          )}
-          <div>
-            <label htmlFor="inv-unit-cost" className="block text-xs font-semibold text-ink">
-              Weighted Unit Cost (₦)
-            </label>
-            <input
-              id="inv-unit-cost"
-              type="number"
-              min="0"
-              value={details.unitCost ?? "7600"}
-              onChange={(e) => onUpdateDetail("unitCost", e.target.value)}
-              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-borderInteractive bg-surface px-3 tabular-nums text-sm font-semibold text-ink"
-            />
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-borderSubtle bg-surfaceAlt px-4 py-3">
-          <div>
-            <p className="text-xs font-semibold text-ink">
-              {isAssembly
-                ? `Assembly Yield: +${yieldQty} finished units`
-                : `Stock Variance: ${deltaQty >= 0 ? `+${deltaQty}` : deltaQty} units`}
-            </p>
-            <p className="text-xs text-mutedInk">
-              IAS 2 cost impact automatically reflected in Inventory &amp; Shrinkage/BOM accounts.
-            </p>
-          </div>
-          <p className="nb-money-cell text-base font-semibold text-ink">
-            {formatNaira(totalImpact)}
-          </p>
-        </div>
-      </div>
-    );
-  }
 
   if (layout === "settlement") {
     const supportsDirectManualItems = typeId === "receive-money" || typeId === "payments";

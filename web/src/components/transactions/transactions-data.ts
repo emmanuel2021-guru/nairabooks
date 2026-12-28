@@ -1,4 +1,6 @@
 import type { PayrollLinePay } from "@/lib/payroll-batch-posting";
+import type { StockLineCount } from "@/lib/stock-count-posting";
+import type { BuildLine } from "@/lib/build-posting";
 
 export type TransactionPillarId =
   | "money-in"
@@ -148,6 +150,10 @@ export interface TransactionLineItem {
   readonly whtRatePct?: 0 | 2 | 5 | 10;
   /** Payroll batches: the staff member paid on this line and how their pay was worked out. */
   readonly pay?: PayrollLinePay;
+  /** Stock counts: what was counted for this line's item, and what it posts (stock-count-posting.ts). */
+  readonly count?: StockLineCount;
+  /** Builds: the part used, or the labour or other cost added, on this line (build-posting.ts). */
+  readonly build?: BuildLine;
   /** Journals: the job (and phase) this line belongs to; other documents are tagged as a whole. */
   readonly jobId?: string;
   readonly jobPhaseId?: string;
@@ -577,10 +583,10 @@ export const TRANSACTION_TYPES: readonly TransactionTypeMeta[] = [
     id: "assemblies",
     pillar: "ledger-stock",
     label: "Inventory Assemblies",
-    singularLabel: "Assembly Build",
+    singularLabel: "Build",
     sageReference: "Assemblies",
     simpleSummary: "Combine raw materials or components into finished sellable products.",
-    proSummary: "Consumes BOM raw-material SKUs and capitalizes finished goods at weighted cost.",
+    proSummary: "Takes parts out of stock at cost and brings in the finished item, with labour and other costs (IAS 2).",
     iconKey: "layers",
     tintBg: "bg-[#F3E8FF]",
     tintText: "text-[#6B21A8]",

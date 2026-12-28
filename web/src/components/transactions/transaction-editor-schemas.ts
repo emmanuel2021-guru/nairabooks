@@ -7,7 +7,6 @@ import { PO_PAYMENT_TERMS, PO_STATUS_OPTIONS } from "@/components/transactions/p
 export type EditorLayoutKind =
   | "line-items"
   | "settlement"
-  | "inventory-bom"
   | "reconcile-clear"
   | "workflow-note"
   | "deposit-slip"
@@ -303,6 +302,16 @@ export interface TransactionEditorBlueprint {
    * automatic reversal, a job per line and approval. Rules: journal-rules.ts.
    */
   readonly journalEntry?: boolean;
+  /**
+   * Stock count sheet: several items on one page, each with what the books show, what was counted
+   * and why it differs; approval, and a value before and after. Rules: stock-count-rules.ts.
+   */
+  readonly stockCount?: boolean;
+  /**
+   * Builds (assemblies): the item built and how many, the parts used, labour and other costs, saved
+   * recipes, taking an item apart again, and approval. One page in both modes. Rules: build-rules.ts.
+   */
+  readonly buildSheet?: boolean;
   /** The page heading, in place of "New <document>" / "Edit <document>". */
   readonly pageTitle?: string;
   /** A new cheque opened with ?reissueOf=<voided cheque id> is filled in from it (Write Checks). */
@@ -1405,49 +1414,85 @@ export const TRANSACTION_EDITOR_BLUEPRINTS: Record<
   },
   "inventory-adjustments": {
     typeId: "inventory-adjustments",
-    editorLayout: "inventory-bom",
-    counterpartyLabel: "Warehouse / SKU Adjusted",
-    counterpartyPlaceholder: "e.g. Ikeja Main Store Physical Stock Count",
-    counterpartySuggestions: ["Ikeja Main Store Physical Stock Count", "Lekki Depot Cold Room Count", "Apapa Yard Bulk Cement"],
-    referenceLabel: "Adjustment #",
-    defaultAccountOptions: ["5190 Inventory Shrinkage / Gain", "1300 Inventory Asset"],
-    defaultDebitAccount: "5190 Inventory Shrinkage / Gain",
-    defaultCreditAccount: "1300 Inventory Asset",
-    defaultPaymentMethod: "IAS 2 Count Adjustment",
-    paymentMethods: ["IAS 2 Count Adjustment", "Damaged / Spoilage Write-Off", "Opening Stock Correction"],
+    editorLayout: "settlement",
+    counterpartyLabel: "Where counted",
+    counterpartyPlaceholder: "e.g. Ikeja main store",
+    counterpartySuggestions: [],
+    freeTextCounterparty: true,
+    hideCounterpartyChips: true,
+    referenceLabel: "Count no.",
+    quietReferenceHint: true,
+    dateLabel: "Date counted",
+    hideDueDate: true,
+    defaultAccountOptions: [],
+    defaultDebitAccount: "Stock differences",
+    defaultCreditAccount: "Stock",
+    defaultPaymentMethod: "Stock count",
+    paymentMethods: [],
+    hidePaymentMethod: true,
     supportsVat: false,
     defaultVatEnabled: false,
     supportsWht: false,
     defaultWhtRatePct: 0,
-    simpleIntro: "Enter what your shelf count shows vs what the system had, and we adjust value automatically.",
-    fullIntro: "IAS 2 Inventory Adjustment posting stock count variance to 5190 Shrinkage / Gain.",
-    primaryActionLabel: "Post Stock Adjustment",
-    extraFields: [
-      { key: "adjustmentReason", label: "Count / Variance Reason", type: "text", placeholder: "e.g. Quarterly physical count variance", includeInSimple: true, tab: "details" },
-    ],
+    simpleIntro: "Count what is on the shelf, type it in, and the books are corrected to match.",
+    fullIntro: "Count what is on the shelf, type it in, and the books are corrected to match.",
+    primaryActionLabel: "Post stock count",
+    stockCount: true,
+    journalPreviewTitle: "The entry this makes",
+    jobPickerNote: "The loss or gain on this count goes into the job's profit.",
+    draftPostVoidButtons: true,
+    lockWhenPosted: true,
+    voidNeedsReason: true,
+    openSavedAfterCreate: true,
+    hideHeaderTotal: true,
+    documentNoun: "Stock count",
+    voidDescription:
+      "The count stays in the list marked Voided, and a reversing entry takes it out of the books. The stock goes back to what it was before the count. This can't be undone.",
+    voidReasonPlaceholder: "e.g. Counted the wrong store, typed 30 instead of 300",
+    documentAttachments: {
+      title: "Photos and signed count sheet",
+      chooseLabel: "Choose a photo or PDF that supports this count",
+      saveFirstNote: "Save the count first (as a draft or posted), then attach photos of damaged stock or the signed sheet.",
+    },
+    extraFields: [],
   },
   assemblies: {
     typeId: "assemblies",
-    editorLayout: "inventory-bom",
-    counterpartyLabel: "Finished Assembly / Bundle",
-    counterpartyPlaceholder: "e.g. Hospitality Welcome Kit Assembly",
-    counterpartySuggestions: ["Hospitality Welcome Kit Assembly", "Solar Inverter Starter Bundle", "Bakery 20kg Flour Mix"],
-    referenceLabel: "Assembly Build #",
-    defaultAccountOptions: ["1310 Finished Goods Inventory", "1300 Raw Components"],
-    defaultDebitAccount: "1310 Finished Goods Inventory",
-    defaultCreditAccount: "1300 Raw Components",
-    defaultPaymentMethod: "BOM Production Run",
-    paymentMethods: ["BOM Production Run", "Unbuild / Disassembly"],
+    editorLayout: "settlement",
+    counterpartyLabel: "Item built",
+    counterpartyPlaceholder: "",
+    counterpartySuggestions: [],
+    hideCounterpartyChips: true,
+    referenceLabel: "Build no.",
+    quietReferenceHint: true,
+    dateLabel: "Date built",
+    hideDueDate: true,
+    defaultAccountOptions: [],
+    defaultDebitAccount: "Stock",
+    defaultCreditAccount: "Stock",
+    defaultPaymentMethod: "Build",
+    paymentMethods: [],
+    hidePaymentMethod: true,
     supportsVat: false,
     defaultVatEnabled: false,
     supportsWht: false,
     defaultWhtRatePct: 0,
-    simpleIntro: "Build finished products from raw materials and move cost cleanly into finished stock.",
-    fullIntro: "BOM Assembly build consuming component stock and capitalizing finished unit cost.",
-    primaryActionLabel: "Post Assembly Build",
-    extraFields: [
-      { key: "finishedSku", label: "Finished Product SKU", type: "text", placeholder: "e.g. KIT-WELCOME-50", includeInSimple: true, tab: "details" },
-    ],
+    simpleIntro: "Turn parts from your stock into a finished item.",
+    fullIntro: "Turn parts from your stock into a finished item.",
+    primaryActionLabel: "Post build",
+    buildSheet: true,
+    journalPreviewTitle: "The entry this makes",
+    jobPickerNote: "Parts lost by accident count as a cost of the job. Labour moved into stock comes off it until the item is sold.",
+    draftPostVoidButtons: true,
+    lockWhenPosted: true,
+    voidNeedsReason: true,
+    openSavedAfterCreate: true,
+    hideHeaderTotal: true,
+    documentNoun: "Build",
+    voidDescription:
+      "The build stays in the list marked Voided, and a reversing entry takes it out of the books. The parts go back into stock and the finished items come out. This can't be undone.",
+    voidReasonPlaceholder: "e.g. Typed 100 instead of 10, wrong item",
+    extraFields: [],
   },
 
   // 6. Follow-Ups & System

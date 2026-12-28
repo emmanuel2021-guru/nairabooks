@@ -25,6 +25,26 @@ import {
   staffPayLines,
   type PayrollLinePay,
 } from "@/lib/payroll-batch-posting";
+import {
+  countDelta,
+  isStockCountAwaitingApproval,
+  isStockCountSheet,
+  stockCountReason,
+  type StockLineCount,
+} from "@/lib/stock-count-posting";
+import {
+  BUILD_FINISHED_KEY,
+  apartShares,
+  buildPartKey,
+  buildQuantity,
+  buildSequence,
+  isBuildAwaitingApproval,
+  isBuildSheet,
+  isTakingApart,
+  lostKobo,
+  partTotal,
+  type BuildLine,
+} from "@/lib/build-posting";
 
 // ---------------------------------------------------------------------------------------
 // Input shapes (structural, so both the client record type and raw JSON fit)
@@ -58,6 +78,10 @@ export interface PostingLineInput {
   readonly supplier?: string;
   /** Payroll batches: the staff member paid on this line and how their pay was worked out. */
   readonly pay?: PayrollLinePay;
+  /** Stock counts: what was counted for this line's item, and what it posts (stock-count-posting.ts). */
+  readonly count?: StockLineCount;
+  /** Builds: the part used, or the labour or other cost added, on this line (build-posting.ts). */
+  readonly build?: BuildLine;
   /** Journals: the job (and phase) this line belongs to. */
   readonly jobId?: string;
   readonly jobPhaseId?: string;
@@ -79,6 +103,8 @@ export interface PostingTransactionInput {
   readonly details?: Readonly<Record<string, string>>;
   /** How it was paid; on a credit memo, how the credit is given (creditMemoKind). */
   readonly paymentMethod?: string;
+  /** Saved records: already in the books. */
+  readonly isPostedToLedger?: boolean;
 }
 
 export interface PostingChartAccount {
@@ -201,7 +227,9 @@ export function isPostingTransaction(tx: Pick<PostingTransactionInput, "typeId" 
     !isPaymentAwaitingApproval(tx) &&
     !isTicketAwaitingApproval(tx) &&
     !isPayrollAwaitingApproval(tx) &&
-    !isJournalAwaitingApproval(tx)
+    !isJournalAwaitingApproval(tx) &&
+    !isStockCountAwaitingApproval(tx) &&
+    !isBuildAwaitingApproval(tx)
   );
 }
 
@@ -522,6 +550,10 @@ export function payslipProblem(details: Readonly<Record<string, string>> = {}): 
   return null;
 }
 
+/**
+ * The sample figures the stock count and assembly forms used to open with. A record already in the
+ * books without its own figures was posted with these, so it is still read that way; nothing new is.
+ */
 export const STOCK_COUNT_DEFAULTS = {
   systemQty: "206",
   actualQty: "200",
@@ -539,14 +571,39 @@ export interface StockCountResult {
 export function computeStockCount(
   typeId: string,
   details: Readonly<Record<string, string>> = {},
+  /** The record is already in the books: figures it doesn't have were the form's samples. */
+  alreadyPosted = false,
 ): StockCountResult {
-  const unitCost = toAmount(details.unitCost ?? STOCK_COUNT_DEFAULTS.unitCost);
-  const deltaQty =
-    typeId === "assemblies"
-      ? toAmount(details.yieldQuantity ?? STOCK_COUNT_DEFAULTS.yieldQuantity)
-      : toAmount(details.actualQty ?? STOCK_COUNT_DEFAULTS.actualQty) -
-        toAmount(details.systemQty ?? STOCK_COUNT_DEFAULTS.systemQty);
+  const figure = (key: keyof typeof STOCK_COUNT_DEFAULTS) =>
+    toAmount(details[key] ?? (alreadyPosted ? STOCK_COUNT_DEFAULTS[key] : 0));
+  const unitCost = figure("unitCost");
+  const deltaQty = typeId === "assemblies" ? figure("yieldQuantity") : figure("actualQty") - figure("systemQty");
   return { deltaQty, unitCost, value: Math.abs(deltaQty) * unitCost };
+}
+
+/** The key a stock count line's cost is kept under (InventoryCosting.costs, transactionCosts). */
+export function stockCountKey(lineIndex: number): string {
+  return `count-${lineIndex}`;
+}
+
+interface StockCountEntry {
+  readonly key: string;
+  readonly itemId?: string;
+  readonly deltaQty: number;
+  readonly unitCost: number;
+  /** Today's count sheets only. */
+  readonly count?: StockLineCount;
+}
+
+/** What a stock count or assembly changes: a line per item on a count sheet, one item on older records. */
+function stockCountEntries(tx: PostingTransactionInput): StockCountEntry[] {
+  if (isStockCountSheet(tx)) {
+    return (tx.lineItems ?? []).flatMap((l, i) =>
+      l.count ? [{ key: stockCountKey(i), itemId: l.itemId, deltaQty: countDelta(l.count), unitCost: l.count.unitCostNgn, count: l.count }] : [],
+    );
+  }
+  const { deltaQty, unitCost } = computeStockCount(tx.typeId, tx.details, tx.isPostedToLedger === true);
+  return [{ key: stockCountKey(0), itemId: tx.details?.itemId, deltaQty, unitCost }];
 }
 
 /** The unit cost typed on the item: the cost of its opening quantity and the suggested purchase price. */
@@ -592,11 +649,19 @@ export function stockMovementsFor(
       moves.push({ itemId: item.id, quantity: sign * qty });
     }
   }
-  if (tx.typeId === "inventory-adjustments" || tx.typeId === "assemblies") {
-    const itemId = tx.details?.itemId;
-    if (itemId && byId.has(itemId)) {
-      const { deltaQty } = computeStockCount(tx.typeId, tx.details);
-      if (deltaQty !== 0) moves.push({ itemId, quantity: deltaQty });
+  if (isBuildSheet(tx)) {
+    // Built: the finished item comes in and its parts go out. Taken apart: the other way round.
+    const direction = isTakingApart(tx.details) ? -1 : 1;
+    const made = buildQuantity(tx.details);
+    const finishedId = tx.details?.itemId;
+    if (finishedId && byId.has(finishedId) && made > 0) moves.push({ itemId: finishedId, quantity: direction * made });
+    for (const { itemId, build } of tx.lineItems ?? []) {
+      const used = build ? partTotal(build) : 0;
+      if (itemId && byId.has(itemId) && used > 0) moves.push({ itemId, quantity: -direction * used });
+    }
+  } else if (tx.typeId === "inventory-adjustments" || tx.typeId === "assemblies") {
+    for (const { itemId, deltaQty } of stockCountEntries(tx)) {
+      if (itemId && byId.has(itemId) && deltaQty !== 0) moves.push({ itemId, quantity: deltaQty });
     }
   }
   return moves;
@@ -716,9 +781,46 @@ export interface InventoryCosting {
   /**
    * Cost (naira) each transaction moved, keyed `${index}:${lineIndex}` where index is the
    * transaction's position in the list given and lineIndex its active-line index
-   * ("count" for stock counts and assemblies).
+   * (stockCountKey for stock counts and assemblies).
    */
   readonly costs: ReadonlyMap<string, number>;
+}
+
+/**
+ * Moves a build's stock through the cost pools and returns what each part, and the finished items,
+ * cost in kobo. A finished item costs its parts (normal waste included) plus labour and other costs;
+ * parts lost by accident are left out, because they are an expense (IAS 2.10-16).
+ */
+function moveBuildStock(tx: PostingTransactionInput, pools: ReadonlyMap<string, CostPool>): Map<string, number> {
+  const moved = new Map<string, number>();
+  const made = buildQuantity(tx.details);
+  const finished = pools.get(tx.details?.itemId ?? "");
+  if (!finished || made === 0) return moved;
+  const parts = (tx.lineItems ?? []).flatMap((l, i) => {
+    const pool = l.itemId ? pools.get(l.itemId) : undefined;
+    const qty = l.build ? partTotal(l.build) : 0;
+    return l.build && pool && pool !== finished && qty > 0 ? [{ key: buildPartKey(i), build: l.build, pool, qty }] : [];
+  });
+  if (isTakingApart(tx.details)) {
+    const cost = toKobo(finished.issue(made));
+    const shares = apartShares(cost, parts.map((p) => toKobo(p.qty * p.pool.unitCost())));
+    parts.forEach((p, i) => {
+      p.pool.receive(p.qty, shares[i]! / 100 / p.qty);
+      moved.set(p.key, shares[i]!);
+    });
+    moved.set(BUILD_FINISHED_KEY, cost);
+    return moved;
+  }
+  let cost = 0;
+  for (const p of parts) {
+    const used = toKobo(p.pool.issue(p.qty));
+    moved.set(p.key, used);
+    cost += used - lostKobo(p.build, used);
+  }
+  for (const l of tx.lineItems ?? []) if (l.build?.kind === "cost") cost += toKobo(l.build.amountNgn);
+  finished.receive(made, cost / 100 / made);
+  moved.set(BUILD_FINISHED_KEY, cost);
+  return moved;
 }
 
 /**
@@ -740,10 +842,22 @@ export function runInventoryCosting(
     pools.set(item.id, pool);
   }
   const costs = new Map<string, number>();
+  // On a day something was built, that day's purchases come first (the parts), then the builds in the
+  // order they were made, then sales (of what was built). Other days keep the order they were saved in.
+  const buildDays = new Set(transactions.filter((tx) => isBuildSheet(tx) && isPostingTransaction(tx)).map((tx) => tx.date));
+  const placeInDay = (tx: PostingTransactionInput) => {
+    // A count sheet is what was on the shelf at the end of its day: after that day's buying and selling.
+    if (isStockCountSheet(tx)) return 3;
+    if (!buildDays.has(tx.date)) return 0;
+    if (isBuildSheet(tx)) return 1;
+    return STOCK_DIRECTION[tx.typeId] === -1 ? 2 : 0;
+  };
+  const buildOrder = (a: PostingTransactionInput, b: PostingTransactionInput) =>
+    isBuildSheet(a) && isBuildSheet(b) ? buildSequence(a.id) - buildSequence(b.id) : 0;
   const order = transactions
     .map((tx, index) => ({ tx, index }))
     .filter(({ tx }) => isPostingTransaction(tx))
-    .sort((a, b) => (a.tx.date < b.tx.date ? -1 : a.tx.date > b.tx.date ? 1 : a.index - b.index));
+    .sort((a, b) => (a.tx.date < b.tx.date ? -1 : a.tx.date > b.tx.date ? 1 : placeInDay(a.tx) - placeInDay(b.tx) || buildOrder(a.tx, b.tx) || a.index - b.index));
 
   for (const { tx, index } of order) {
     const sign = STOCK_DIRECTION[tx.typeId];
@@ -775,15 +889,18 @@ export function runInventoryCosting(
         }
       });
     }
-    if (tx.typeId === "inventory-adjustments" || tx.typeId === "assemblies") {
-      const pool = tx.details?.itemId ? pools.get(tx.details.itemId) : undefined;
-      if (!pool) continue;
-      const count = computeStockCount(tx.typeId, tx.details);
-      if (count.deltaQty > 0) {
-        pool.receive(count.deltaQty, count.unitCost);
-        costs.set(`${index}:count`, count.value);
-      } else if (count.deltaQty < 0) {
-        costs.set(`${index}:count`, pool.issue(-count.deltaQty));
+    if (isBuildSheet(tx)) {
+      for (const [key, kobo] of moveBuildStock(tx, pools)) costs.set(`${index}:${key}`, kobo / 100);
+    } else if (tx.typeId === "inventory-adjustments" || tx.typeId === "assemblies") {
+      for (const { key, itemId, deltaQty, unitCost } of stockCountEntries(tx)) {
+        const pool = itemId ? pools.get(itemId) : undefined;
+        if (!pool) continue;
+        if (deltaQty > 0) {
+          pool.receive(deltaQty, unitCost);
+          costs.set(`${index}:${key}`, deltaQty * unitCost);
+        } else if (deltaQty < 0) {
+          costs.set(`${index}:${key}`, pool.issue(-deltaQty));
+        }
       }
     }
   }
@@ -799,11 +916,11 @@ export function runInventoryCosting(
  * The costs one transaction moves, worked out from the transactions before it. `history`
  * may contain the transaction itself (matched by id); it is costed in its date order.
  */
-function costsForTransaction(
+export function transactionCosts(
   tx: PostingTransactionInput,
   items: readonly PostingStockItem[],
   history: readonly PostingTransactionInput[],
-): (lineKey: number | "count") => number | undefined {
+): (lineKey: number | string) => number | undefined {
   const at = tx.id ? history.findIndex((h) => h.id === tx.id) : -1;
   const list = at >= 0 ? history.map((h, i) => (i === at ? tx : h)) : [...history, tx];
   const index = at >= 0 ? at : list.length - 1;
@@ -858,6 +975,9 @@ type Role =
   | "rawMaterials"
   | "finishedGoods"
   | "inventoryVariance"
+  | "stockWriteOff"
+  | "stockTheft"
+  | "ownerDrawings"
   | "openingEquity";
 
 interface RoleRule {
@@ -870,6 +990,9 @@ interface RoleRule {
   readonly match?: (a: PostingChartAccount) => boolean;
   readonly create: NewAccountSpec;
 }
+
+/** Accounts for stock written off (never the usual account for an ordinary expense). */
+const STOCK_LOSS = /(stock|inventory).*(written|write).?off|(damaged|spoil(ed|t)|expired).*(stock|inventory|goods)/i;
 
 const nameIs = (re: RegExp) => (a: PostingChartAccount) => re.test(a.name);
 
@@ -1002,6 +1125,21 @@ const ROLE_RULES: Readonly<Record<Role, RoleRule>> = {
     match: (a) => a.category === "EXPENSE" && /shrinkage|stock variance|inventory (loss|gain)/i.test(a.name),
     create: { code: "5190", name: "Inventory Shrinkage & Count Variance", category: "EXPENSE", ifrsTag: "COST_OF_SALES" },
   },
+  stockWriteOff: {
+    codes: ["5195"],
+    match: (a) => a.category === "EXPENSE" && STOCK_LOSS.test(a.name) && !/theft|stolen/i.test(a.name),
+    create: { code: "5195", name: "Stock Written Off (Damaged & Expired)", category: "EXPENSE", ifrsTag: "COST_OF_SALES" },
+  },
+  stockTheft: {
+    codes: ["5196"],
+    match: (a) => a.category === "EXPENSE" && /theft|stolen/i.test(a.name),
+    create: { code: "5196", name: "Stock Lost to Theft", category: "EXPENSE", ifrsTag: "COST_OF_SALES" },
+  },
+  ownerDrawings: {
+    codes: ["3200"],
+    match: (a) => a.category === "EQUITY" && /drawing/i.test(a.name),
+    create: { code: "3200", name: "Owner Drawings", category: "EQUITY", ifrsTag: "OTHER_RESERVES" },
+  },
   salaries: {
     codes: ["6110"],
     match: (a) => a.category === "EXPENSE" && /salar|payroll|wage/i.test(a.name),
@@ -1033,7 +1171,8 @@ const ROLE_RULES: Readonly<Record<Role, RoleRule>> = {
     codes: [],
     match: (a) =>
       a.category === "EXPENSE" &&
-      !/cost of goods|cogs|depreciation|salar|payroll|wage|shrinkage/i.test(a.name),
+      !/cost of goods|cogs|depreciation|salar|payroll|wage|shrinkage|stock lost/i.test(a.name) &&
+      !STOCK_LOSS.test(a.name),
     create: { code: "6900", name: "General Operating Expenses", category: "EXPENSE", ifrsTag: "ADMINISTRATIVE_EXPENSES" },
   },
 };
@@ -1379,7 +1518,12 @@ export function computeRecordTotals(tx: PostingTransactionInput): RecordTotals {
     return { subtotal: gross, vatAmount: 0, whtAmount: 0, grandTotal: gross, isBalanced: true };
   }
   if (tx.typeId === "inventory-adjustments" || tx.typeId === "assemblies") {
-    const { value } = computeStockCount(tx.typeId, tx.details);
+    const value = isBuildSheet(tx)
+      ? // What the finished items cost, as worked out with the parts (build-costing.ts).
+        toKobo(toAmount(tx.details?.buildValueNgn ?? 0)) / 100
+      : isStockCountSheet(tx)
+      ? (tx.lineItems ?? []).reduce((s, l) => s + toKobo(l.count?.valueNgn ?? 0), 0) / 100
+      : computeStockCount(tx.typeId, tx.details, tx.isPostedToLedger === true).value;
     return { subtotal: value, vatAmount: 0, whtAmount: 0, grandTotal: value, isBalanced: true };
   }
   if (tx.typeId === "general-journal") {
@@ -1444,6 +1588,12 @@ export function buildPostingPlan(tx: PostingTransactionInput, options: BuildPost
   if (isJournalAwaitingApproval(tx)) {
     return { kind: "skip", reason: "This journal posts once it is approved.", stockMovements };
   }
+  if (isStockCountAwaitingApproval(tx)) {
+    return { kind: "skip", reason: "This stock count posts once it is approved.", stockMovements };
+  }
+  if (isBuildAwaitingApproval(tx)) {
+    return { kind: "skip", reason: "This build posts once it is approved.", stockMovements };
+  }
   if (NON_POSTING_STATUSES.has(tx.status ?? "Posted")) {
     return { kind: "skip", reason: `${tx.status} records are not posted to the ledger.`, stockMovements };
   }
@@ -1466,7 +1616,7 @@ export function buildPostingPlan(tx: PostingTransactionInput, options: BuildPost
     return acc.has(code) ? code : acc.role(role);
   };
   const lineQty = (line: PostingLineInput) => Math.max(0, toAmount(line.quantity ?? 1));
-  const movedCost = costsForTransaction(tx, items, options.history ?? []);
+  const movedCost = transactionCosts(tx, items, options.history ?? []);
   /** IAS 2 cost (kobo) of the stock a line moves. */
   const lineCost = (lineIndex: number, line: PostingLineInput, item: PostingStockItem): number =>
     toKobo(movedCost(lineIndex) ?? lineQty(line) * stockItemUnitCost(item));
@@ -1949,23 +2099,69 @@ export function buildPostingPlan(tx: PostingTransactionInput, options: BuildPost
       break;
     }
     case "inventory-adjustments": {
-      const count = computeStockCount(tx.typeId, tx.details);
-      const item = tx.details?.itemId ? itemsById.get(tx.details.itemId) : undefined;
-      const inv = item ? itemAccount(item, "glInventoryAcct", "inventory") : acc.role("inventory");
-      // A shortage leaves at the item's IAS 2 cost; a gain comes in at the counted unit cost.
-      const value = toKobo(count.deltaQty < 0 ? (movedCost("count") ?? count.value) : count.value);
-      const memo = `Stock count ${count.deltaQty < 0 ? "shortage" : "gain"} - ${ref} (${party})`;
-      if (count.deltaQty < 0) {
-        j.debit(acc.role("inventoryVariance"), value, memo);
-        j.credit(inv, value, memo);
-      } else {
-        j.debit(inv, value, memo);
-        j.credit(acc.role("inventoryVariance"), value, memo);
+      for (const e of stockCountEntries(tx)) {
+        const item = e.itemId ? itemsById.get(e.itemId) : undefined;
+        const inv = item ? itemAccount(item, "glInventoryAcct", "inventory") : acc.role("inventory");
+        const short = e.deltaQty < 0;
+        // A shortage leaves at the item's IAS 2 cost; a gain comes in at the cost given for it.
+        const atCost = Math.abs(e.deltaQty) * e.unitCost;
+        const value = toKobo(short ? (movedCost(e.key) ?? atCost) : atCost);
+        if (value === 0) continue;
+        const reason = stockCountReason(e.count?.reason);
+        const other = acc.role(reason.account);
+        const memo = e.count
+          ? `${reason.label}: ${Math.abs(e.deltaQty)} ${item?.name ?? "units"} ${short ? "short" : "over"} - ${ref}`
+          : `Stock count ${short ? "shortage" : "gain"} - ${ref} (${party})`;
+        j.debit(short ? other : inv, value, memo);
+        j.credit(short ? inv : other, value, memo);
+      }
+      // A count that agrees with the books is still worth keeping; it has nothing to post.
+      if (isStockCountSheet(tx) && j.totals().debit === 0) {
+        return { kind: "skip", reason: "The count changes no value, so there is nothing to post.", stockMovements };
       }
       break;
     }
     case "assemblies": {
-      const count = computeStockCount(tx.typeId, tx.details);
+      if (isBuildSheet(tx)) {
+        const made = tx.details?.itemId ? itemsById.get(tx.details.itemId) : undefined;
+        if (!made) return { kind: "error", message: "Pick the item you built." };
+        const apart = isTakingApart(tx.details);
+        const finishedCost = toKobo(movedCost(BUILD_FINISHED_KEY) ?? 0);
+        const finishedAccount = itemAccount(made, "glInventoryAcct", "inventory");
+        const what = `${buildQuantity(tx.details)} ${made.name}`;
+        // Parts lost by accident, or what a finished item cost beyond the parts got back from it.
+        let lost = apart ? finishedCost : 0;
+        if (apart) j.credit(finishedAccount, finishedCost, `Taken apart: ${what} - ${ref}`);
+        else j.debit(finishedAccount, finishedCost, `Built: ${what} - ${ref}`);
+        for (const [i, line] of (tx.lineItems ?? []).entries()) {
+          if (!line.build) continue;
+          if (line.build.kind === "cost") {
+            const code = parseAccountCode(line.accountCode);
+            const label = line.description?.trim() || "Other cost";
+            // Only money already recorded as an expense moves into stock; cash never moves here.
+            if (!acc.has(code) || acc.category(code) !== "EXPENSE") {
+              return { kind: "error", message: `${label}: pick the expense account it was recorded in.` };
+            }
+            if (!apart) j.credit(code, toKobo(line.build.amountNgn), `${label} moved into stock - ${ref}`);
+            continue;
+          }
+          const part = line.itemId ? itemsById.get(line.itemId) : undefined;
+          if (!part) continue;
+          const value = toKobo(movedCost(buildPartKey(i)) ?? 0);
+          const partAccount = itemAccount(part, "glInventoryAcct", "inventory");
+          if (apart) {
+            j.debit(partAccount, value, `Got back: ${partTotal(line.build)} ${part.name} - ${ref}`);
+            lost -= value;
+          } else {
+            j.credit(partAccount, value, `Used: ${partTotal(line.build)} ${part.name} - ${ref}`);
+            lost += lostKobo(line.build, value);
+          }
+        }
+        if (lost > 0) j.debit(acc.role("stockWriteOff"), lost, `${apart ? "Cost not recovered" : "Parts lost by accident"} - ${ref}`);
+        break;
+      }
+      // Older builds: one typed cost, moved from raw materials to finished goods as it always was.
+      const count = computeStockCount(tx.typeId, tx.details, tx.isPostedToLedger === true);
       const fg = acc.role("finishedGoods");
       const rm = acc.role("rawMaterials");
       const value = toKobo(count.value);

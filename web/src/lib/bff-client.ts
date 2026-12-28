@@ -28,6 +28,8 @@ import {
   type PostingStockItem,
   type PostingTransactionInput,
 } from "@/lib/posting-rules";
+import { stockCountPostProblem } from "@/lib/stock-count-costing";
+import { buildPostProblem } from "@/lib/build-costing";
 import type {
   AccountCategory,
   BankReconciliationReport,
@@ -2062,6 +2064,16 @@ export async function postStandardTransactionViaBff(
       history: transactionsForWorkspace(targetWs),
       documentControlAccount: (docId, side) => documentControlAccount(state, docId, side),
     });
+  // Stock counts and builds: complete, and still true of today's stock (stock-count-costing.ts, build-costing.ts).
+  const stockCheck = [
+    { ...(tx as object), typeId, reference, date: postingDate } as PostingTransactionInput,
+    stockItemsForWorkspace(targetWs),
+    transactionsForWorkspace(targetWs),
+  ] as const;
+  const countProblem = stockCountPostProblem(...stockCheck) ?? buildPostProblem(...stockCheck);
+  if (countProblem) {
+    return { status: countProblem.code === "STOCK_CHANGED" ? 409 : 422, body: validationError(countProblem.message, "lineItems") };
+  }
   let plan = planFor(reference);
 
   if (plan.kind === "error") {

@@ -2,8 +2,8 @@
 
 /**
  * Saving a document that a second person may have to approve: shared by payroll batches
- * (usePayrollBatchEditor.ts), single payslips (usePayslipEditor.ts) and journals
- * (useJournalEditor.ts, with /api/journals/approve). Posting asks the server
+ * (usePayrollBatchEditor.ts), single payslips (usePayslipEditor.ts), journals (useJournalEditor.ts,
+ * with /api/journals/approve), stock counts (useStockCountEditor.ts) and builds (useBuildEditor.ts). Posting asks the server
  * first (/api/payroll/approve): nobody paid twice, nobody approving their own, approval limits.
  */
 import { useEffect, useState } from "react";
@@ -18,6 +18,8 @@ export interface PreparedPayrollSave {
   /** Replaces the usual "Posted …" message. */
   readonly banner?: string;
   readonly error?: string;
+  /** The server's code for the error, when it gave one. */
+  readonly errorCode?: string;
 }
 
 /** The signed-in member: stamped on payroll submitted for approval. */
@@ -52,7 +54,7 @@ export async function preparePayrollSave(input: {
   readonly me: TicketUser | null;
   /** Posted, voided or waiting for approval: only an approval may post it. */
   readonly locked: boolean;
-  /** "batch", "payslip" or "journal". */
+  /** "batch", "payslip", "journal", "stock count" or "build". */
   readonly noun: string;
   /** Who is asked: payroll, unless another document brings its own check. */
   readonly endpoint?: string;
@@ -79,7 +81,10 @@ export async function preparePayrollSave(input: {
       const why = data && typeof data.message === "string" ? data.message : `HTTP ${res.status}`;
       // Above the preparer's own limit: it is saved for someone with a higher one.
       if (action !== "approve" && data?.code === "APPROVAL_LIMIT_EXCEEDED") return waiting(why);
-      return { error: `This ${noun} wasn't ${action === "approve" ? "approved" : "posted"}: ${why}` };
+      return {
+        error: `This ${noun} wasn't ${action === "approve" ? "approved" : "posted"}: ${why}`,
+        ...(typeof data?.code === "string" ? { errorCode: data.code } : {}),
+      };
     }
     return {
       record: {

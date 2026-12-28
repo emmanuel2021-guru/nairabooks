@@ -5,6 +5,9 @@
  * forms, Enter-to-move and tests work as before); the browser's own calendar icon is hidden and
  * this button opens a calendar drawn with the --nb-* tokens. Rules: calendar-rules.ts.
  *
+ * On a touch screen, tapping a date input would open the phone's own calendar on top of ours, so
+ * there the box is read-only and a tap on it opens (or closes) our calendar instead.
+ *
  * Keys in the calendar: arrows move a day/week, Home/End the week's ends, Page Up/Down a month
  * (with Shift a year), Enter or Space picks, Escape closes.
  */
@@ -37,7 +40,22 @@ const NAV_BUTTON =
 const FOOTER_BUTTON =
   "inline-flex min-h-[36px] items-center rounded-full px-3 text-sm font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[rgb(var(--nb-focus-ring))]";
 
+/** True on phones and tablets (a finger is the main pointer). False until mounted. */
+function useTouchScreen(): boolean {
+  const [touch, setTouch] = React.useState(false);
+  React.useEffect(() => {
+    const query = window.matchMedia?.("(pointer: coarse)");
+    if (!query) return;
+    const update = () => setTouch(query.matches);
+    update();
+    query.addEventListener?.("change", update);
+    return () => query.removeEventListener?.("change", update);
+  }, []);
+  return touch;
+}
+
 export function DateField({ id, value, onChange, className = "", wrapperClassName = "", ...rest }: DateFieldProps) {
+  const touch = useTouchScreen();
   const [open, setOpen] = React.useState(false);
   const [above, setAbove] = React.useState(false);
   const [alignLeft, setAlignLeft] = React.useState(false);
@@ -63,6 +81,11 @@ export function DateField({ id, value, onChange, className = "", wrapperClassNam
     // Line up with the box's left edge when right-aligning would run off the left of the screen.
     setAlignLeft(rect ? rect.right - 296 < 8 : false);
     setOpen(true);
+  }
+
+  function toggleCalendar() {
+    if (open) close(true);
+    else openCalendar();
   }
 
   function pick(iso: string) {
@@ -118,6 +141,8 @@ export function DateField({ id, value, onChange, className = "", wrapperClassNam
         type="date"
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        readOnly={touch}
+        onClick={touch ? toggleCalendar : undefined}
         aria-describedby={rest["aria-describedby"]}
         className={`${className} pr-12`}
       />
@@ -127,7 +152,7 @@ export function DateField({ id, value, onChange, className = "", wrapperClassNam
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? popupId : undefined}
-        onClick={() => (open ? close(true) : openCalendar())}
+        onClick={toggleCalendar}
         className="absolute right-1 top-1/2 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-mutedInk transition hover:bg-surfaceAlt hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-[rgb(var(--nb-focus-ring))]"
       >
         <CalendarDays className="h-4 w-4" aria-hidden="true" />

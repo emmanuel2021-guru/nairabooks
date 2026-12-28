@@ -220,6 +220,10 @@ export function RecordSearchField({
         }}
         onKeyDown={onKeyDown}
         onBlur={onBlur}
+        // With the full list open, a tap on the box closes it, as on the chevron.
+        onClick={() => {
+          if (isOpen && showAll) close();
+        }}
         placeholder={placeholder ?? emptyLabel}
         className={`${className} pr-10`}
       />

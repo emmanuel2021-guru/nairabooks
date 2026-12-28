@@ -188,6 +188,10 @@ export function LineDescriptionField({
         }}
         onKeyDown={onKeyDown}
         onBlur={close}
+        // With the full list open, a tap on the box closes it, as on the chevron.
+        onClick={() => {
+          if (isOpen && showAll) close();
+        }}
         placeholder={placeholder}
         className={`${className} pr-10`}
       />

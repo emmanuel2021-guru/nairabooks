@@ -146,4 +146,32 @@ describe("DateField", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(onPick).not.toHaveBeenCalled();
   });
+
+  it("on a phone, tapping the date uses our calendar only, and a second tap closes it", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: coarse)", media: query }));
+    try {
+      const onPick = vi.fn();
+      render(<Harness onPick={onPick} />);
+      const box = screen.getByLabelText("Posting Date") as HTMLInputElement;
+      // Read-only is what stops the phone opening its own calendar.
+      expect(box.readOnly).toBe(true);
+      fireEvent.click(box);
+      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+      fireEvent.click(box);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      fireEvent.click(box);
+      fireEvent.click(screen.getByRole("button", { name: /Monday 28 December 2026/ }));
+      expect(onPick).toHaveBeenLastCalledWith("2026-12-28");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("with a mouse, clicking the date is for typing and leaves the calendar closed", () => {
+    render(<Harness />);
+    const box = screen.getByLabelText("Posting Date") as HTMLInputElement;
+    expect(box.readOnly).toBe(false);
+    fireEvent.click(box);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
 });

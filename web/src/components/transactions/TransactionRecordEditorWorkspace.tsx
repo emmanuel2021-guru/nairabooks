@@ -674,6 +674,18 @@ function TransactionRecordEditorForm({
   }, [errorBanner]);
 
   const [counterpartySearchOpen, setCounterpartySearchOpen] = useState(false);
+  const counterpartyPickerRef = useRef<HTMLDivElement>(null);
+  /** Whether the list was already open when the box was pressed: that tap closes it. */
+  const counterpartyOpenOnPress = useRef(false);
+  // A tap anywhere else closes the list.
+  useEffect(() => {
+    if (!counterpartySearchOpen) return;
+    const onPointer = (e: PointerEvent) => {
+      if (!counterpartyPickerRef.current?.contains(e.target as Node)) setCounterpartySearchOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointer);
+    return () => document.removeEventListener("pointerdown", onPointer);
+  }, [counterpartySearchOpen]);
 
   // New transactions can't be raised for inactive records, and prospects only get quotes.
   const selectableCounterparties = useMemo(
@@ -4312,6 +4324,7 @@ function TransactionRecordEditorForm({
                 )}
               </div>
               <div
+                ref={counterpartyPickerRef}
                 className="relative mt-1.5"
                 onKeyDown={(e) => {
                   if (e.key === "Escape" && counterpartySearchOpen) {
@@ -4332,6 +4345,13 @@ function TransactionRecordEditorForm({
                     setCounterpartySearchOpen(true);
                   }}
                   onFocus={() => setCounterpartySearchOpen(true)}
+                  onPointerDown={() => {
+                    counterpartyOpenOnPress.current = counterpartySearchOpen;
+                  }}
+                  onClick={() => {
+                    setCounterpartySearchOpen(!counterpartyOpenOnPress.current);
+                    counterpartyOpenOnPress.current = false;
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Escape") setCounterpartySearchOpen(false);
                     if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;

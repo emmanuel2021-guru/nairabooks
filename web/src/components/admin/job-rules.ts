@@ -113,6 +113,8 @@ export function jobEstimatedCost(details: Details): number {
 
 export interface JobTaggedTransaction {
   readonly id: string;
+  /** Journals tag each line to its own job instead of the whole document. */
+  readonly lineItems?: readonly { readonly jobId?: string; readonly jobPhaseId?: string }[];
   readonly details?: Readonly<Record<string, string>>;
 }
 
@@ -121,6 +123,9 @@ export interface JobMovement {
   readonly code: string;
   readonly debit: number;
   readonly credit: number;
+  /** The line's own job, when it has one: it counts there, whatever the document is tagged to. */
+  readonly jobId?: string;
+  readonly jobPhaseId?: string;
 }
 
 export interface JobActuals {
@@ -168,7 +173,7 @@ export function jobActuals(
   const byPhase: Record<string, { revenue: number; cost: number }> = {};
   const posted = new Set<string>();
   for (const m of movements) {
-    const phase = phaseOf.get(m.txId);
+    const phase = m.jobId ? (m.jobId === jobId ? (m.jobPhaseId ?? NO_PHASE) : undefined) : phaseOf.get(m.txId);
     if (phase === undefined) continue;
     const role = accountRole(m.code, accounts);
     if (!role) continue;
@@ -191,7 +196,7 @@ export function jobActuals(
 
 /** Transactions tagged to the job, posted or not (a job in use can't be removed). */
 export function jobTransactionCount(jobId: string, transactions: readonly JobTaggedTransaction[]): number {
-  return transactions.filter((t) => t.details?.jobId === jobId).length;
+  return transactions.filter((t) => t.details?.jobId === jobId || t.lineItems?.some((l) => l.jobId === jobId)).length;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -334,24 +339,39 @@ export function jobChoicesFor(
     .sort((a, b) => a.code.localeCompare(b.code));
 }
 
-/** Why a transaction's job tag is wrong, or null when it is fine. */
-export function transactionJobIssue(
-  tx: { readonly typeId: string; readonly counterpartyId?: string; readonly details?: Readonly<Record<string, string>> },
-  records: readonly AdminRecord[],
-): string | null {
-  const jobId = tx.details?.jobId;
+/** Why one job (and phase) tag is wrong, or null when it is fine. */
+function jobTagIssue(jobId: string | undefined, phaseId: string | undefined, records: readonly AdminRecord[], what: string): string | null {
   if (!jobId) return null;
   const job = records.find((r) => r.module === "jobs" && r.id === jobId);
-  if (!job) return "The job this transaction is tagged to no longer exists. Pick another job or clear it.";
-  const customerId = job.details?.forCustomerId;
-  if (JOB_REVENUE_TYPES.has(tx.typeId) && customerId && tx.counterpartyId && customerId !== tx.counterpartyId) {
-    return `${job.code} is for ${job.details?.forCustomer || "another customer"}: a customer document for a job must be for that job's customer.`;
-  }
-  const phaseId = tx.details?.jobPhaseId;
+  if (!job) return `The job ${what} is tagged to no longer exists. Pick another job or clear it.`;
   if (phaseId && !(job.details?.trackPhases === "true" && readJobPhases(job.details).some((p) => p.id === phaseId))) {
     return `The phase picked isn't one of ${job.code}'s phases. Pick another phase or clear it.`;
   }
   return null;
+}
+
+/** Why a transaction's job tag is wrong, or null when it is fine. */
+export function transactionJobIssue(
+  tx: {
+    readonly typeId: string;
+    readonly counterpartyId?: string;
+    readonly details?: Readonly<Record<string, string>>;
+    readonly lineItems?: readonly { readonly jobId?: string; readonly jobPhaseId?: string }[];
+  },
+  records: readonly AdminRecord[],
+): string | null {
+  for (const [i, l] of (tx.lineItems ?? []).entries()) {
+    const issue = jobTagIssue(l.jobId, l.jobPhaseId, records, `line ${i + 1}`);
+    if (issue) return `Line ${i + 1}: ${issue}`;
+  }
+  const jobId = tx.details?.jobId;
+  if (!jobId) return null;
+  const job = records.find((r) => r.module === "jobs" && r.id === jobId);
+  const customerId = job?.details?.forCustomerId;
+  if (job && JOB_REVENUE_TYPES.has(tx.typeId) && customerId && tx.counterpartyId && customerId !== tx.counterpartyId) {
+    return `${job.code} is for ${job.details?.forCustomer || "another customer"}: a customer document for a job must be for that job's customer.`;
+  }
+  return jobTagIssue(jobId, tx.details?.jobPhaseId, records, "this transaction");
 }
 
 // ---------------------------------------------------------------------------------------

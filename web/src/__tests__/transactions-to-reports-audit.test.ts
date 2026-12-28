@@ -82,6 +82,33 @@ function adminRecords(): AdminRecord[] {
         glCogsAcct: "5010 — Cost of Goods Sold",
       },
     },
+    ...([["1320", "Raw Materials Stock"], ["1340", "Finished Goods Stock"]] as const).map(([code, name]) => ({
+      ...base,
+      id: `acc-${code}`,
+      module: "accounts",
+      name,
+      code,
+      category: "Current Assets",
+      primaryMetricLabel: "Current Balance",
+      primaryMetricValue: "₦0.00 DR",
+      balanceSide: "DR",
+      contactOrNote: "",
+      isActive: true,
+      accountLevel: "INDIVIDUAL",
+      ifrsElement: "Assets — Current",
+      ifrsStandard: "IAS 2",
+    })),
+    // A build's part and the item made from it, each in its own stock account.
+    ...([["inv-ribbon", "Ribbon", "10", "₦200", "1320"], ["inv-bow", "Gift Bow", "0", "₦0", "1340"]] as const).map(
+      ([id, name, qtyOnHand, lastUnitCost, account]) => ({
+        ...base,
+        id,
+        module: "inventory",
+        name,
+        code: id,
+        details: { itemClass: "Stock Item", qtyOnHand, lastUnitCost, glInventoryAcct: account },
+      }),
+    ),
     {
       ...base,
       id: "emp-ada",
@@ -208,7 +235,8 @@ describe("opening balances", () => {
     expect(ledgerNet(p, "1110")).toBe(1_000_000);
     expect(ledgerNet(p, "3010")).toBe(-1_000_000);
     expect(ledgerNet(p, "1310")).toBe(200_000); // 10 bags x 20,000
-    expect(ledgerNet(p, "3900")).toBe(-200_000);
+    expect(ledgerNet(p, "1320")).toBe(2_000); // 10 ribbons x 200
+    expect(ledgerNet(p, "3900")).toBe(-202_000);
     expect(p.isBalanced).toBe(true);
   });
 });
@@ -278,7 +306,8 @@ describe("every transaction type posts to the right accounts", () => {
     ] });
     await ok({ counterparty: "Store count", typeId: "inventory-adjustments", reference: "ADJ-1",
       details: { itemId: RICE, systemQty: "13", actualQty: "12", unitCost: "20000" } });
-    await ok({ counterparty: "Workshop", typeId: "assemblies", reference: "ASM-1", details: { yieldQuantity: "2", unitCost: "1000" } });
+    await ok({ counterparty: "Workshop", typeId: "assemblies", reference: "ASM-1", details: { itemId: "inv-bow", yieldQuantity: "2", buildValueNgn: "2000" },
+      lineItems: [{ itemId: "inv-ribbon", description: "Ribbon", build: { kind: "part", qty: 10, wasteQty: 0, lostQty: 0, amountNgn: 0, availableQty: 10, valueNgn: 2_000 } }] });
 
     // Not accounting events: no voucher
     for (const [typeId, reference] of [["quotes-sales-orders", "QT-1"], ["purchase-orders", "PO-ORDER-1"]] as const) {
@@ -421,11 +450,11 @@ describe("every report agrees with the ledger", () => {
     expect(ledgerNet(p, "2210")).toBe(-12_000);
   });
 
-  it("inventory valuation equals the inventory account", () => {
+  it("inventory valuation equals the inventory accounts", () => {
     const inv = gen("inventory-valuation");
     // 10 opening -2 invoiced +1 returned -1 cash sale +5 bought -1 back to supplier -1 count shortage = 11
     expect(inv.rows.find((r) => r.id === RICE)?.values).toMatchObject({ qtyOnHand: 11, assetValue: 220_000 });
-    expect(inv.rows.find((r) => r.isTotal)?.values.assetValue).toBe(ledgerNet(p, "1310"));
+    expect(inv.rows.find((r) => r.isTotal)?.values.assetValue).toBe(ledgerNet(p, "1310") + ledgerNet(p, "1320") + ledgerNet(p, "1340"));
   });
 
   it("payroll register equals the payroll accounts", () => {

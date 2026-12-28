@@ -10,7 +10,7 @@
  * it is a Postgres row updated in one statement, so numbers stay unique across any number of
  * server processes; without one it is kept in the single process's documents.
  */
-import { nextSequence, raiseSequence, readDocument } from "@/lib/persistence";
+import { currentSequence, nextSequence, raiseSequence, readDocument } from "@/lib/persistence";
 import { getTransactionTypeMeta, type TransactionTypeId } from "@/components/transactions/transactions-data";
 
 export interface SavedReference {
@@ -69,6 +69,13 @@ export async function allocateReference(
   );
   const next = await nextSequence(sequenceScope(workspaceId, key), Math.max(legacy, used));
   return formatReference(prefix, year, next);
+}
+
+/** Highest number given out so far for this type and year (0 when none). Uses nothing up. */
+export async function lastIssuedNumber(workspaceId: string, typeId: string, year: number): Promise<number> {
+  const key = `${prefixFor(typeId)}${year}`;
+  const legacy = readDocument<Counters>(legacyCounterKey(workspaceId))?.[key] ?? 0;
+  return Math.max(legacy, await currentSequence(sequenceScope(workspaceId, key)));
 }
 
 /** Another saved document of the same type with this number, if any. */

@@ -229,7 +229,7 @@ describe("a new bill takes the vendor's settings", () => {
       }),
     );
     render(<TransactionRecordEditorWorkspace mode="create" typeId="bills" />);
-    fireEvent.click(await screen.findByRole("button", { name: /^Full Creation$/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Full" }));
     fireEvent.change(document.getElementById("tx-date")!, { target: { value: "2026-12-01" } });
     fireEvent.change(document.getElementById("tx-counterparty")!, { target: { value: "Ade Legal Partners" } });
     fireEvent.click(screen.getByRole("option", { name: /Ade Legal Partners/ }));
@@ -238,13 +238,13 @@ describe("a new bill takes the vendor's settings", () => {
     expect(account.value).toBe("6130 Power, Diesel & Generator Maintenance");
     const tab = (name: RegExp) => fireEvent.click(screen.getByRole("tab", { name }));
     const seen = { wht: false, due: false, tin: false };
-    for (const name of [/Details & Lines/, /Tax & Accounting/, /Settlement & Notes/]) {
+    for (const name of [/^Bill$/, /Tax & accounts/, /Attachments & notes/]) {
       tab(name);
       const wht = document.getElementById("tx-wht-rate") as HTMLSelectElement | null;
       const due = document.getElementById("tx-due-date") as HTMLInputElement | null;
       if (wht) (expect(wht.value).toBe("10"), (seen.wht = true));
       if (due) (expect(due.value).toBe("2026-12-31"), (seen.due = true));
-      const tin = screen.queryByLabelText(/Supplier TIN/) as HTMLInputElement | null;
+      const tin = screen.queryByLabelText(/^Supplier TIN$/) as HTMLInputElement | null;
       if (tin) (expect(tin.value).toBe("00482910-0001"), (seen.tin = true));
     }
     expect(seen).toEqual({ wht: true, due: true, tin: true });

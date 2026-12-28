@@ -11,8 +11,10 @@ import type { AdminRecord } from "@/components/admin/admin-maintain-data";
 import { formatNaira, type TransactionLineItem, type TransactionRecord } from "@/components/transactions/transactions-data";
 import { TRANSACTIONS_STORE_EVENT, loadTransactions } from "@/components/transactions/transactions-store";
 import {
+  groupTicketsByStaff,
   ticketHours,
   ticketMatchesParty,
+  ticketSelectionTotals,
   ticketToLines,
   unbilledTickets,
 } from "@/components/transactions/time-billing";
@@ -59,6 +61,19 @@ export function BillableTicketsPicker(props: BillableTicketsPickerProps) {
     .filter((t) => inPeriod(t, props.periodFrom, props.periodTo))
     .filter((t) => !onlyThisParty || !hasParty || ticketMatchesParty(t, party));
   const markupPct = Math.max(0, Number(markupText) || 0);
+  const groups = groupTicketsByStaff(shown);
+  const selected = ticketSelectionTotals(shown, picked);
+
+  function setTicked(ids: readonly string[], on: boolean) {
+    setPicked((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }
 
   function add() {
     let n = 0;
@@ -123,9 +138,13 @@ export function BillableTicketsPicker(props: BillableTicketsPickerProps) {
                 step="any"
                 value={markupText}
                 onChange={(e) => setMarkupText(e.target.value)}
-                className="mt-1 min-h-[36px] w-24 rounded-lg border border-borderInteractive bg-surface px-2 text-right text-xs font-semibold text-ink"
+                aria-describedby="tx-ticket-markup-hint"
+                className="mt-1 min-h-[44px] w-24 rounded-lg border border-borderInteractive bg-surface px-2 text-right text-xs font-semibold text-ink"
               />
             </div>
+            <p id="tx-ticket-markup-hint" className="basis-full text-mutedInk">
+              Costs billed at cost are passed on without VAT; with a markup they carry VAT like your time.
+            </p>
             {(props.periodFrom || props.periodTo) && (
               <p className="text-mutedInk">
                 Work period {props.periodFrom || "…"} to {props.periodTo || "…"}
@@ -140,50 +159,77 @@ export function BillableTicketsPicker(props: BillableTicketsPickerProps) {
                 : "No tickets match. Untick the customer filter or widen the work period."}
             </p>
           ) : (
-            <ul className="divide-y divide-borderSubtle rounded-lg border border-borderSubtle bg-surface">
-              {shown.map((t) => {
-                const hours = ticketHours(t);
-                const id = `tx-ticket-${t.id}`;
+            <div className="space-y-3">
+              {groups.map((g) => {
+                const ids = g.tickets.map((t) => t.id);
+                const allTicked = ids.every((id) => picked.has(id));
+                const groupId = `tx-ticket-group-${g.who.replace(/\W+/g, "-")}`;
                 return (
-                  <li key={t.id} className="flex items-start gap-3 px-3 py-2 text-xs">
-                    <input
-                      id={id}
-                      type="checkbox"
-                      checked={picked.has(t.id)}
-                      onChange={(e) =>
-                        setPicked((prev) => {
-                          const next = new Set(prev);
-                          if (e.target.checked) next.add(t.id);
-                          else next.delete(t.id);
-                          return next;
-                        })
-                      }
-                      className="mt-0.5 h-4 w-4 accent-night"
-                    />
-                    <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer">
-                      <span className="font-semibold text-ink">
-                        {t.reference} · {t.counterparty}
+                  <section key={g.who} aria-labelledby={groupId} className="rounded-lg border border-borderSubtle bg-surface">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-borderSubtle px-3 py-2 text-xs">
+                      <label className="inline-flex min-h-[32px] cursor-pointer items-center gap-2 font-semibold text-ink">
+                        <input
+                          type="checkbox"
+                          aria-label={`Tick all tickets for ${g.who}`}
+                          checked={allTicked}
+                          onChange={(e) => setTicked(ids, e.target.checked)}
+                          className="h-4 w-4 accent-night"
+                        />
+                        <span id={groupId}>{g.who}</span>
+                      </label>
+                      <span className="tabular-nums text-mutedInk">
+                        {g.tickets.length} ticket{g.tickets.length === 1 ? "" : "s"}
+                        {g.hours > 0 ? ` · ${g.hours} hr${g.hours === 1 ? "" : "s"}` : ""}
+                        {g.expensesNgn > 0 ? ` · ${formatNaira(g.expensesNgn)} costs` : ""}
                       </span>
-                      <span className="block text-mutedInk">
-                        {t.date}
-                        {hours > 0 ? ` · ${hours} hr${hours === 1 ? "" : "s"}` : ""}
-                        {t.amountNgn > 0 ? ` · ${formatNaira(t.amountNgn)} expenses` : ""}
-                        {t.details?.jobRef ? ` · ${t.details.jobRef}` : ""}
-                      </span>
-                      {t.memo && <span className="block truncate text-mutedInk">{t.memo}</span>}
-                    </label>
-                  </li>
+                    </div>
+                    <ul className="divide-y divide-borderSubtle">
+                      {g.tickets.map((t) => {
+                        const hours = ticketHours(t);
+                        const id = `tx-ticket-${t.id}`;
+                        return (
+                          <li key={t.id} className="flex items-start gap-3 px-3 py-2 text-xs">
+                            <input
+                              id={id}
+                              type="checkbox"
+                              checked={picked.has(t.id)}
+                              onChange={(e) => setTicked([t.id], e.target.checked)}
+                              className="mt-0.5 h-4 w-4 accent-night"
+                            />
+                            <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer">
+                              <span className="font-semibold tabular-nums text-ink">
+                                {t.date} · {t.reference}
+                              </span>
+                              <span className="block text-mutedInk">
+                                {hours > 0 ? `${hours} hr${hours === 1 ? "" : "s"}` : "No hours"}
+                                {t.amountNgn > 0 ? ` · ${formatNaira(t.amountNgn)} costs` : ""}
+                                {t.details?.jobRef ? ` · ${t.details.jobRef}` : ""}
+                              </span>
+                              {t.memo && <span className="block truncate text-mutedInk">{t.memo}</span>}
+                            </label>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
                 );
               })}
-            </ul>
+            </div>
           )}
 
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            {selected.count > 0 && (
+              <p className="text-xs tabular-nums text-mutedInk" data-testid="ticket-selection-total">
+                {selected.count} ticked
+                {selected.hours > 0 ? ` · ${selected.hours} hr${selected.hours === 1 ? "" : "s"}` : ""}
+                {selected.expensesNgn > 0 ? ` · ${formatNaira(selected.expensesNgn)} costs` : ""}
+              </p>
+            )}
             <button
               type="button"
               onClick={add}
               disabled={picked.size === 0}
-              className="inline-flex min-h-[40px] items-center rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-[44px] items-center rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
             >
               Add {picked.size > 0 ? picked.size : ""} to invoice
             </button>

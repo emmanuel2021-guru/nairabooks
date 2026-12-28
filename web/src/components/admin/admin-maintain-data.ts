@@ -129,6 +129,15 @@ export interface CompanySettingsBundle {
   readonly bankName?: string;
   readonly bankAccountName?: string;
   readonly bankAccountNumber?: string;
+  /**
+   * Late-payment (finance charge) policy, used to work out charges on overdue invoices. Optional:
+   * older saved settings lack them and get the defaults in finance-charge-rules.ts.
+   */
+  readonly lateFeeBasis?: string;
+  readonly lateFeeRatePct?: string;
+  readonly lateFeeGraceDays?: string;
+  readonly lateFeeMinimumNgn?: string;
+  readonly lateFeeFlatNgn?: string;
 }
 
 /** Sign-up details used to pre-fill Company Information (from `companyDefaultsFromSignup`). */

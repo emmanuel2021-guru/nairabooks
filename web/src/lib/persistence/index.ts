@@ -118,6 +118,13 @@ export async function nextSequence(scope: string, floor: number): Promise<number
   return next;
 }
 
+/** Where a counter stands now (0 when it hasn't started), without moving it. */
+export async function currentSequence(scope: string): Promise<number> {
+  const rt = runtime();
+  if (rt.store.sequences) return rt.store.sequences.current(scope);
+  return ((rt.cache.get(SEQUENCES_KEY) as Record<string, number> | undefined) ?? {})[scope] ?? 0;
+}
+
 /** Move a counter up to `value` (never down): a number typed by hand is not issued again. */
 export async function raiseSequence(scope: string, value: number): Promise<void> {
   const rt = runtime();

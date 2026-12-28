@@ -3,32 +3,9 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { TopNavCapsule } from "@/components/TopNavCapsule";
-import { JournalVoucherComposer } from "@/components/JournalVoucherComposer";
+import { JournalRegister } from "@/components/JournalRegister";
 import { WorkspaceModeProvider } from "@/state/workspace-mode";
-import type { ChartOfAccount, FiscalPeriod, JournalVoucherEdge } from "@/types/ledger";
-
-const SAMPLE_ACCOUNTS: ChartOfAccount[] = [
-  {
-    id: "11111111-1111-4111-8111-111111110101",
-    code: "1010",
-    name: "Zenith Bank Current (NGN)",
-    category: "ASSET",
-    ifrsTag: "CASH_AND_CASH_EQUIVALENTS",
-    sourcePrimitive: "BOOKKEEPING_AND_LEDGER",
-    isSystemLocked: true,
-    isActive: true,
-  },
-  {
-    id: "11111111-1111-4111-8111-111111110401",
-    code: "4010",
-    name: "Lagos Retail & Supply Revenue",
-    category: "REVENUE",
-    ifrsTag: "REVENUE_FROM_CONTRACTS",
-    sourcePrimitive: "INVOICES_AND_RECEIVABLES",
-    isSystemLocked: false,
-    isActive: true,
-  },
-];
+import type { FiscalPeriod, JournalVoucher } from "@/types/ledger";
 
 const SAMPLE_PERIODS: FiscalPeriod[] = [
   {
@@ -41,10 +18,18 @@ const SAMPLE_PERIODS: FiscalPeriod[] = [
   },
 ];
 
-const EMPTY_EDGES: JournalVoucherEdge[] = [];
+const VOUCHER = {
+  __typename: "JournalVoucher",
+  id: "v-1",
+  voucherNumber: "GL-2026-0007",
+  postingDate: "2026-05-04",
+  reference: "JV-2026-003",
+  status: "POSTED",
+  totalDebitNgn: "50000.00",
+} as unknown as JournalVoucher;
 
-describe("Zero-Sidebar TopNavCapsule and JournalVoucherComposer A11Y-01..05", () => {
-  it("renders zero sidebars, single H1, 5-tab whitespace-nowrap capsule, and aria-live balance updates", async () => {
+describe("Zero-Sidebar TopNavCapsule and JournalRegister A11Y-01..05", () => {
+  it("renders zero sidebars, single H1, 5-tab whitespace-nowrap capsule, and a register that sends new entries to the journal page", async () => {
     const user = userEvent.setup();
 
     const { container } = render(
@@ -54,10 +39,9 @@ describe("Zero-Sidebar TopNavCapsule and JournalVoucherComposer A11Y-01..05", ()
         </a>
         <TopNavCapsule activeTab="books" />
         <main id="main-content">
-          <JournalVoucherComposer
-            accounts={SAMPLE_ACCOUNTS}
+          <JournalRegister
             periods={SAMPLE_PERIODS}
-            initialVouchers={EMPTY_EDGES}
+            initialVouchers={[{ cursor: "c", node: VOUCHER } as never]}
           />
         </main>
       </WorkspaceModeProvider>,
@@ -96,24 +80,13 @@ describe("Zero-Sidebar TopNavCapsule and JournalVoucherComposer A11Y-01..05", ()
     await user.click(proBtn);
     expect(proBtn).toHaveAttribute("aria-pressed", "true");
 
-    // A11Y-03: Unique per-row labeled inputs inside semantic <th scope="col"> table
+    // The register: entries can be read (and, in Pro, reversed) here; new ones are written on
+    // the General Journal page.
     expect(container.querySelectorAll('th[scope="col"]').length).toBeGreaterThanOrEqual(4);
-    const line1Debit = screen.getByLabelText("Line 1 Debit amount (NGN)");
-    const line2Credit = screen.getByLabelText("Line 2 Credit amount (NGN)");
-
-    // A11Y-05: Live balance status region updates dynamically via BigInt arithmetic
-    const liveStatus = screen.getByTestId("balance-live-region");
-    expect(liveStatus).toHaveAttribute("aria-live", "polite");
-
-    await user.clear(line1Debit);
-    await user.type(line1Debit, "50000.00");
-    await user.clear(line2Credit);
-    await user.type(line2Credit, "40000.00");
-    expect(liveStatus).toHaveTextContent("Out of balance");
-
-    await user.clear(line2Credit);
-    await user.type(line2Credit, "50000.00");
-    expect(liveStatus).toHaveTextContent("Balanced");
+    expect(screen.getByRole("rowheader", { name: "GL-2026-0007" })).toBeTruthy();
+    expect(screen.getByLabelText("Reversal reason for GL-2026-0007")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "New journal" })).toHaveAttribute("href", "/transactions/general-journal/new");
+    expect(container.querySelector("form")).toBeNull();
 
     // Zero fixed bottom-0 overlays (A11Y-04)
     expect(container.innerHTML).not.toContain("fixed bottom-0");

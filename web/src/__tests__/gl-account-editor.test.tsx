@@ -217,7 +217,7 @@ describe("control accounts on General Journal lines", () => {
     expect(plan.kind === "error" && plan.message).toMatch(/Line 1: 1210 .*control account/);
   });
 
-  it("an existing journal on an account later made control-only is flagged and can't be re-saved", () => {
+  it("an existing draft journal on an account later made control-only is flagged and can't be posted", () => {
     const receivable = loadAdminRecords().find(
       (r) => r.module === "accounts" && r.accountLevel !== "GROUP" && /receivable/i.test(r.name) && /^\d+$/.test(r.code),
     )!;
@@ -231,7 +231,7 @@ describe("control accounts on General Journal lines", () => {
       reference: "JV-OLD-1",
       counterparty: "General",
       date: "2026-02-01",
-      status: "Posted",
+      status: "Draft",
       amountNgn: 1000,
       vatAmountNgn: 0,
       whtRatePct: 0,
@@ -250,8 +250,8 @@ describe("control accounts on General Journal lines", () => {
     render(<TransactionRecordEditorWorkspace mode="edit" typeId="general-journal" recordId="tx-old-jv" />);
     expect(screen.getByTestId("journal-control-warning").textContent).toContain(`line 1 (${receivable.code}`);
 
-    fireEvent.click(screen.getByRole("button", { name: /^Save /i }));
-    expect(screen.getByRole("alert").textContent).toMatch(/control account/);
+    fireEvent.click(screen.getByRole("button", { name: "Post journal" }));
+    expect(screen.getByRole("alert").textContent).toMatch(/Line 1: .*can't be used on a journal/);
     expect(fetchMock).not.toHaveBeenCalledWith("/api/transactions", expect.anything());
     expect(loadTransactions().find((t) => t.id === "tx-old-jv")?.memo).toBe("Old journal");
   });

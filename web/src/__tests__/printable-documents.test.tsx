@@ -227,3 +227,76 @@ describe("supplier and internal documents", () => {
     expect(screen.getAllByText("₦25,000.00")).toHaveLength(4); // two lines + two totals
   });
 });
+
+describe("bank deposit slip", () => {
+  it("prints the bank, the ticked items with where they came from, charges, the cash count and the net banked", () => {
+    expect(isPrintableDocumentType("select-for-deposit")).toBe(true);
+    expect(supportsPosReceipt("select-for-deposit")).toBe(false);
+    render(
+      <PrintDocument
+        tx={tx({
+          typeId: "select-for-deposit",
+          reference: "DEP-2026-004",
+          counterparty: "Zenith Bank Operating Account",
+          paymentMethod: "Cash and cheques over the counter",
+          details: { depositAccountCode: "1110", tellerNumber: "ZNB-88", bankChargesNgn: "250", cashCount: '{"1000":30}' },
+          lineItems: [
+            line({ description: "REC-2026-001 · Walk-in · Cash", accountCode: "1105 Cash in Hand", unitPriceNgn: 30_000, selected: true }),
+            line({ description: "Left off the slip", accountCode: "1105 Cash in Hand", unitPriceNgn: 9_999, selected: false }),
+          ],
+        })}
+        company={company}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "Bank Deposit Slip" })).toBeTruthy();
+    expect(screen.getByText("Zenith Bank Operating Account")).toBeTruthy();
+    expect(screen.getByText("ZNB-88")).toBeTruthy();
+    expect(screen.getByText("REC-2026-001 · Walk-in · Cash")).toBeTruthy();
+    expect(screen.queryByText("Left off the slip")).toBeNull();
+    expect(screen.getByText("−₦250.00")).toBeTruthy();
+    expect(screen.getByText("₦29,750.00")).toBeTruthy(); // into the bank
+    expect(screen.getByText("₦1,000")).toBeTruthy(); // cash count row
+  });
+});
+
+describe("cheque void voucher", () => {
+  it("prints the cheque voided, the reason and the cheque's entry turned round", () => {
+    const reversal = [
+      { account: "1110 Zenith Bank", memo: "Void: Cheque", debit: 102_550, credit: 0 },
+      { account: "6120 Rent", memo: "Void: Rent", debit: 0, credit: 102_550 },
+    ];
+    expect(isPrintableDocumentType("void-checks")).toBe(true);
+    render(
+      <PrintDocument
+        tx={tx({
+          typeId: "void-checks",
+          reference: "VOID-2026-001",
+          counterparty: "Eko Diesel & Haulage Ltd",
+          date: "2026-12-23",
+          amountNgn: 102_550,
+          lineItems: [line({ description: "Void of cheque 004101", unitPriceNgn: 102_550 })],
+          details: {
+            originalTxId: "chk-1",
+            originalRef: "CHK-2026-001",
+            originalDate: "2026-12-01",
+            originalChequeNumber: "004101",
+            originalBank: "1110 Zenith Bank",
+            originalVoucherNumber: "JV-2026-0026",
+            voidReason: "Wrong payee name",
+            reversalVoucherNumber: "JV-2026-0099",
+            reversalJournal: JSON.stringify(reversal),
+          },
+        })}
+        company={company}
+      />,
+    );
+    expect(screen.getAllByText("Cheque Void Voucher").length).toBeGreaterThan(0);
+    expect(screen.getByText("JV-2026-0099")).toBeTruthy();
+    expect(screen.getByText(/Cheque 004101 · CHK-2026-001/)).toBeTruthy();
+    expect(screen.getByText(/entry JV-2026-0026/)).toBeTruthy();
+    expect(screen.getByText("Wrong payee name")).toBeTruthy();
+    expect(screen.getByText("Void: Cheque")).toBeTruthy();
+    expect(screen.getAllByText("₦102,550.00").length).toBeGreaterThanOrEqual(3);
+    expect(screen.getByText("Back into the bank")).toBeTruthy();
+  });
+});

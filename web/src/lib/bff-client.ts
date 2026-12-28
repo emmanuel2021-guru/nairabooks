@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { readDocument, writeDocument } from "@/lib/persistence";
 import { allocateReference, noteTypedReference, referenceTakenBy } from "@/lib/reference-allocator";
 import { convertToNgnKobo, formatKobo, parseMoneyToKobo, parseRateScaled } from "@/lib/decimal";
-import { CONTROL_ONLY_POLICY } from "@/components/admin/account-rules";
+import { ALLOW_JOURNALS_POLICY, CONTROL_ONLY_POLICY } from "@/components/admin/account-rules";
 import {
   SECTOR_TEMPLATES,
   getIfrsGroupForAccount,
@@ -16,6 +16,7 @@ import {
   buildPostingPlan,
   categoryFromIfrsElement,
   isControlAccountFor,
+  isLinkedChequeVoid,
   isTrackedStockItem,
   koboToDecimalString,
   parseAccountCode,
@@ -27,6 +28,8 @@ import {
   type PostingStockItem,
   type PostingTransactionInput,
 } from "@/lib/posting-rules";
+import { stockCountPostProblem } from "@/lib/stock-count-costing";
+import { buildPostProblem } from "@/lib/build-costing";
 import type {
   AccountCategory,
   BankReconciliationReport,
@@ -810,7 +813,8 @@ export async function postJournalVoucherViaBff(
     const voucher: JournalVoucher = {
       __typename: "JournalVoucher",
       id: crypto.randomUUID(),
-      voucherNumber: `JV-${year}-${String(state.sequence).padStart(4, "0")}`,
+      // "GL-", so a ledger entry's number is never mistaken for a journal's own (JV-).
+      voucherNumber: `GL-${year}-${String(state.sequence).padStart(4, "0")}`,
       postingDate,
       status: "POSTED",
       reference,
@@ -1746,6 +1750,8 @@ export interface StandardTransactionSkippedResponse {
   readonly posted: false;
   readonly reason: string;
   readonly reversedVoucherId?: string;
+  /** Void Checks: the number of the voucher that took the voided cheque out of the books. */
+  readonly reversalVoucherNumber?: string;
   /** The document's number, as issued or confirmed by the server. */
   readonly reference?: string;
 }
@@ -1811,20 +1817,83 @@ async function reverseLinkedVoucher(
   reason: string,
   actorUserId: string,
 ): Promise<MutationError | null> {
+  const out = await reverseLinkedVoucherOn(state, workspaceId, voucherId, reason, actorUserId);
+  return "error" in out ? out.error : null;
+}
+
+/**
+ * Reverse a voucher, on its own posting date or on a later one (a cheque voided after its month
+ * was closed comes back out in the month it is voided). Returns the reversal, or null when the
+ * voucher was already reversed.
+ */
+async function reverseLinkedVoucherOn(
+  state: LocalBffState,
+  workspaceId: string,
+  voucherId: string,
+  reason: string,
+  actorUserId: string,
+  reversalDate?: string,
+): Promise<{ readonly error: MutationError } | { readonly voucher: JournalVoucher | null }> {
   const original = state.vouchers.find((v) => v.id === voucherId);
-  if (!original || original.status !== "POSTED") return null; // already gone
+  if (!original || original.status !== "POSTED") return { voucher: null }; // already gone
   const res = await reverseJournalVoucherViaBff(
     JSON.stringify({
       idempotencyKey: `rev-${voucherId}`,
       originalVoucherId: voucherId,
-      reversalDate: original.postingDate,
+      reversalDate: reversalDate ?? original.postingDate,
       reason,
     }),
     workspaceId,
     undefined,
     actorUserId,
   );
-  return res.status === 200 ? null : (res.body as MutationError);
+  if (res.status !== 200) return { error: res.body as MutationError };
+  return { voucher: res.body.__typename === "JournalVoucher" ? res.body : null };
+}
+
+/**
+ * Void Checks: posting a void of a cheque takes the cheque's own voucher out of the books on
+ * the void date (cheque-void-rules.ts). Refused when another void already took it out, or when
+ * the void is dated before the cheque.
+ */
+async function voidChequeVoucher(
+  state: LocalBffState,
+  workspaceId: string,
+  actorUserId: string,
+  input: {
+    readonly voidRecordId: string | null;
+    readonly voidReference: string;
+    readonly voidDate: string;
+    readonly chequeId: string;
+    readonly reason: string;
+    readonly savedRecords: readonly { id?: string; status?: string; details?: Record<string, string> }[];
+  },
+): Promise<{ readonly error: MutationError; readonly status: number } | { readonly reversal: JournalVoucher | null }> {
+  const cheque = input.savedRecords.find((r) => r.id === input.chequeId);
+  const voidedBy = cheque?.details?.voidedByTxId;
+  if (cheque?.status === "Voided" && voidedBy && voidedBy !== input.voidRecordId) {
+    return {
+      status: 409,
+      error: validationError(`This cheque is already voided by ${cheque.details?.voidedByRef ?? "another void"}.`, "details.originalTxId"),
+    };
+  }
+  const linkKey = `tx:${input.chequeId}`;
+  const link = state.postedTransactions.get(linkKey);
+  // Nothing of the cheque is in the server's books (never posted there, or already reversed).
+  if (!link) return { reversal: null };
+  const voucher = state.vouchers.find((v) => v.id === link.voucherId);
+  if (voucher && input.voidDate < voucher.postingDate) {
+    return {
+      status: 422,
+      error: validationError(`The void date can't be before the cheque's date (${voucher.postingDate}).`, "date"),
+    };
+  }
+  const reason = `Void ${input.voidReference}${input.reason ? `: ${input.reason}` : ""}`;
+  const out = await reverseLinkedVoucherOn(state, workspaceId, link.voucherId, reason, actorUserId, input.voidDate);
+  if ("error" in out) return { status: httpStatusForError(out.error), error: out.error };
+  state.postedTransactions.delete(linkKey);
+  persistLedger(workspaceId, state);
+  return { reversal: out.voucher };
 }
 
 interface LinkedPostingInput {
@@ -1995,6 +2064,16 @@ export async function postStandardTransactionViaBff(
       history: transactionsForWorkspace(targetWs),
       documentControlAccount: (docId, side) => documentControlAccount(state, docId, side),
     });
+  // Stock counts and builds: complete, and still true of today's stock (stock-count-costing.ts, build-costing.ts).
+  const stockCheck = [
+    { ...(tx as object), typeId, reference, date: postingDate } as PostingTransactionInput,
+    stockItemsForWorkspace(targetWs),
+    transactionsForWorkspace(targetWs),
+  ] as const;
+  const countProblem = stockCountPostProblem(...stockCheck) ?? buildPostProblem(...stockCheck);
+  if (countProblem) {
+    return { status: countProblem.code === "STOCK_CHANGED" ? 409 : 422, body: validationError(countProblem.message, "lineItems") };
+  }
   let plan = planFor(reference);
 
   if (plan.kind === "error") {
@@ -2011,6 +2090,32 @@ export async function postStandardTransactionViaBff(
   }
 
   const linkKey = recordId ? `tx:${recordId}` : null;
+  // Void Checks: posting the void takes the cheque's own entry out on the void date.
+  const txStatus = typeof tx.status === "string" ? tx.status : "Posted";
+  const txDetails = (typeof tx.details === "object" && tx.details !== null ? tx.details : {}) as Record<string, string>;
+  if (plan.kind === "skip" && isLinkedChequeVoid({ typeId, details: txDetails }) && txStatus !== "Draft" && txStatus !== "Voided") {
+    const voided = await voidChequeVoucher(state, targetWs, targetActor, {
+      voidRecordId: recordId,
+      voidReference: reference,
+      voidDate: postingDate,
+      chequeId: String(txDetails.originalTxId).trim(),
+      reason: String(txDetails.voidReason ?? "").trim(),
+      savedRecords: savedRecords as unknown as { id?: string; status?: string; details?: Record<string, string> }[],
+    });
+    if ("error" in voided) return { status: voided.status, body: voided.error };
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        posted: false,
+        reason: plan.reason,
+        reference,
+        ...(voided.reversal
+          ? { reversedVoucherId: voided.reversal.id, reversalVoucherNumber: voided.reversal.voucherNumber }
+          : {}),
+      },
+    };
+  }
   if (plan.kind === "skip") {
     const link = linkKey ? state.postedTransactions.get(linkKey) : undefined;
     if (link && linkKey) {
@@ -2166,9 +2271,11 @@ export async function syncChartFromAdminRecords(
     }
     // Admin's posting policy: control accounts take no manual journal lines.
     const controlOnly = rec.details?.allowDirectPosting === CONTROL_ONLY_POLICY;
+    const journalsAllowed = rec.details?.allowDirectPosting === ALLOW_JOURNALS_POLICY;
     const at = state.accounts.findIndex((a) => a.code === code);
-    if (at !== -1 && (state.accounts[at]!.controlOnly === true) !== controlOnly) {
-      state.accounts[at] = { ...state.accounts[at]!, controlOnly };
+    const held = at === -1 ? undefined : state.accounts[at]!;
+    if (held && ((held.controlOnly === true) !== controlOnly || (held.journalsAllowed === true) !== journalsAllowed)) {
+      state.accounts[at] = { ...held, controlOnly, journalsAllowed };
     }
 
     const metric = typeof rec.primaryMetricValue === "string" ? rec.primaryMetricValue : "";

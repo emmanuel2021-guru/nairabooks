@@ -8,6 +8,7 @@ import {
   type CompanySettingsBundle,
 } from "@/components/admin/admin-maintain-data";
 import { isValidTin } from "@/components/admin/party-rules";
+import { lateFeeSettingsErrors } from "@/components/transactions/finance-charge-rules";
 
 export type CompanySectionId = "company" | "email" | "defaults";
 export type CompanyField = keyof CompanySettingsBundle;
@@ -28,7 +29,15 @@ export const COMPANY_SECTION_FIELDS: Readonly<Record<CompanySectionId, readonly 
     "bankAccountNumber",
   ],
   email: ["senderName", "replyToEmail"],
-  defaults: ["defaultTerms", "defaultVatRule"],
+  defaults: [
+    "defaultTerms",
+    "defaultVatRule",
+    "lateFeeBasis",
+    "lateFeeRatePct",
+    "lateFeeGraceDays",
+    "lateFeeMinimumNgn",
+    "lateFeeFlatNgn",
+  ],
 };
 
 /** Same choices as the Payment Terms list on a sales invoice, so the default can pre-select it. */
@@ -103,6 +112,7 @@ export function validateCompanySection(
     if (!VAT_RULE_OPTIONS.some((o) => o.value === s.defaultVatRule)) {
       errors.defaultVatRule = "Choose a VAT treatment from the list.";
     }
+    Object.assign(errors, lateFeeSettingsErrors(s));
   }
   return errors;
 }

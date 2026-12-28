@@ -21,23 +21,27 @@ export function getNextTransactionReference(
   typeId: TransactionTypeId,
   workspaceId?: string,
   year = 2026,
+  /** Highest number the server has given out (removed documents included), when known. */
+  lastIssued = 0,
 ): string {
   const meta = getTransactionTypeMeta(typeId);
   const prefix = meta.refPrefix || "TX-";
   const records = loadTransactions(workspaceId);
 
-  // Match e.g. INV-2026-001 or INV-001
+  // This year's numbers (INV-2026-001) or older ones without a year (INV-001). Another year's
+  // number is not one of these: its year must never be read as a sequence.
   const pattern = new RegExp(
-    `^${escapeRegex(prefix)}(?:${year}-)?(\\d+)`,
+    `^${escapeRegex(prefix)}(?:${year}-(\\d+)|(\\d+)(?![\\d-]))`,
     "i",
   );
 
-  let maxSeq = 0;
+  let maxSeq = lastIssued;
   for (const tx of records) {
     if (tx.typeId === typeId || tx.reference.startsWith(prefix)) {
       const match = tx.reference.match(pattern);
-      if (match && match[1]) {
-        const val = Number.parseInt(match[1], 10);
+      const digits = match?.[1] ?? match?.[2];
+      if (digits) {
+        const val = Number.parseInt(digits, 10);
         if (!Number.isNaN(val) && val > maxSeq) {
           maxSeq = val;
         }

@@ -26,12 +26,23 @@ function mockServer(saved: unknown): void {
           status: 200,
         });
       }
+      if (init.method === "PATCH") {
+        // The server merges the change set into what it has and answers with the merged list.
+        const changes = JSON.parse(String(init.body)) as { upserts: { id: string }[]; deletes: string[] };
+        const merged = [...changes.upserts, ...((saved as { id: string }[] | null) ?? []).filter(
+          (r) => !changes.upserts.some((u) => u.id === r.id) && !changes.deletes.includes(r.id),
+        )];
+        return new Response(JSON.stringify({ workspaceId: WS, collection: "transactions", data: merged, conflicts: [] }), { status: 200 });
+      }
       return new Response("{}", { status: 200 });
     }),
   );
 }
 
-const puts = () => calls.filter((c) => c.init?.method === "PUT");
+/** Uploads: lists are sent as changes since the last save (PATCH), merged on the server. */
+const puts = () => calls.filter((c) => c.init?.method === "PATCH");
+const upsertIds = (c: FetchCall) =>
+  (JSON.parse(String(c.init!.body)) as { upserts: { id: string }[] }).upserts.map((t) => t.id);
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -62,7 +73,7 @@ describe("transactions store ↔ server sync", () => {
     await vi.advanceTimersByTimeAsync(500);
     expect(puts()).toHaveLength(1);
     expect(puts()[0]!.url).toBe("/api/records/transactions");
-    expect(JSON.parse(String(puts()[0]!.init!.body)).map((t: { id: string }) => t.id)).toEqual(["A", "B"]);
+    expect(upsertIds(puts()[0]!)).toEqual(["A", "B"]);
   });
 
   it("uploads this browser's records when the workspace has never saved any", async () => {
@@ -71,13 +82,40 @@ describe("transactions store ↔ server sync", () => {
     await hydrateTransactionsFromServer();
     await vi.advanceTimersByTimeAsync(500);
     expect(puts()).toHaveLength(1);
-    expect(JSON.parse(String(puts()[0]!.init!.body))[0].id).toBe("LOCAL-ONLY");
+    expect(upsertIds(puts()[0]!)).toEqual(["LOCAL-ONLY"]);
   });
 
   it("never uploads records cached for a different workspace", async () => {
     mockServer([]);
     await hydrateTransactionsFromServer();
     saveTransactions([tx("STALE")], OTHER_WS);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(puts()).toHaveLength(0);
+  });
+
+  it("sends only what changed since the last pull, so records another tab saved are not wiped", async () => {
+    mockServer([tx("S1"), tx("S2")]);
+    await hydrateTransactionsFromServer();
+    saveTransactions([tx("NEW"), tx("S1")], WS); // added NEW, removed S2
+    await vi.advanceTimersByTimeAsync(500);
+    expect(puts()).toHaveLength(1);
+    const changes = JSON.parse(String(puts()[0]!.init!.body)) as {
+      upserts: { id: string }[];
+      deletes: string[];
+      base: Record<string, string | null>;
+    };
+    expect(changes.upserts.map((u) => u.id)).toEqual(["NEW"]);
+    expect(changes.deletes).toEqual(["S2"]);
+    expect(changes.base.NEW).toBeNull();
+    expect(typeof changes.base.S2).toBe("string");
+    // Nothing is ever sent as a whole list.
+    expect(calls.some((c) => c.init?.method === "PUT")).toBe(false);
+  });
+
+  it("sends nothing when the list is as the server has it", async () => {
+    mockServer([tx("S1")]);
+    await hydrateTransactionsFromServer();
+    saveTransactions([tx("S1")], WS);
     await vi.advanceTimersByTimeAsync(500);
     expect(puts()).toHaveLength(0);
   });

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorizeApiRequest, extractSessionToken, recordAuditTrailForMutation } from "@/lib/auth-bff";
 import { fetchJournalVouchers, postJournalVoucherViaBff } from "@/lib/bff-client";
+import { manualVoucherProblem } from "@/lib/journal-bff";
 import { withPersistence } from "@/lib/persistence";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +25,9 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json(auth.body, { status: auth.status });
   }
   const rawBody = await request.text();
+  // The same protected accounts and approval limit as a General Journal.
+  const refused = await manualVoucherProblem(auth.ctx.workspaceId, auth.ctx.userId, rawBody);
+  if (refused) return NextResponse.json(refused.body, { status: refused.status });
   const rawToken = extractSessionToken(request) ?? undefined;
   const result = await postJournalVoucherViaBff(
     rawBody,

@@ -1131,3 +1131,19 @@
 - **Context:** The session cookie lasted a fixed 15 minutes and was never renewed, so people were signed out mid-work.
 - **Decision:** `GET /api/auth/session`, which every workspace page calls, reissues a cookie older than an hour. The token keeps the original sign-in time (`signedInAt`), which caps the session at 90 days. A password reset records `passwordChangedAt`; sessions signed in before it are refused. Bearer tokens are not renewed.
 - **Trade-off:** An unattended, unlocked computer stays signed in until someone uses Sign Out. Signing out clears the cookie on that device only.
+
+## ADR-078: General Journals: protected accounts, a lock once posted, linked reversals and approval (2026-12-24)
+- **Context:** any account could be journalled, posted journals could be edited or deleted, and journals bypassed payment approval limits.
+- **Decision:** receivables, payables and stock accounts refuse journals by default (recognised by name and category, contra accounts excluded); Admin can allow journals on an account or restrict any other. The ledger applies the same check to `/api/ledger/vouchers`. Net credits to bank and cash accounts count toward the poster's approval limit. A posted journal can only be voided. A journal with `details.reverseOn` posts a second journal dated that day straight away, linked both ways; voiding the original voids it. A submitted journal stays `Pending` with `approvalStage: awaiting-approval`, outside the books, until a different member approves it. Each line may carry its own `jobId`, which overrides the document's (extends ADR-073).
+- **Limits:** approval is optional below the limit; the reversal is future-dated, not scheduled, so later-year reports include it at once; if it can't be posted the journal stays posted and the page says so; recurring entries drop per-line jobs.
+
+## ADR-079: Record lists are saved as changes, not whole lists (2026-12-24)
+- **Context:** each browser saved its whole list, so the last writer dropped what another tab or user had added.
+- **Decision:** a browser keeps a fingerprint of each record as the server last had it and sends only additions, changes and removals. The server applies a change only while its own copy still has that fingerprint (`lib/record-merge.ts`).
+- **Limits:** a change to a record someone else changed first is not saved. One server instance is still required.
+
+## ADR-080: Goods receipts choose how they are settled (2026-12-24)
+- **Decision:** "bill later" posts DR stock / CR Goods Received Not Invoiced and the bill that copies the receipt clears it; "invoice with goods" posts the payable, VAT and WHT; "paid now" pays from the chosen bank. Freight, clearing and duty join the stock's cost (IAS 2). Receipts saved before this keep posting as "invoice with goods".
+
+## ADR-081: PAYE is worked out under the Nigeria Tax Act 2025 (2026-12-24)
+- **Decision:** `lib/paye-rules.ts` applies the 2026 bands (first ₦800,000 a year at 0%, up to 25%) after pension, NHF and rent relief (20% of rent, ₦500,000 at most); no PAYE at or below the ₦70,000 monthly minimum wage. A month is a year's tax ÷ 12; one-off pay is taxed at the rate it adds. The figure can be typed over. Saved payslips and batches keep the figures they were saved with.

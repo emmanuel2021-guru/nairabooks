@@ -19,6 +19,7 @@ export interface DocumentStore {
   readonly sequences?: {
     next(scope: string, floor: number): Promise<number>;
     raise(scope: string, value: number): Promise<void>;
+    current(scope: string): Promise<number>;
   };
 }
 
@@ -129,6 +130,11 @@ export class PostgresDocumentStore implements DocumentStore {
            SET value = GREATEST(nb_sequences.value, $2::bigint), updated_at = now()`,
         [scope, value],
       );
+    },
+    current: async (scope: string): Promise<number> => {
+      await this.ensureTable();
+      const { rows } = await this.db.query("SELECT value FROM nb_sequences WHERE scope = $1", [scope]);
+      return Number(rows[0]?.value ?? 0);
     },
   };
 

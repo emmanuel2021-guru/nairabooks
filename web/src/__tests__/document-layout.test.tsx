@@ -129,7 +129,8 @@ describe("the summary rail", () => {
   });
 
   it("is used by every other editor too, named for its own party", async () => {
-    for (const typeId of ["bills", "general-journal"] as const) {
+    // (A journal shows its totals once, under its own lines.)
+    for (const typeId of ["bills", "vendor-credit-memos"] as const) {
       const { unmount } = render(<TransactionRecordEditorWorkspace mode="create" typeId={typeId} />);
       await screen.findByTestId("tx-simple-pane");
       const rail = screen.getByTestId("summary-rail");
@@ -139,6 +140,6 @@ describe("the summary rail", () => {
     }
     render(<TransactionRecordEditorWorkspace mode="create" typeId="bills" />);
     await screen.findByTestId("tx-simple-pane");
-    expect(within(screen.getByTestId("summary-rail")).getByText("No vendor / supplier yet")).toBeTruthy();
+    expect(within(screen.getByTestId("summary-rail")).getByText("No supplier yet")).toBeTruthy();
   });
 });

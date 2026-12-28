@@ -1525,3 +1525,20 @@
 - Fixed: on document editors the customer / vendor list opened when its box was tapped but a second tap, or a tap elsewhere, never closed it. Both now close it. The stock and Admin record lists also close on a tap on their box, not only on the chevron.
 - Fixed: on phones, tapping a date box opened the phone's own calendar on top of ours. On touch screens the box is now read-only and a tap on it opens or closes our calendar (`DateField`); with a mouse, dates can still be typed. Enter still stops at date boxes.
 - Tests: `date-field` (+2), `sales-invoice-editor-rules` (+1), `record-search` (+1).
+
+## 2026-12-24: Transaction page audits (sales, purchasing, banking, payroll)
+Work of 2026-12-21 to 24, logged together. Each page got its own rules module, hook and panel behind blueprint flags in the shared editor; most now have clear Draft / Post / Void buttons, lock once posted and need a reason to void.
+- **Customers:** time & expense invoices (repeat monthly, email, void checks), credit notes (copied from an invoice; off the balance or refunded), finance charges (late-fee policy on overdue invoices, never charged twice for the same days), bank deposits (receipts waiting to be banked, charges, cash count).
+- **Purchasing:** purchase requests → approval → draft purchase orders per supplier; purchase orders issued within approval limits, emailed, and shown as part / fully received; goods receipts (bill later, invoice with goods, or paid now; landed costs); bills (WHT per line, doubled without a TIN, copied from receipts or orders, duplicate check); supplier credits.
+- **Paying out:** supplier payments (advances, part payments, remittance email, approval), payment runs, cheques (bank charges, leaf numbers, repeat), cheque voids that reverse the cheque's own entry.
+- **Banking:** account register with money in, money out and transfers; reconciliation reads a real company's own entries, one per transaction.
+- **Payroll and staff:** batches built from staff records and single payslips, with PAYE worked out (Nigeria Tax Act 2025), approval, no double pay for a month, payslip email; staff time / expense tickets with approval.
+- **Shared:** photos and PDFs attached to saved records (1.5 MB each); saves send only changed records, so two tabs or users no longer overwrite each other (ADR-079).
+- `demo/nairabooks-demo.html`: a standalone clickable demo page, separate from the app.
+
+## 2026-12-24: General Journal page
+- Fixed: added lines defaulted to the bank account; receivables, payables and stock could be journalled; journals skipped the approval limit; a line could hold both sides; posted journals could be edited or removed in one click; the page opened with a "balanced" ₦50,000; 17 ledger accounts couldn't be picked; unbalanced drafts couldn't be saved. Suggested numbers read another year as a sequence (JV-2027-2027) for all 27 types.
+- Added: automatic reversal, templates, account search with balances, paste / CSV import, fill the difference, a job per line, copy, make recurring, attachments, approval by a second person (ADR-078).
+- Ledger entry numbers now start `GL-`; `JV-` is only the journal's own number. Existing `JV-` entries keep theirs. Books → General journal is a register that links to this page (`JournalRegister.tsx` replaces `JournalVoucherComposer.tsx`).
+- Checked in the browser: paste, template, post with a January reversal, void of both, copy, recurring form, submit and send back, drafts, 1024px and 375px. Tests only: approval by a second member, approval limits, job per line. Not tested: attachment upload and CSV file choice on this page, double-clicking Post.
+- Tests: new `journal-rules.test.ts`, `journal-editor.test.tsx`; `journal-composer.a11y` became `journal-register.a11y`.

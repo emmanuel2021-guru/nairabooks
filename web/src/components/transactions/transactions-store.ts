@@ -5,7 +5,11 @@ import {
   type TransactionRecord,
   type TransactionStatus,
 } from "@/components/transactions/transactions-data";
-import { pullRecordCollection, scheduleRecordPush } from "@/components/records/records-sync";
+import {
+  onRecordCollectionMerged,
+  pullRecordCollection,
+  scheduleRecordPush,
+} from "@/components/records/records-sync";
 
 const DEMO_WORKSPACE_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa0001";
 export const TRANSACTIONS_STORE_EVENT = "nairabooks:transactions-store-updated";
@@ -93,6 +97,13 @@ function cacheTransactionsLocally(
   }
   return cloned;
 }
+
+// After a save the server answers with its merged list, which includes records other tabs or
+// users saved meanwhile: keep this browser in step with it.
+onRecordCollectionMerged("transactions", (workspaceId, data) => {
+  cacheTransactionsLocally(workspaceId, data as TransactionRecord[]);
+  notifyTransactionsChanged();
+});
 
 /**
  * Replace the local cache with the signed-in workspace's saved transactions. A workspace

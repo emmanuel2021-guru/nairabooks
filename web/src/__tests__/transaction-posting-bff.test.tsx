@@ -52,7 +52,8 @@ describe("Slice 7: End-to-End Operational Transaction Posting & BFF Integration"
     };
 
     expect(body.ok).toBe(true);
-    expect(body.voucherNumber).toMatch(/^JV-2026-/);
+    // Ledger entries are GL-…; JV-… is a General Journal's own number.
+    expect(body.voucherNumber).toMatch(/^GL-2026-/);
     expect(body.reference).toBe("INV-BFF-2026-001");
     // 400k + 7.5% VAT (30k) = 430,000.00
     expect(body.totalDebitNgn).toBe("430000.00");

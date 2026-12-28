@@ -4,7 +4,8 @@
  */
 import { getWorkspaceLedgerForReporting } from "@/lib/bff-client";
 import { readDocument } from "@/lib/persistence";
-import { isPostingTransaction, settledDocumentsAmount, toAmount, type PostingLineInput } from "@/lib/posting-rules";
+import { raisesSupplierPayable } from "@/lib/goods-receipt-posting";
+import { documentCreditSettlement, isPostingTransaction, settledDocumentsAmount, toAmount, type PostingLineInput } from "@/lib/posting-rules";
 import type { ChartOfAccount, JournalVoucher } from "@/types/ledger";
 import type {
   CashflowBarPoint,
@@ -148,9 +149,9 @@ function openDocuments(
 ): OpenDocument[] {
   const raw = readDocument<unknown>(`records:transactions:${workspaceId}`);
   if (!Array.isArray(raw)) return [];
-  type Tx = { id: string; typeId: string; status?: string; reference: string; counterparty: string; counterpartyId?: string; date: string; dueDate?: string; amountNgn: number; whtAmountNgn?: number; lineItems?: PostingLineInput[] };
+  type Tx = { id: string; typeId: string; status?: string; paymentMethod?: string; details?: Record<string, string>; reference: string; counterparty: string; counterpartyId?: string; date: string; dueDate?: string; amountNgn: number; whtAmountNgn?: number; lineItems?: PostingLineInput[] };
   const txs = (raw as Tx[])
-    .filter((t) => t && typeof t.typeId === "string" && isPostingTransaction(t))
+    .filter((t) => t && typeof t.typeId === "string" && isPostingTransaction(t) && raisesSupplierPayable(t))
     .sort((a, b) => a.date.localeCompare(b.date));
   const credits = new Map<string, number>();
   /** Payment lines linked to one document pay that document first. */
@@ -160,6 +161,15 @@ function openDocuments(
       const k = t.counterparty.trim().toLowerCase();
       // Direct items on a receipt or payment are cash sales/purchases, not settlements.
       let settled = t.typeId === payType ? settledDocumentsAmount(t) : toAmount(t.amountNgn);
+      const credit = documentCreditSettlement(t);
+      if (credit) {
+        // Applied to one invoice / bill, or nothing for a refund, or back onto the account for a refund of credit.
+        settled = credit.amount;
+        if (credit.documentId && credit.amount > 0) {
+          directed.set(credit.documentId, (directed.get(credit.documentId) ?? 0) + credit.amount);
+          settled = 0;
+        }
+      }
       if (t.typeId === payType) {
         for (const l of t.lineItems ?? []) {
           if (!l.linkedTxId || l.entryKind === "manual-item" || l.selected === false) continue;
@@ -186,7 +196,7 @@ function openDocuments(
     if (!up.has(t.typeId)) continue;
     const k = t.counterparty.trim().toLowerCase();
     let left = toAmount(t.amountNgn) - toAmount(t.whtAmountNgn ?? 0) - (directed.get(t.id) ?? 0);
-    const available = credits.get(k) ?? 0;
+    const available = Math.max(0, credits.get(k) ?? 0);
     const applied = Math.min(left, available);
     credits.set(k, available - applied);
     left -= applied;

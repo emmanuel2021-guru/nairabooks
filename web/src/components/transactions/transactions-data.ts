@@ -1,3 +1,7 @@
+import type { PayrollLinePay } from "@/lib/payroll-batch-posting";
+import type { StockLineCount } from "@/lib/stock-count-posting";
+import type { BuildLine } from "@/lib/build-posting";
+
 export type TransactionPillarId =
   | "money-in"
   | "money-out"
@@ -115,7 +119,11 @@ export interface TransactionLineItem {
   readonly debitNgn?: number;
   readonly creditNgn?: number;
   readonly selected?: boolean;
-  readonly entryKind?: "invoice-link" | "manual-item";
+  /**
+   * "supplier-advance": a supplier payment paid ahead of the bill (Advances to Suppliers).
+   * "staff-claim": a payout line paying a staff member back for a ticket (linkedTxId = the ticket).
+   */
+  readonly entryKind?: "invoice-link" | "manual-item" | "supplier-advance" | "staff-claim";
   /** Inventory item (Admin stock record id) when the line was picked from stock. */
   readonly itemId?: string;
   /** Receipts / payments: the invoice or bill (record id) this line pays off. */
@@ -126,6 +134,29 @@ export interface TransactionLineItem {
   readonly lineKind?: "time" | "expense" | "item";
   /** Time & expense invoices: the staff time / expense ticket (record id) this line bills. */
   readonly sourceTicketId?: string;
+  /**
+   * Finance charges: the overdue invoice (record id) this late-payment charge is on, and the date
+   * it is charged up to, so the next charge on that invoice starts from there.
+   */
+  readonly chargedOnTxId?: string;
+  readonly chargedThrough?: string;
+  /** Purchase requests: the supplier this line is bought from (one purchase order per supplier). */
+  readonly supplier?: string;
+  /** Credit notes: the invoice line (id) this line credits, copied from the invoice. */
+  readonly sourceLineId?: string;
+  /** Credit notes: false when the goods on this stock line are not coming back into stock. */
+  readonly returnToStock?: boolean;
+  /** Bills: this line's own WHT rate; without one the bill's rate applies (wht-rules.ts). */
+  readonly whtRatePct?: 0 | 2 | 5 | 10;
+  /** Payroll batches: the staff member paid on this line and how their pay was worked out. */
+  readonly pay?: PayrollLinePay;
+  /** Stock counts: what was counted for this line's item, and what it posts (stock-count-posting.ts). */
+  readonly count?: StockLineCount;
+  /** Builds: the part used, or the labour or other cost added, on this line (build-posting.ts). */
+  readonly build?: BuildLine;
+  /** Journals: the job (and phase) this line belongs to; other documents are tagged as a whole. */
+  readonly jobId?: string;
+  readonly jobPhaseId?: string;
 }
 
 export interface TransactionRecord {
@@ -290,11 +321,11 @@ export const TRANSACTION_TYPES: readonly TransactionTypeMeta[] = [
   {
     id: "select-for-deposit",
     pillar: "money-in",
-    label: "Select for Deposit",
-    singularLabel: "Bank Deposit Batch",
+    label: "Bank Deposits",
+    singularLabel: "Bank Deposit",
     sageReference: "Select for Deposit",
     simpleSummary: "Bundle POS batches, cash takings, and cheques into one bank deposit slip.",
-    proSummary: "Sweeps 1040 Undeposited Funds into Zenith/GTBank Current Account.",
+    proSummary: "Moves receipts from the till, Undeposited Funds or POS clearing into the bank (DR Bank, CR source).",
     iconKey: "piggy-bank",
     tintBg: "bg-positiveSoft",
     tintText: "text-positive",
@@ -313,7 +344,8 @@ export const TRANSACTION_TYPES: readonly TransactionTypeMeta[] = [
     tintBg: "bg-destructiveSoft",
     tintText: "text-destructiveSoftInk",
     direction: "IN",
-    refPrefix: "CRM-",
+    // "CN" for Credit Note, the printed title. Older credit memos keep their CRM- numbers.
+    refPrefix: "CN-",
   },
 
   // 2. Money Out
@@ -349,10 +381,10 @@ export const TRANSACTION_TYPES: readonly TransactionTypeMeta[] = [
     id: "purchases-receive-inventory",
     pillar: "money-out",
     label: "Purchases & Receive Inventory",
-    singularLabel: "Purchase / Goods Receipt",
+    singularLabel: "Goods Receipt",
     sageReference: "Purchases/Receive Inventory",
-    simpleSummary: "Log delivered stock or supplier invoices and update warehouse quantities live.",
-    proSummary: "Posts DR 1300 Inventory / 5100 COGS + Input VAT, CR 2010 AP & WHT Payable.",
+    simpleSummary: "Record goods a supplier delivered; stock goes up when you post.",
+    proSummary: "Stock in at cost (with freight and duty); owed now, held until the supplier's bill, or paid from the bank.",
     iconKey: "package-check",
     tintBg: "bg-[#EFF6FF]",
     tintText: "text-[#1D4ED8]",
@@ -377,10 +409,10 @@ export const TRANSACTION_TYPES: readonly TransactionTypeMeta[] = [
     id: "select-for-payment",
     pillar: "money-out",
     label: "Select for Payment",
-    singularLabel: "Payment Run Batch",
+    singularLabel: "Payment Run",
     sageReference: "Select for Payment",
-    simpleSummary: "Tick due vendor bills and schedule one clean NIP bank transfer run.",
-    proSummary: "Batch-settles AP invoices and splits net vendor payout vs WHT remittance.",
+    simpleSummary: "Pick unpaid supplier bills and pay them in one go.",
+    proSummary: "Pays several suppliers' bills from one bank account, holding back WHT where due.",
     iconKey: "list-checks",
     tintBg: "bg-[#E0F2FE]",
     tintText: "text-[#0369A1]",
@@ -462,11 +494,11 @@ export const TRANSACTION_TYPES: readonly TransactionTypeMeta[] = [
   {
     id: "void-checks",
     pillar: "banking",
-    label: "Void Checks",
-    singularLabel: "Voided Check",
+    label: "Void Cheques",
+    singularLabel: "Cheque Void",
     sageReference: "Void Checks",
-    simpleSummary: "Cancel an issued cheque safely while keeping a clear audit trail.",
-    proSummary: "Generates equal-and-opposite audit reversal voucher preserving original #.",
+    simpleSummary: "Void a cheque that won't be cashed. It stays on record, marked Voided.",
+    proSummary: "Reverses the cheque's own entry on the void date and marks the cheque Voided.",
     iconKey: "ban",
     tintBg: "bg-destructiveSoft",
     tintText: "text-destructiveSoftInk",
@@ -492,11 +524,11 @@ export const TRANSACTION_TYPES: readonly TransactionTypeMeta[] = [
   {
     id: "select-for-payroll",
     pillar: "time-payroll",
-    label: "Select for Payroll Entry",
-    singularLabel: "Payroll Batch Selection",
+    label: "Pay staff in a batch",
+    singularLabel: "Payroll Batch",
     sageReference: "Select for Payroll Entry",
-    simpleSummary: "Choose active staff for this month's salary run and verify statutory deductions.",
-    proSummary: "Prepares monthly payroll batch with PAYE, PenCom (8%/10%) & NHF checks.",
+    simpleSummary: "Tick the staff to pay this month: tax, pension and net pay are worked out for each person.",
+    proSummary: "Posts one entry for the batch: gross pay, employer pension, PAYE, PenCom and NHF owed, and the bank payment.",
     iconKey: "users-check",
     tintBg: "bg-warningSoft",
     tintText: "text-warningSoftInk",
@@ -506,11 +538,11 @@ export const TRANSACTION_TYPES: readonly TransactionTypeMeta[] = [
   {
     id: "payroll-entry",
     pillar: "time-payroll",
-    label: "Payroll Entry",
-    singularLabel: "Payroll Slip",
+    label: "Payslips",
+    singularLabel: "Payslip",
     sageReference: "Payroll Entry",
-    simpleSummary: "Calculate staff salary, PAYE tax, PenCom pension, and net take-home pay.",
-    proSummary: "Posts IAS 19 Gross Pay, Employer PenCom (10%), PAYE & Net Salary Payable.",
+    simpleSummary: "Pay one staff member: PAYE tax, pension and take-home pay are worked out.",
+    proSummary: "Posts gross pay, employer pension, PAYE, pension and NHF owed, and the payment.",
     iconKey: "banknote",
     tintBg: "bg-warningSoft",
     tintText: "text-[#92400E]",
@@ -551,10 +583,10 @@ export const TRANSACTION_TYPES: readonly TransactionTypeMeta[] = [
     id: "assemblies",
     pillar: "ledger-stock",
     label: "Inventory Assemblies",
-    singularLabel: "Assembly Build",
+    singularLabel: "Build",
     sageReference: "Assemblies",
     simpleSummary: "Combine raw materials or components into finished sellable products.",
-    proSummary: "Consumes BOM raw-material SKUs and capitalizes finished goods at weighted cost.",
+    proSummary: "Takes parts out of stock at cost and brings in the finished item, with labour and other costs (IAS 2).",
     iconKey: "layers",
     tintBg: "bg-[#F3E8FF]",
     tintText: "text-[#6B21A8]",

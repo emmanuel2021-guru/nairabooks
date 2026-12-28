@@ -13,9 +13,12 @@ import { usePrintRecord } from "@/components/transactions/print/use-print-record
 export function PrintableInvoiceRouteClient({
   typeId,
   recordId,
+  variant,
 }: {
   readonly typeId: TransactionTypeId;
   readonly recordId: string;
+  /** "wht-certificate": a supplier payment's WHT credit note instead of its voucher. */
+  readonly variant?: "wht-certificate";
 }) {
   const company = useCompanyProfile();
   const loaded = usePrintRecord(recordId);
@@ -24,9 +27,9 @@ export function PrintableInvoiceRouteClient({
   useEffect(() => {
     const tx = loaded?.tx;
     if (!tx) return;
-    const label = PRINTABLE_TYPES[tx.typeId]?.title ?? "Document";
+    const label = variant === "wht-certificate" ? "WHT credit note" : PRINTABLE_TYPES[tx.typeId]?.title ?? "Document";
     document.title = `${label} ${tx.reference} - ${loaded?.party?.name || tx.counterparty}`;
-  }, [loaded]);
+  }, [loaded, variant]);
 
   const base = `/transactions/${typeId}/${encodeURIComponent(recordId)}`;
 
@@ -86,6 +89,10 @@ export function PrintableInvoiceRouteClient({
           party={loaded.party}
           balanceDueNgn={loaded.balanceDueNgn}
           remainingByDocument={loaded.remainingByDocument}
+          jobLabel={loaded.jobLabel}
+          supplierBanks={loaded.supplierBanks}
+          yearToDate={loaded.yearToDate}
+          variant={variant}
         />
       )}
     </div>

@@ -41,7 +41,7 @@ Need **Hotels/Hospitality**, **Diners/Restaurants**, Healthcare, Logistics, or a
 
 ---
 
-## Using the Double-Entry Journal Composer (Slice 1)
+## General journals
 
 1. **Start the Web App:**
    - Run the Next.js workspace directly inside `web/`:
@@ -50,9 +50,12 @@ Need **Hotels/Hospitality**, **Diners/Restaurants**, Healthcare, Logistics, or a
 2. **Navigate Without Sidebars (`ADR-012`):**
    - Use the floating top capsule (`Overview | Books | People & Stock | Reconcile | Reports | Admin`) or press `Tab` to activate the `Skip to main content` link (`A11Y-01`).
    - Switch between **`Simple`** (plain-English *Money In / Money Out* labels) and **`Pro`** (full FX currency rates and audit reversal controls) at any time.
-3. **Post & Reverse Entries Safely:**
-   - Open **`Books`** (`/books/journal`), select **Posting Date** (within an **Open** fiscal period such as `FY2026`), add balanced debit and credit lines, and watch the live **`Balanced` / `Out of balance`** status badge update automatically.
-   - To correct a posted voucher without altering history, switch to **`Pro`**, enter an **Audit reason** beside the voucher in the register, and click **`Reverse`** to post an offsetting entry.
+3. **Write a journal** (**Transactions → General Journal**, or **New journal** on `/books/journal`):
+   - Say what it is for, pick an account on each line, and enter a debit or a credit. **Fill the difference** balances it. You can start from a template or use **Add lines from Excel**.
+   - For a cost not billed yet, tick **Reverse this automatically on a later date**.
+   - **Save Draft** keeps unfinished work, **Submit for approval** sends it to someone else, and **Post journal** puts it in the books.
+   - A posted journal can't be edited. Use **Void Journal** with a reason, then **Copy to a new journal** to correct it.
+4. **See every ledger entry** at `/books/journal`. In **Pro**, an entry can be reversed there with a reason and a date.
 
 ---
 
@@ -192,11 +195,11 @@ When you save a transaction in **Transactions** (`/transactions/[type]/new`), Na
   - **Bill:** debits the expense (or stock), and Input VAT. It credits Payables and WHT Payable.
   - **Payslip:** debits Salaries for gross pay plus the employer's 10% pension. It credits PAYE, pension (8% + 10%), NHF, and Bank for net pay.
   - **Stock count:** posts the shortage or gain against Inventory.
-- **What does not post:** quotes, purchase orders, requisitions, deposit selections, reconciliations, letters, action items, system tasks, and anything saved as **Draft**.
+- **What does not post:** quotes, purchase orders, requisitions, reconciliations, letters, action items, system tasks, and anything saved as **Draft** or waiting for approval.
 - **Editing or deleting:** saving the same record again changes nothing; an edit reverses the old voucher and posts the new one; deleting reverses it. Nothing is ever double-counted.
 - **If posting fails** (for example, a closed year or an unbalanced journal), the editor stays open and shows the reason.
 - **Admin accounts:** new or renamed accounts in **Admin → Chart of Accounts** become postable straight away. Beginning balances you type there are posted as one "Opening Balances" entry against *Opening Balance Equity*.
-- **Stock and payroll:** pick an item from the inventory list on a line to move its stock and post cost of sales automatically. Payslips appear in the **Payroll Register**.
+- **Stock and payroll:** pick an item from the inventory list on a line to move its stock and post cost of sales automatically. Payslips and payroll batches appear in the **Payroll Register**.
 - **Reports** (`/reports`) all read these postings:
   - Trial Balance, Profit & Loss, Balance Sheet, General Journal
   - Aged Receivables/Payables (payments settle the oldest invoices first)
